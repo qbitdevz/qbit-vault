@@ -157,6 +157,9 @@ func (v *Vault) RevertWithGrants(layer Layer, name string, ed GrantsEditor) (Gra
 	id := ""
 	err := v.locked(true, func() error {
 		if err := v.mutateLocked(func(b *body) error {
+			if err := b.writable(layer); err != nil {
+				return err
+			}
 			secrets := b.secrets(layer, false)
 			w, ok := secrets[name]
 			if !ok {

@@ -182,7 +182,7 @@ func (b *cliBackend) List(ctx context.Context, e broker.Envelope) (broker.ListRe
 		res.Unlinked = &broker.UnlinkedMatch{Label: label}
 	}
 	now := clock()
-	listCwd, err := grantCwdOf(e.Cwd)
+	listCwd, err := grantCwdOf(s.v, e.Cwd)
 	if err != nil {
 		return broker.ListResult{}, asRefusal(mapErr(err, "")) // exec refuses here too
 	}
@@ -301,7 +301,7 @@ func (b *cliBackend) Check(ctx context.Context, e broker.Envelope, r broker.Chec
 
 	// 2. The grants exec would accept, without consuming or writing anything:
 	// grants.Lookup is the predicate of grants.Check that `list` shows.
-	grantCwd, err := grantCwdOf(dir)
+	grantCwd, err := grantCwdOf(s.v, dir)
 	if err != nil {
 		return broker.CheckResponse{}, asRefusal(mapErr(err, ""))
 	}
@@ -317,7 +317,7 @@ func (b *cliBackend) Check(ctx context.Context, e broker.Envelope, r broker.Chec
 	for _, en := range recs {
 		gr, why := grants.Lookup(st, en.Name, en.Layer.Key(), en.Record.ID, en.Record.Sensitive, g.Session, grantCwd, now)
 		if gr == nil {
-			return broker.CheckResponse{}, grantRefusal(en.Name, why, g.Session)
+			return broker.CheckResponse{}, grantRefusalAt(grantCwd, en.Name, why, g.Session)
 		}
 	}
 
@@ -423,6 +423,9 @@ func (b *cliBackend) Grant(ctx context.Context, e broker.Envelope, r broker.Gran
 		return broker.GrantResponse{}, asRefusal(err)
 	}
 	en.Record.Value.Wipe()
+	if err := pausedLayer(s.v, en.Layer, r.Name); err != nil {
+		return broker.GrantResponse{}, asRefusal(err)
+	}
 	scope, _ := grants.ParseScope(r.Scope)
 	req := grants.Request{Name: r.Name, Layer: en.Layer.Key(), RecordID: en.Record.ID, Scope: scope,
 		TTL: time.Duration(r.TTLMS) * time.Millisecond, Sensitive: en.Record.Sensitive}

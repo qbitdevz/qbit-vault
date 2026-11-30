@@ -30,6 +30,9 @@ func (v *Vault) PutManyWithGrants(layer Layer, names []string, recs map[string]R
 	err := v.locked(true, func() error {
 		if err := v.mutateLocked(func(b *body) error {
 			replaced = replaced[:0]
+			if err := b.writable(layer); err != nil {
+				return err
+			}
 			secrets := b.secrets(layer, true)
 			for _, n := range names {
 				rec := recs[n]
@@ -96,6 +99,9 @@ func (v *Vault) PutMissing(layer Layer, names []string, recs map[string]Record) 
 		return err
 	}
 	return v.mutate(func(b *body) error {
+		if err := b.writable(layer); err != nil {
+			return err
+		}
 		secrets := b.secrets(layer, true)
 		for _, n := range names {
 			if _, ok := secrets[n]; ok {

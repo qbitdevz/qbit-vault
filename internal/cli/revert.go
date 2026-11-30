@@ -67,6 +67,9 @@ func newRevert(g *globals) *cobra.Command {
 				return err
 			}
 			e.Record.Value.Wipe()
+			if err := pausedLayer(s.v, e.Layer, name); err != nil {
+				return err
+			}
 			until, ok := e.Record.PreviousUntil()
 			if !ok {
 				return noPreviousValue(name)

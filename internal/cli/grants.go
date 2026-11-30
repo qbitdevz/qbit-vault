@@ -353,6 +353,9 @@ func newGrant(g *globals) *cobra.Command {
 				return err
 			}
 			e.Record.Value.Wipe()
+			if err := pausedLayer(s.v, e.Layer, name); err != nil {
+				return err
+			}
 			req := grants.Request{Name: name, Layer: e.Layer.Key(), RecordID: e.Record.ID, Scope: scope, TTL: ttl, Sensitive: e.Record.Sensitive}
 			fromToken := cmd.Flags().Changed("from-prompt-token")
 			if scope != grants.ScopeProject {

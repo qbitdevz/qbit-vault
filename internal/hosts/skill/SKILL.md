@@ -75,6 +75,7 @@ Every refusal carries a `hint`: fixed text saying what to do next. Follow it. A 
 | Refusal | What to do |
 | --- | --- |
 | `grant_required` | Call `secret_request` for that name (the user approves it), then retry `secret_exec` (or `secret_check`) once. The message may say the grant is for another directory or an earlier value: the same answer, and run the command from the directory the grant was approved in if you can. |
+| `grant_required` / paused project | The message says `NAME is paused: this repository's origin remote changed since its project secrets were saved`, and the hint tells the user to run `qbit-vault accept-origin`. The repository now has another origin remote (or none) than the one the project secrets were saved for, so they are not used, not even as the global value of the same name, and nothing can be stored in them. Do not call `secret_request` for that name and do not try another route: tell the user the project secrets are paused and ask them to run `qbit-vault accept-origin` in the repository if it is the same project. Retry only after they say they did. |
 | `unknown_secret` | The name does not exist here: call `secret_request` so the user can store it. |
 | `user_declined` | Stop asking for it; tell the user what could not be done. Do not re-ask during the cooldown. |
 | `reason_too_vague` | Rephrase the reason: what command, what for. |

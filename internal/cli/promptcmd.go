@@ -168,6 +168,21 @@ func newPromptCmd(g *globals) *cobra.Command {
 			}
 			defer s.close()
 			g.pullBeforeCmd(cmd, s)
+			// A paused project layer takes no new value or grant: offer only
+			// what is left, and refuse before asking when nothing is.
+			open := avail[:0:0]
+			var pausedErr error
+			for _, l := range avail {
+				if err := pausedLayer(s.v, l, ""); err != nil {
+					pausedErr = err
+					continue
+				}
+				open = append(open, l)
+			}
+			if len(open) == 0 {
+				return pausedErr
+			}
+			avail = open
 
 			layerChoice := avail[0]
 			// From here the user is asked, so the outcome is audited, best effort.

@@ -386,7 +386,7 @@ Hints by type (`dump_command` takes its hint from its `rule`, below):
 | `contract_mismatch` | Update qbit-vault; the user runs 'qbit-vault sync' and restarts the agent. |
 | `internal` | Report it; the user can run 'qbit-vault doctor'. |
 
-Ten cases replace the hint of their type with another fixed text:
+Eleven cases replace the hint of their type with another fixed text:
 
 - `grant_required` when a grant exists but does not apply here (another directory, or an earlier value): `A grant exists but does not apply here; call secret_request to ask the user for a new one.`
 - `vault_locked` when `exec` or `list` could show no unlock dialog (the `message` is the 1.4.0 text that names `qbit-vault unlock`): `No unlock dialog could be shown; ask the user to run 'qbit-vault unlock' in their terminal, then retry.`
@@ -398,6 +398,7 @@ Ten cases replace the hint of their type with another fixed text:
 - `internal` for `exec_start` with four jobs already running (`too many running jobs`, retryable): `Four jobs are already running; wait for one to end with secret_exec_status, or stop one with secret_exec_stop, then start again.`
 - `internal` for a `manage` `revert` of a secret with no recoverable previous value (`NAME has no previous value to restore`): `There is no previous value to restore: the secret was never replaced, the replaced value is older than 7 days, or it was removed. Ask the user for the right value with secret_manage replace.`
 - `internal` for `exec_status` or `exec_stop` of a job that does not exist for this session (`no such job`): `That job does not exist here: it was never started by this server, its final state was already reported, it was stopped, or its result expired. Start a new one with secret_exec_start.`
+- `grant_required` for a name stored in a project layer that is paused because the origin remote of its repository changed (the `message` is `<NAME> is paused: this repository's origin remote changed since its project secrets were saved; the user can run 'qbit-vault accept-origin' here if it is the same project`): `The project secrets of this repository are paused because its origin remote changed; ask the user to run 'qbit-vault accept-origin' here if it is the same project. Do not call secret_request.`
 
 For `dump_command` the `message` is `the command is refused while secrets are injected: <phrase>`:
 

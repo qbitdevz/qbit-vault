@@ -196,6 +196,8 @@ func mapErr(err error, name string) error {
 		return refusal.New(refusal.UnknownSecret, name)
 	case errors.Is(err, vault.ErrNoProject):
 		return refusal.New(refusal.NoProject, "")
+	case errors.Is(err, vault.ErrPaused):
+		return pausedRefusal(name)
 	case errors.Is(err, vault.ErrLocked):
 		// Until the contract has a dedicated type.
 		return refusal.New(refusal.Internal, "").WithMessage("vault is busy").WithRetryable(true).WithHint(refusal.HintBusy)
@@ -233,4 +235,36 @@ func reportRefusal(stdout, stderr io.Writer, asJSON bool, r refusal.Refusal) int
 		fmt.Fprintf(stderr, "error: %s\n", r.Message)
 	}
 	return r.ExitCode()
+}
+
+// pausedRefusal is the refusal for a name in a project layer that is paused
+// because the origin of its repository changed (STORAGE.md § Layers). It
+// reuses grant_required (contract v1 has no dedicated type): the way forward
+// is the user's accept-origin, not a grant. Fixed text and the name only.
+func pausedRefusal(name string) refusal.Refusal {
+	who := "the project secrets of this repository are"
+	if name != "" {
+		who = name + " is"
+	}
+	msg := who + " paused: this repository's origin remote changed since its project secrets were saved; the user can run 'qbit-vault accept-origin' here if it is the same project"
+	if name == "" {
+		msg = "the project secrets of this repository are paused: its origin remote changed since they were saved; the user can run 'qbit-vault accept-origin' here if it is the same project"
+	}
+	return refusal.New(refusal.GrantRequired, name).WithMessage(msg).WithRetryable(false).WithHint(refusal.HintPaused)
+}
+
+// pausedLayer refuses, with the paused refusal, a write whose target is a
+// project layer paused on this device. Called before any value prompt.
+func pausedLayer(v *vault.Vault, l vault.Layer, name string) error {
+	if !l.Project {
+		return nil
+	}
+	paused, err := v.Paused(l.Root)
+	switch {
+	case err != nil:
+		return mapErr(err, name)
+	case paused:
+		return pausedRefusal(name)
+	}
+	return nil
 }
