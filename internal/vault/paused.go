@@ -1,6 +1,10 @@
 package vault
 
-import "errors"
+import (
+	"errors"
+	"os"
+	"path/filepath"
+)
 
 // A project layer is keyed by its repository root (STORAGE.md § Layers), so
 // another repository cloned later at the same path would inherit it
@@ -36,9 +40,18 @@ type OriginInfo struct {
 }
 
 // pausedRoot reports whether the project layer at root is paused.
+// A root whose repository is gone from this device (moved or deleted) is not
+// paused: nothing resolves there, and the way back is relink, not
+// accept-origin.
 func (b *body) pausedRoot(root string) bool {
 	p := b.Projects[root]
-	return p != nil && p.Origin != "" && originOf(root) != p.Origin
+	if p == nil || p.Origin == "" {
+		return false
+	}
+	if _, err := os.Lstat(filepath.Join(root, ".git")); err != nil {
+		return false
+	}
+	return originOf(root) != p.Origin
 }
 
 // writable refuses a write into, or a move out of, a paused layer.

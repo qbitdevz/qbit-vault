@@ -149,3 +149,24 @@ func TestPausedInfo(t *testing.T) {
 		t.Fatalf("%+v", info)
 	}
 }
+
+func TestMissingRepositoryIsNotPaused(t *testing.T) {
+	v, _ := newVault(t)
+	root := fakeRepo(t, "https://github.com/acme/shop-api.git")
+	mustPut(t, v, Layer{Project: true, Root: root, Label: "shop-api"}, "API_KEY", rec("TESTSECRET_project"))
+	if err := os.RemoveAll(root); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := v.Paused(root); err != nil || p {
+		t.Fatalf("gone repository paused=%v err=%v", p, err)
+	}
+	es, err := v.ListAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range es {
+		if e.Paused {
+			t.Fatalf("listed as paused: %+v", e.Layer)
+		}
+	}
+}
