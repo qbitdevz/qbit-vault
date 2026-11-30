@@ -16,9 +16,9 @@ Exemption/traceability: no BCDD contract in this repository; the spec is `docs/P
 | --- | --- | --- | --- | --- |
 | T1 | S1 | inline | Origin pause in `internal/vault` (`paused.go`: `ErrPaused`, `ErrNotPaused`, `Paused`, `PausedInfo`, `AcceptOriginWithGrants`, `Entry.Paused`; Resolve/List/ListAll and every write guarded), `paused_test.go` | 5b4c3bb |
 | T1b | S1 | worker | CLI and docs for the pause: error mapping, project grants off for a paused root, `accept-origin` command, list marker and hint, request/set before prompting, skill, docs | 5b4c3bb |
-| T2 | S2 | inline | Relink hint in human `list` for a layer whose folder is gone or holds another repository | |
-| T3 | S3 | inline | Same-value dialog also compares the other layers | |
-| T4 | S4 | inline | Human `list` grouped by layer, sorted | |
+| T2 | S2 | worker | Relink hint in human `list` for a layer whose folder is gone or holds another repository | 337804a |
+| T3 | S3 | worker | Same-value dialog also compares the other layers | ee8e66f |
+| T4 | S4 | worker | Human `list` grouped by layer, sorted | 337804a |
 
 ## Log
 
