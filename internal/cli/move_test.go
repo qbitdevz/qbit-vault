@@ -129,7 +129,7 @@ func TestRelink(t *testing.T) {
 	}
 	t.Chdir(moved)
 	_, out, _ = w.run("", "list")
-	if !strings.Contains(out, "project:shop-api-v2") || strings.Count(out, "\n") != 3 {
+	if !strings.Contains(out, "project shop-api-v2 (this repository)") || strings.Count(out, "\n") != 3 {
 		t.Fatalf("out=%q", out)
 	}
 	if w.value("A_KEY") != fxVal+"p" {

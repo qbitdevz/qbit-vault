@@ -38,7 +38,7 @@ func TestListShowsUnlinkedLayersAndHint(t *testing.T) {
 	w := newWorld(t)
 	w.syncedProject()
 	out := w.mustRun("", "list", "--layer", "all")
-	if out != "NAME  LAYER             DESCRIPTION\nDB    project:shop-api  (not linked on this device)\n" {
+	if out != "project shop-api (not linked on this device)\n  DB\n" {
 		t.Fatalf("list all=%q", out)
 	}
 	js := w.mustRun("", "--json", "list", "--layer", "all")

@@ -2,6 +2,8 @@ package vault
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 
 	"github.com/qbitdevz/qbit-vault/internal/secret"
 )
@@ -74,6 +76,43 @@ func (v *Vault) UnlinkedMatch(cwd string) (string, bool, error) {
 		return nil
 	})
 	return label, found, err
+}
+
+// MovedMatch reports the label and old root of the one linked project layer
+// whose root folder no longer exists on this device (no .git there) and whose
+// stored origin equals that of the repository of cwd, when that repository has
+// no layer of its own. An empty origin, no match or several matches report
+// nothing. It never relinks anything: the user runs relink.
+func (v *Vault) MovedMatch(cwd string) (label, oldRoot string, ok bool, err error) {
+	root, found, err := ProjectRoot(cwd)
+	if err != nil || !found {
+		return "", "", false, err
+	}
+	origin := originOf(root)
+	if origin == "" {
+		return "", "", false, nil
+	}
+	n := 0
+	err = v.read(func(b *body) error {
+		if _, linked := b.Projects[root]; linked {
+			return nil
+		}
+		for r, p := range b.Projects {
+			if p.Origin != origin {
+				continue
+			}
+			if _, serr := os.Lstat(filepath.Join(r, ".git")); !errors.Is(serr, os.ErrNotExist) {
+				continue // still there, or unsure: stay silent
+			}
+			n++
+			label, oldRoot = p.Label, r
+		}
+		return nil
+	})
+	if err != nil || n != 1 {
+		return "", "", false, err
+	}
+	return label, oldRoot, true, nil
 }
 
 // AddUnlinkedForTesting stores a project layer linked only on another device,

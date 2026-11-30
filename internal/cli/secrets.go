@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sort"
 	"strings"
 	"time"
 	"unicode"
@@ -811,7 +812,7 @@ func newList(g *globals) *cobra.Command {
 				}
 				return writeJSON(out, body)
 			}
-			if _, err = io.WriteString(out, listTable(shown)); err != nil {
+			if _, err = io.WriteString(out, listTable(shown, cur)); err != nil {
 				return err
 			}
 			if n, cerr := s.v.ConflictCount(); cerr == nil && n > 0 {
@@ -825,6 +826,10 @@ func newList(g *globals) *cobra.Command {
 			if label, ok, merr := s.v.UnlinkedMatch(cwd); merr == nil && ok {
 				fmt.Fprintf(cmd.ErrOrStderr(), "hint: project secrets %q from another device match this repository; run 'qbit-vault link %s'\n", oneLine(label), oneLine(label))
 			}
+			// A layer saved for a folder that is gone is only suggested too.
+			if label, old, ok, merr := s.v.MovedMatch(cwd); merr == nil && ok {
+				fmt.Fprintf(cmd.ErrOrStderr(), "hint: project secrets %q were saved for a folder that no longer exists and match this repository; run 'qbit-vault relink %s .'\n", oneLine(label), oneLine(old))
+			}
 			return nil
 		},
 	}
@@ -832,41 +837,91 @@ func newList(g *globals) *cobra.Command {
 	return cmd
 }
 
-// listTable renders entries as an aligned NAME / LAYER / DESCRIPTION table.
-func listTable(es []vault.Entry) string {
+// listTable renders entries grouped by layer: global, then the current
+// repository's project (cur), then the other projects by label and root, and
+// the layers not linked on this device last. Each section is a header line
+// and indented NAME  DESCRIPTION rows, sorted by name.
+func listTable(es []vault.Entry, cur vault.Layer) string {
 	if len(es) == 0 {
 		return "no secrets\n"
 	}
-	rows := [][3]string{{"NAME", "LAYER", "DESCRIPTION"}}
+	type section struct {
+		layer            vault.Layer
+		unlinked, paused bool
+		rank             int
+		entries          []vault.Entry
+	}
+	var secs []*section
 	for _, e := range es {
-		layer := "global"
-		if e.Layer.Project {
-			layer = "project:" + e.Layer.Label
+		var sec *section
+		for _, s := range secs {
+			if s.layer.Project == e.Layer.Project && s.layer.Root == e.Layer.Root && s.layer.Label == e.Layer.Label && s.unlinked == e.Unlinked {
+				sec = s
+				break
+			}
 		}
-		desc := oneLine(e.Record.Description)
-		if e.OverridesGlobal {
-			desc = strings.TrimSpace(desc + " (overrides global)")
+		if sec == nil {
+			sec = &section{layer: e.Layer, unlinked: e.Unlinked, paused: e.Paused}
+			switch {
+			case !e.Layer.Project:
+				sec.rank = 0
+			case e.Unlinked:
+				sec.rank = 3
+			case cur.Project && e.Layer.Root == cur.Root:
+				sec.rank = 1
+			default:
+				sec.rank = 2
+			}
+			secs = append(secs, sec)
 		}
-		if e.Unlinked {
-			desc = strings.TrimSpace(desc + " (not linked on this device)")
-		}
-		if e.Paused {
-			desc = strings.TrimSpace(desc + " (paused: repository changed)")
-		}
-		if until := previousUntilText(e.Record); until != "" {
-			desc = strings.TrimSpace(desc + " (previous value until " + until + ")")
-		}
-		rows = append(rows, [3]string{e.Name, oneLine(layer), desc})
+		sec.entries = append(sec.entries, e)
 	}
-	var w [2]int
-	for _, r := range rows {
-		w[0], w[1] = max(w[0], len(r[0])), max(w[1], len(r[1]))
-	}
+	sort.SliceStable(secs, func(i, j int) bool {
+		a, b := secs[i], secs[j]
+		if a.rank != b.rank {
+			return a.rank < b.rank
+		}
+		if a.layer.Label != b.layer.Label {
+			return a.layer.Label < b.layer.Label
+		}
+		return a.layer.Root < b.layer.Root
+	})
 	var b strings.Builder
-	for _, r := range rows {
-		line := fmt.Sprintf("%-*s  %-*s  %s", w[0], r[0], w[1], r[1], r[2])
-		b.WriteString(strings.TrimRight(line, " "))
-		b.WriteByte('\n')
+	for i, sec := range secs {
+		if i > 0 {
+			b.WriteByte('\n')
+		}
+		head := "global"
+		if sec.layer.Project {
+			head = "project " + oneLine(sec.layer.Label)
+		}
+		if sec.rank == 1 {
+			head += " (this repository)"
+		}
+		if sec.unlinked {
+			head += " (not linked on this device)"
+		}
+		if sec.paused {
+			head += " (paused: repository changed)"
+		}
+		b.WriteString(head + "\n")
+		sort.SliceStable(sec.entries, func(i, j int) bool { return sec.entries[i].Name < sec.entries[j].Name })
+		width := 0
+		for _, e := range sec.entries {
+			width = max(width, len(e.Name))
+		}
+		for _, e := range sec.entries {
+			desc := oneLine(e.Record.Description)
+			if e.OverridesGlobal {
+				desc = strings.TrimSpace(desc + " (overrides global)")
+			}
+			if until := previousUntilText(e.Record); until != "" {
+				desc = strings.TrimSpace(desc + " (previous value until " + until + ")")
+			}
+			line := fmt.Sprintf("  %-*s  %s", width, e.Name, desc)
+			b.WriteString(strings.TrimRight(line, " "))
+			b.WriteByte('\n')
+		}
 	}
 	return b.String()
 }
