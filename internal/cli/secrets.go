@@ -107,6 +107,9 @@ type listEntry struct {
 	// Unlinked marks a layer synced from another device that has no root
 	// on this one (qbit-vault link binds it).
 	Unlinked bool `json:"unlinked,omitempty"`
+	// Paused marks a project layer whose repository changed origin
+	// (qbit-vault accept-origin confirms it); only present when true.
+	Paused bool `json:"paused,omitempty"`
 	// PreviousUntil, LastUsedAt, LastExitCode and LastOKAt: see describeBody.
 	PreviousUntil string `json:"previous_until,omitempty"`
 	LastUsedAt    string `json:"last_used_at,omitempty"`
@@ -406,6 +409,9 @@ func newSet(g *globals) *cobra.Command {
 				return err
 			}
 			defer s.close()
+			if err := pausedLayer(s.v, layer, name); err != nil {
+				return err
+			}
 			g.pullBeforeCmd(cmd, s)
 
 			var rec vault.Record
@@ -796,6 +802,7 @@ func newList(g *globals) *cobra.Command {
 						le.ProjectLabel = e.Layer.Label
 					}
 					le.Unlinked = e.Unlinked
+					le.Paused = e.Paused
 					le.PreviousUntil = previousUntilText(e.Record)
 					if u, ok := usage[e.Record.ID]; ok {
 						le.LastUsedAt, le.LastExitCode, le.LastOKAt = u.LastUsedAt, u.LastExitCode, u.LastOKAt
@@ -809,6 +816,9 @@ func newList(g *globals) *cobra.Command {
 			}
 			if n, cerr := s.v.ConflictCount(); cerr == nil && n > 0 {
 				fmt.Fprintf(cmd.ErrOrStderr(), "%d sync conflicts; run 'qbit-vault remote conflicts'\n", n)
+			}
+			if info, perr := s.v.PausedInfo(cwd); perr == nil {
+				fmt.Fprintf(cmd.ErrOrStderr(), "hint: project secrets %q are paused: this repository's origin changed; if it is the same project run 'qbit-vault accept-origin'\n", oneLine(info.Label))
 			}
 			// A layer synced from another device that matches this
 			// repository is only suggested; the user links it (R-SYNC-11).
@@ -839,6 +849,9 @@ func listTable(es []vault.Entry) string {
 		}
 		if e.Unlinked {
 			desc = strings.TrimSpace(desc + " (not linked on this device)")
+		}
+		if e.Paused {
+			desc = strings.TrimSpace(desc + " (paused: repository changed)")
 		}
 		if until := previousUntilText(e.Record); until != "" {
 			desc = strings.TrimSpace(desc + " (previous value until " + until + ")")

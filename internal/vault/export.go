@@ -133,6 +133,11 @@ func (v *Vault) ImportAll(layers []LayerRecords, ed GrantsEditor) (GrantsResult,
 		if err := v.mutateLocked(func(b *body) error {
 			replaced = clashesIn(b, layers)
 			for _, lr := range layers {
+				if err := b.writable(lr.Layer); len(lr.Records) > 0 && err != nil {
+					return err
+				}
+			}
+			for _, lr := range layers {
 				if len(lr.Records) == 0 {
 					continue
 				}

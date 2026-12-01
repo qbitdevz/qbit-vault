@@ -21,37 +21,38 @@ Usage:
   qbit-vault [command]
 
 Available Commands:
-  audit       Read the audit log or verify its hash chain
-  describe    Show a secret's metadata (never its value)
-  doctor      Read-only health report
-  edit        Change a secret's metadata (never its value)
-  exec        Run a command with granted secrets injected into that child only
-  export      Write an encrypted, portable copy of the whole vault to FILE
-  grant       Allow a secret to be injected (asks you to confirm)
-  grants      List active grants
-  help        Help about any command
-  hook        Host hooks: read an event on stdin, answer on stdout (host plumbing)
-  import      Import secrets from the environment, a dotenv file or an export
-  init        Create an empty vault and register the coding-agent hosts
-  link        Bind a project layer synced from another device to this repository
-  list        List secret names and metadata (never values)
-  lock        Passphrase mode: drop the cached master key
-  mcp         Serve the eight secret tools over stdio MCP (host plumbing)
-  mv          Move a secret between the global layer and the current project
-  prompt      Ask the user to allow a secret and print a prompt token (host plumbing)
-  rekey       Rotate the master key
-  relink      Repoint a project layer after moving or re-cloning a repository
-  remote      Sync the vault between machines through qbit-vault-server
-  restore     List encrypted backups or restore the vault from one
-  revert      Restore the value a secret had before its last replacement (kept 7 days)
-  revoke      Revoke grants
-  rm          Delete a secret
-  set         Store or replace a secret value (hidden prompt, or --stdin)
-  sync        Re-apply the recorded host registrations (not vault sync: see 'remote')
-  uninstall   Revert the host registrations; with --purge also delete the vault
-  unlock      Passphrase mode: ask the passphrase and refresh the cached master key
-  update      Update qbit-vault to the latest release (user-only)
-  version     Print version information
+  accept-origin Accept the new origin of a repository whose project secrets are paused
+  audit         Read the audit log or verify its hash chain
+  describe      Show a secret's metadata (never its value)
+  doctor        Read-only health report
+  edit          Change a secret's metadata (never its value)
+  exec          Run a command with granted secrets injected into that child only
+  export        Write an encrypted, portable copy of the whole vault to FILE
+  grant         Allow a secret to be injected (asks you to confirm)
+  grants        List active grants
+  help          Help about any command
+  hook          Host hooks: read an event on stdin, answer on stdout (host plumbing)
+  import        Import secrets from the environment, a dotenv file or an export
+  init          Create an empty vault and register the coding-agent hosts
+  link          Bind a project layer synced from another device to this repository
+  list          List secret names and metadata (never values)
+  lock          Passphrase mode: drop the cached master key
+  mcp           Serve the eight secret tools over stdio MCP (host plumbing)
+  mv            Move a secret between the global layer and the current project
+  prompt        Ask the user to allow a secret and print a prompt token (host plumbing)
+  rekey         Rotate the master key
+  relink        Repoint a project layer after moving or re-cloning a repository
+  remote        Sync the vault between machines through qbit-vault-server
+  restore       List encrypted backups or restore the vault from one
+  revert        Restore the value a secret had before its last replacement (kept 7 days)
+  revoke        Revoke grants
+  rm            Delete a secret
+  set           Store or replace a secret value (hidden prompt, or --stdin)
+  sync          Re-apply the recorded host registrations (not vault sync: see 'remote')
+  uninstall     Revert the host registrations; with --purge also delete the vault
+  unlock        Passphrase mode: ask the passphrase and refresh the cached master key
+  update        Update qbit-vault to the latest release (user-only)
+  version       Print version information
 
 Flags:
   -h, --help             help for qbit-vault
@@ -64,12 +65,12 @@ Flags:
 Use "qbit-vault [command] --help" for more information about a command.
 `
 
-const tuiHelpLine = "  tui         Open the interactive terminal UI\n"
+const tuiHelpLine = "  tui           Open the interactive terminal UI\n"
 
 // helpWithTUI inserts the tui line where cobra sorts it: after sync.
 func helpWithTUI(t *testing.T) string {
 	t.Helper()
-	const after = "  sync        Re-apply the recorded host registrations (not vault sync: see 'remote')\n"
+	const after = "  sync          Re-apply the recorded host registrations (not vault sync: see 'remote')\n"
 	if strings.Count(rootHelpBeforeTUI, after) != 1 {
 		t.Fatal("baseline help changed shape")
 	}

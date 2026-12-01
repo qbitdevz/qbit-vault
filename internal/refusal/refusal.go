@@ -86,6 +86,7 @@ const (
 	HintJobsBusy         = "Four jobs are already running; wait for one to end with secret_exec_status, or stop one with secret_exec_stop, then start again."
 	HintUnknownJob       = "That job does not exist here: it was never started by this server, its final state was already reported, it was stopped, or its result expired. Start a new one with secret_exec_start."
 	HintNoPreviousValue  = "There is no previous value to restore: the secret was never replaced, the replaced value is older than 7 days, or it was removed. Ask the user for the right value with secret_manage replace."
+	HintPaused           = "The project secrets of this repository are paused because its origin remote changed; ask the user to run 'qbit-vault accept-origin' here if it is the same project. Do not call secret_request."
 	HintNeedsSession     = "Without --session only a project grant applies; a once or session grant needs --session <host>:<id>, the id of the session it was granted to. Ask the user for a project grant, or pass --session."
 )
 

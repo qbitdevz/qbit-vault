@@ -182,7 +182,7 @@ func (b *cliBackend) List(ctx context.Context, e broker.Envelope) (broker.ListRe
 		res.Unlinked = &broker.UnlinkedMatch{Label: label}
 	}
 	now := clock()
-	listCwd, err := grantCwdOf(e.Cwd)
+	listCwd, err := grantCwdOf(s.v, e.Cwd)
 	if err != nil {
 		return broker.ListResult{}, asRefusal(mapErr(err, "")) // exec refuses here too
 	}
@@ -209,6 +209,11 @@ func (b *cliBackend) List(ctx context.Context, e broker.Envelope) (broker.ListRe
 	return res, nil
 }
 
+// notePaused is the grant_note of a global record whose project grant does
+// not apply because the caller's repository layer is paused (grantCwdOf
+// returned pausedCwd). Fixed text: no path, no origin.
+const notePaused = "the project secrets of this repository are paused because its origin changed; ask the user to run 'qbit-vault accept-origin'"
+
 // listedGrant is the grant exec would accept for this record from here
 // (grants.Lookup: the predicate of grants.Check, without consuming), and, when
 // a grant exists but does not apply, a note the agent can act on (issue #42).
@@ -219,6 +224,9 @@ func listedGrant(st *grants.Store, en vault.Entry, session, cwd string, now time
 	}
 	switch why {
 	case grants.WhyOtherDirectory:
+		if cwd == pausedCwd {
+			return nil, notePaused
+		}
 		return nil, broker.NoteOtherDirectory
 	case grants.WhyOtherRecord:
 		return nil, broker.NoteOtherRecord
@@ -301,7 +309,7 @@ func (b *cliBackend) Check(ctx context.Context, e broker.Envelope, r broker.Chec
 
 	// 2. The grants exec would accept, without consuming or writing anything:
 	// grants.Lookup is the predicate of grants.Check that `list` shows.
-	grantCwd, err := grantCwdOf(dir)
+	grantCwd, err := grantCwdOf(s.v, dir)
 	if err != nil {
 		return broker.CheckResponse{}, asRefusal(mapErr(err, ""))
 	}
@@ -317,7 +325,7 @@ func (b *cliBackend) Check(ctx context.Context, e broker.Envelope, r broker.Chec
 	for _, en := range recs {
 		gr, why := grants.Lookup(st, en.Name, en.Layer.Key(), en.Record.ID, en.Record.Sensitive, g.Session, grantCwd, now)
 		if gr == nil {
-			return broker.CheckResponse{}, grantRefusal(en.Name, why, g.Session)
+			return broker.CheckResponse{}, grantRefusalAt(grantCwd, en.Name, why, g.Session)
 		}
 	}
 
@@ -423,6 +431,9 @@ func (b *cliBackend) Grant(ctx context.Context, e broker.Envelope, r broker.Gran
 		return broker.GrantResponse{}, asRefusal(err)
 	}
 	en.Record.Value.Wipe()
+	if err := pausedLayer(s.v, en.Layer, r.Name); err != nil {
+		return broker.GrantResponse{}, asRefusal(err)
+	}
 	scope, _ := grants.ParseScope(r.Scope)
 	req := grants.Request{Name: r.Name, Layer: en.Layer.Key(), RecordID: en.Record.ID, Scope: scope,
 		TTL: time.Duration(r.TTLMS) * time.Millisecond, Sensitive: en.Record.Sensitive}

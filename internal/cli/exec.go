@@ -253,7 +253,7 @@ func (g *globals) grantGate(stderr io.Writer, s *session, recs []vault.Entry, cw
 			d, m := grants.Check(work, e.Name, e.Layer.Key(), e.Record.ID, e.Record.Sensitive, g.Session, cwd, now)
 			mutated = mutated || m
 			if !d.Allowed {
-				return false, grantRefusal(e.Name, d.Why, g.Session)
+				return false, grantRefusalAt(cwd, e.Name, d.Why, g.Session)
 			}
 			if d.Once != nil {
 				taken = append(taken, *d.Once)
@@ -279,12 +279,22 @@ func (g *globals) grantGate(stderr io.Writer, s *session, recs []vault.Entry, cw
 // repository dir is in, else dir itself, in the same canonical form the root
 // was bound to when a project grant of a global secret was approved
 // (vault.ProjectRoot). exec and the broker's list both use it, so they agree.
-func grantCwdOf(dir string) (string, error) {
+//
+// When the layer of that root is paused (its repository's origin changed,
+// STORAGE.md § Layers) it returns pausedCwd instead, which no project grant
+// covers: project grants of global records bound to the root do not apply
+// until the user accepts the new origin.
+func grantCwdOf(v *vault.Vault, dir string) (string, error) {
 	root, ok, err := vault.ProjectRoot(dir)
 	if err != nil {
 		return foldPath(dir), err
 	}
 	if ok {
+		if paused, err := v.Paused(root); err != nil {
+			return "", err
+		} else if paused {
+			return pausedCwd, nil
+		}
 		return root, nil
 	}
 	return foldPath(dir), nil
@@ -304,6 +314,10 @@ func searchedNote(dir string) string {
 // exists but does not apply here (issue #42). It names no path and no value.
 // With no session (exec without --session, issue #64) no once or session grant
 // can apply, so a refusal that has no other explanation says so.
+// pausedCwd is the directory grants are evaluated for when the repository's
+// project layer is paused: no grant is bound to it.
+const pausedCwd = "\x00paused"
+
 func grantRefusal(name string, why grants.Why, session string) refusal.Refusal {
 	r := refusal.New(refusal.GrantRequired, name)
 	if why == grants.WhyNone && session == "" {
@@ -316,6 +330,16 @@ func grantRefusal(name string, why grants.Why, session string) refusal.Refusal {
 		return r.WithMessage(name + " has a grant for an earlier value of it; call secret_request").WithHint(refusal.HintGrantNotApplying)
 	}
 	return r
+}
+
+// grantRefusalAt is grantRefusal for grants evaluated at cwd: a project grant
+// that exists but does not apply because the repository's layer is paused is
+// the paused refusal, not an invitation to ask for a new grant.
+func grantRefusalAt(cwd, name string, why grants.Why, session string) refusal.Refusal {
+	if cwd == pausedCwd && why == grants.WhyOtherDirectory {
+		return pausedRefusal(name)
+	}
+	return grantRefusal(name, why, session)
 }
 
 // releaseOnce gives back the once grants an exec claimed when its command
@@ -397,7 +421,7 @@ func (g *globals) prepareExec(stderr io.Writer, p execPlan) (x *execRun, err err
 		byName[name] = e
 	}
 	recs := x.recs
-	grantCwd, err := grantCwdOf(p.dir)
+	grantCwd, err := grantCwdOf(s.v, p.dir)
 	if err != nil {
 		return x, mapErr(err, "")
 	}

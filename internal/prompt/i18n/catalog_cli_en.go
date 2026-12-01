@@ -70,6 +70,7 @@ func init() {
 		"q.import_one":      "Import %[1]d secret from the export?",
 		"q.import_many":     "Import %[1]d secrets from the export?",
 		"q.import_replaces": " These replace existing ones: %[1]s",
+		"q.accept_origin":   "The repository in %[1]s now has the origin %[2]s, but the project secrets of %[3]s were saved for %[4]s. Use them here? Their grants will be dropped.",
 		"q.link":            "Use the secrets of project %[1]s in %[2]s?",
 		"q.overwrite":       "%[1]s already exists in %[2]s; overwrite?",
 		"q.remove":          "Remove %[1]s (%[2]s)?",

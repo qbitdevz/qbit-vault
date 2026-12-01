@@ -749,3 +749,32 @@ func TestExportOfOnlyUnlinkedSecretsSaysWhy(t *testing.T) {
 		t.Fatal("asked for a passphrase or wrote a file for nothing")
 	}
 }
+
+func TestImportFromExportRefusesAPausedLayerBeforeTheConfirmation(t *testing.T) {
+	w := newWorld(t)
+	w.setOrigin(originA)
+	w.seedExport()
+	file := exportFile(t)
+	if code, _, errs := w.doExport(file, fxExport); code != exitcode.OK {
+		t.Fatalf("export: %q", errs)
+	}
+	w.setOrigin(originB) // the repository of the exported project layer changed
+	before, bytesBefore := w.snapshot(), w.vaultBytes()
+	for _, extra := range [][]string{nil, {"--yes"}} {
+		f := withBackend(t, answers(val(fxExport), yes()))
+		code, out, errs := w.run("", append([]string{"import", "--from-export", file}, extra...)...)
+		want := "error: the project secrets of this repository are paused: its origin remote changed since they were saved; the user can run 'qbit-vault accept-origin' here if it is the same project\n"
+		if code != exitcode.Refusal || out != "" || errs != want {
+			t.Fatalf("%v: code=%d out=%q err=%q", extra, code, out, errs)
+		}
+		for _, c := range f.Calls {
+			if c.Kind == "confirm" {
+				t.Fatalf("%v: a confirmation was asked: %+v", extra, f.Calls)
+			}
+		}
+		if w.snapshot() != before || w.vaultBytes() != bytesBefore {
+			t.Fatalf("%v: a refused import changed the vault", extra)
+		}
+		noFixtures(t, "paused export import", out+errs)
+	}
+}

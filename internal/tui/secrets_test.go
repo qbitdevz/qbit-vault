@@ -338,3 +338,17 @@ func TestBackendTypesCannotCarryASecretValue(t *testing.T) {
 		}
 	}
 }
+
+func TestSecretDetailMarksARowOfAPausedLayer(t *testing.T) {
+	b := newReady()
+	b.secrets = tui.SecretList{Project: "shop-api", Items: []tui.Secret{
+		{Name: "DATABASE_URL", Layer: "shop-api", Project: true, Paused: true, Description: "primary database"},
+		{Name: "NPM_TOKEN", Layer: "global", Description: "npm publish"},
+	}}
+	m := newModel(b, false)
+	wantView(t, m, "paused row", "DATABASE_URL", "paused: repository changed")
+	m = pressAll(m, keyTab, keyDown)
+	if strings.Contains(m.View(), "paused") {
+		t.Errorf("a row of another layer is marked as paused:\n%s", m.View())
+	}
+}

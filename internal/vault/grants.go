@@ -274,6 +274,9 @@ func (v *Vault) ReplaceWithGrants(layer Layer, name string, rec Record, ed Grant
 	err := v.locked(true, func() error {
 		existed := false
 		if err := v.mutateLocked(func(b *body) error {
+			if err := b.writable(layer); err != nil {
+				return err
+			}
 			secrets := b.secrets(layer, true)
 			_, existed = secrets[name]
 			putIn(secrets, name, rec, false)
@@ -310,6 +313,9 @@ func (v *Vault) EditWithGrants(layer Layer, name string, rec Record, ed GrantsEd
 	err := v.locked(true, func() error {
 		id := ""
 		if err := v.mutateLocked(func(b *body) error {
+			if err := b.writable(layer); err != nil {
+				return err
+			}
 			secrets := b.secrets(layer, false)
 			if _, ok := secrets[name]; !ok {
 				return withName(ErrNotFound, name)

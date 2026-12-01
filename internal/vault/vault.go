@@ -149,6 +149,9 @@ func (v *Vault) Put(layer Layer, name string, rec Record) error {
 		return err
 	}
 	return v.mutate(func(b *body) error {
+		if err := b.writable(layer); err != nil {
+			return err
+		}
 		putIn(b.secrets(layer, true), name, rec, true)
 		return nil
 	})
@@ -201,6 +204,12 @@ func moveIn(b *body, name string, from, to Layer, overwrite bool) error {
 	if from.same(to) {
 		return nil
 	}
+	if err := b.writable(from); err != nil {
+		return err
+	}
+	if err := b.writable(to); err != nil {
+		return err
+	}
 	dst := b.secrets(to, true)
 	if _, exists := dst[name]; exists && !overwrite {
 		b.dropEmptyProject(to)
@@ -229,6 +238,11 @@ func (v *Vault) Resolve(name, cwd string) (Record, Layer, error) {
 		if layer.Project {
 			if p := b.Projects[layer.Root]; p != nil {
 				if w, ok := p.Secrets[name]; ok {
+					if b.pausedRoot(layer.Root) {
+						// Never the global value instead: it is not the one
+						// this repository's project meant.
+						return withName(ErrPaused, name)
+					}
 					rec, found = fromWire(name, w), Layer{Project: true, Root: layer.Root, Label: p.Label}
 					return nil
 				}
@@ -256,10 +270,11 @@ func (v *Vault) List(cwd string) ([]Entry, error) {
 		if layer.Project {
 			if p := b.Projects[layer.Root]; p != nil {
 				l := Layer{Project: true, Root: layer.Root, Label: p.Label}
+				paused := b.pausedRoot(layer.Root)
 				for n, w := range p.Secrets {
 					_, over := b.Global[n]
 					overridden[n] = true
-					out = append(out, Entry{Name: n, Layer: l, Record: fromWire(n, w), OverridesGlobal: over})
+					out = append(out, Entry{Name: n, Layer: l, Record: fromWire(n, w), OverridesGlobal: over, Paused: paused})
 				}
 			}
 		}
@@ -283,9 +298,10 @@ func (v *Vault) ListAll() ([]Entry, error) {
 		}
 		for root, p := range b.Projects {
 			l := Layer{Project: true, Root: root, Label: p.Label}
+			paused := b.pausedRoot(root)
 			for n, w := range p.Secrets {
 				_, over := b.Global[n]
-				out = append(out, Entry{Name: n, Layer: l, Record: fromWire(n, w), OverridesGlobal: over})
+				out = append(out, Entry{Name: n, Layer: l, Record: fromWire(n, w), OverridesGlobal: over, Paused: paused})
 			}
 		}
 		// Layers from other devices with no root here: listed, marked, and

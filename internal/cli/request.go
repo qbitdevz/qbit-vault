@@ -72,6 +72,24 @@ func (b *cliBackend) Request(ctx context.Context, e broker.Envelope, r broker.Re
 		return broker.RequestResponse{}, refusal.New(refusal.NoProject, "")
 	}
 
+	// A new value would be offered the project layer: while it is paused
+	// (its repository changed) nothing is asked, so no value is typed for a
+	// layer that refuses it. Names already stored resolve as usual.
+	if inProject {
+		for _, f := range r.Fields {
+			rec, _, rerr := s.v.Resolve(f.Name, e.Cwd)
+			if rerr == nil {
+				rec.Value.Wipe()
+			}
+			if errors.Is(rerr, vault.ErrNotFound) || r.SuggestedLayer == "project" {
+				if err := pausedLayer(s.v, proj, f.Name); err != nil {
+					return broker.RequestResponse{}, asRefusal(err)
+				}
+				break
+			}
+		}
+	}
+
 	fields := make([]*asked, len(r.Fields))
 	var fresh []*asked
 	for i, f := range r.Fields {

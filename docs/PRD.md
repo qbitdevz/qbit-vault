@@ -87,6 +87,7 @@ Agent harnesses can already block the *reading* of credential files through deny
 - R-LAYER-03. Project layers MUST be stored inside `vault.enc` in `$QBIT_VAULT_HOME`, never inside the repository, so they cannot be committed.
 - R-LAYER-04. `request` and `set` outside a repository MUST only offer the global layer. Asking for the project layer there is refused with `no_project`.
 - R-LAYER-05. Moving a secret between layers (`mv`, `manage move`) MUST keep its value and metadata, MUST drop its grants, and MUST ask before overwriting an existing secret with the same name in the target layer.
+- R-LAYER-06. A project layer remembers the origin remote its repository had when it was created. When the repository at its root now has a different origin, or none, the layer MUST be paused on this device: its names do not resolve and do not fall back to the global layer (`grant_required` with a message that names the change), nothing is written into or moved out of it, and the project grants of global secrets bound to that root do not apply, until the user confirms with `qbit-vault accept-origin` (user-only, out of band; it drops the layer's grants). A layer without a stored origin is never paused.
 
 ### 5.2 Capture (out-of-band input)
 

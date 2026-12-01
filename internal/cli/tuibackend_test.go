@@ -1360,3 +1360,25 @@ func TestTUIUpdateActionDeclinedChangesNothingAndSaysSo(t *testing.T) {
 		t.Fatal("a declined update changed the binary")
 	}
 }
+
+func TestTUISecretsMarksTheRowsOfAPausedLayer(t *testing.T) {
+	w := pausedWorld(t)
+	list, err := tuiOver(w).Secrets()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sawProject bool
+	for _, s := range list.Items {
+		if s.Project {
+			sawProject = true
+			if !s.Paused {
+				t.Errorf("project row not marked paused: %+v", s)
+			}
+		} else if s.Paused {
+			t.Errorf("global row marked paused: %+v", s)
+		}
+	}
+	if !sawProject {
+		t.Fatalf("no project row listed: %+v", list.Items)
+	}
+}

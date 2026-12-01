@@ -90,11 +90,21 @@ func (b *cliBackend) Manage(ctx context.Context, e broker.Envelope, r broker.Man
 		return broker.ManageResponse{}, asRefusal(err)
 	}
 	defer en.Record.Value.Wipe()
+	// Changing a paused project layer is refused before any dialog; removing
+	// from it narrows access and stays allowed.
+	if r.Action != "remove" {
+		if err := pausedLayer(s.v, en.Layer, r.Name); err != nil {
+			return broker.ManageResponse{}, asRefusal(err)
+		}
+	}
 
 	var to vault.Layer
 	targetExists := false
 	if r.Action == "move" {
 		if to, err = (layerFlags{global: r.To == "global", project: r.To == "project"}).pick(e.Cwd); err != nil {
+			return broker.ManageResponse{}, asRefusal(err)
+		}
+		if err := pausedLayer(s.v, to, r.Name); err != nil {
 			return broker.ManageResponse{}, asRefusal(err)
 		}
 		if t, terr := findEntry(s, r.Name, layerFlags{global: r.To == "global", project: r.To == "project"}, e.Cwd); terr == nil {

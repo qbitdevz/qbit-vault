@@ -53,6 +53,9 @@ type Entry struct {
 	// Unlinked marks a project layer synced from another device that has no
 	// root on this one: Layer.Root is empty (STORAGE.md § Layers).
 	Unlinked bool
+	// Paused marks a project layer whose repository has another origin now
+	// (paused.go): its names do not resolve until the user accepts it.
+	Paused bool
 }
 
 // The plaintext body (docs/STORAGE.md § Plaintext body). It exists only
