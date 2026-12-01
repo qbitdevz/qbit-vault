@@ -95,7 +95,7 @@ func richDialog(d dialog) string {
 	}
 	for _, r := range d.rows {
 		v := rich(r.value)
-		if r.mark != markNone {
+		if r.mark != MarkNone {
 			v = "<b>" + v + "</b>"
 		}
 		b.WriteString(rich(r.label) + ": " + v + "<br>")

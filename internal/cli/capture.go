@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -120,6 +121,25 @@ func denyOption(loc i18n.Locale) string { return loc.T("opt.deny") }
 // agent's: made one line so it cannot add a line of the question.
 func allowQuestion(loc i18n.Locale, who string, names []string, reason string) string {
 	return loc.T("q.allow", who, strings.Join(names, ", "), prompt.Escape(reason))
+}
+
+// allowText is one secret as the plain question names it: with where it is
+// saved, and said to be already saved when the question names several.
+func allowText(loc i18n.Locale, it allowItem) string {
+	if it.saved {
+		return loc.T("q.allow_saved", it.name, it.where)
+	}
+	return fmt.Sprintf("%s (%s)", it.name, it.where)
+}
+
+// allowQuestionOf is allowQuestion for items: the same facts the grid shows,
+// from one source.
+func allowQuestionOf(loc i18n.Locale, who string, items []allowItem, reason string) string {
+	names := make([]string, len(items))
+	for i, it := range items {
+		names[i] = allowText(loc, it)
+	}
+	return allowQuestion(loc, who, names, reason)
 }
 
 // whereText is where a layer's secrets apply, in plain words.
@@ -262,6 +282,16 @@ func secretRow(loc i18n.Locale, items []allowItem) prompt.Row {
 // they are saved (the layer of each when they differ). The reason is the
 // agent's: the grid escapes it, so it stays in its own row.
 func allowGrid(loc i18n.Locale, who string, items []allowItem, reason string) prompt.Grid {
+	if len(items) == 0 {
+		// Nothing to name: a grid of what is known, never an index panic.
+		return prompt.Grid{
+			Rows: []prompt.Row{
+				{Label: loc.T("row.who"), Value: who},
+				{Label: loc.T("row.why"), Value: prompt.Escape(reason)},
+			},
+			Tail: loc.T("q.allow_tail"),
+		}
+	}
 	where, wide, same := items[0].where, false, true
 	for _, it := range items {
 		wide = wide || it.wide

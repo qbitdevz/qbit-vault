@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"strings"
 
@@ -254,20 +253,16 @@ func (b *cliBackend) Request(ctx context.Context, e broker.Envelope, r broker.Re
 		return broker.RequestResponse{}, refusal.New(refusal.ScopeNotAllowed, firstName(fields))
 	}
 	opts, def := scopeLabels(loc, scopes, "", false)
-	var who []string
 	items := make([]allowItem, 0, len(fields))
 	for _, a := range fields {
 		it := layerItem(loc, a.f.Name, a.layer)
 		if a.exists && len(fields) > 1 {
-			who = append(who, loc.T("q.allow_saved", a.f.Name, it.where))
 			it.saved = true
-		} else {
-			who = append(who, fmt.Sprintf("%s (%s)", a.f.Name, it.where))
 		}
 		items = append(items, it)
 	}
 	requester := prompt.RequesterIn(loc, hostOf(e.Session), "")
-	i, err := prompt.ChooseGrid(ask, allowQuestion(loc, requester, who, r.Reason), allowGrid(loc, requester, items, r.Reason), append(opts, denyOption(loc)), def)
+	i, err := prompt.ChooseGrid(ask, allowQuestionOf(loc, requester, items, r.Reason), allowGrid(loc, requester, items, r.Reason), append(opts, denyOption(loc)), def)
 	if err != nil {
 		return broker.RequestResponse{}, fail(err)
 	}

@@ -16,14 +16,6 @@ import (
 // destination emphasized, and the question under them (dialog-emphasis,
 // 02-bold-grid). A backend that has no grid gets the plain question.
 
-// Exported names of the marks, for callers that build rows.
-const (
-	MarkNone    = markNone
-	MarkKey     = markKey     // the credential
-	MarkProject = markProject // a project destination
-	MarkWide    = markWide    // the all-projects destination
-)
-
 // Row is one fact of a Grid. Label and Value are escaped when shown: a row
 // never carries a secret value, and a requester's text cannot add a line.
 type Row struct {
@@ -98,31 +90,30 @@ func (n *native) ConfirmGrid(_ string, g Grid) (bool, error) {
 	return n.confirm(gridDialog(n.loc, dialogConfirm, g, nil, 0))
 }
 
-// gridHeader is what the terminal prints before the question of a grid: the
-// heading and the rows, the emphasized ones in bold when bold is set.
-func gridHeader(loc i18n.Locale, g Grid, bold bool) (header, tail string) {
+// gridQuestion is what the terminal prints for a grid: the heading, the rows
+// (the emphasized ones in bold when bold is set) and the question under them.
+func gridQuestion(loc i18n.Locale, g Grid, bold bool) string {
 	rows, tail := g.escaped()
 	heading := loc.T("heading.permission")
 	if bold {
 		heading = ansiBold + heading + ansiBoldOff
 	}
-	return heading + "\n" + rowsStyled(rows, bold), tail
+	return heading + "\n" + rowsStyled(rows, bold) + tail
+}
+
+// gridAsker is the question of a grid on the terminal b is using.
+func (b *tty) gridAsker(g Grid) func(Terminal) string {
+	return func(t Terminal) string { return gridQuestion(b.loc, g, b.styled(t)) }
 }
 
 // ChooseGrid implements Gridder on the controlling terminal.
 func (b *tty) ChooseGrid(_ string, g Grid, options []string, def int) (int, error) {
-	return b.choose(func(t Terminal) string {
-		header, tail := gridHeader(b.loc, g, b.styled(t))
-		return header + tail
-	}, options, def)
+	return b.choose(b.gridAsker(g), options, def)
 }
 
 // ConfirmGrid implements Gridder on the controlling terminal.
 func (b *tty) ConfirmGrid(_ string, g Grid) (bool, error) {
-	return b.confirm(func(t Terminal) string {
-		header, tail := gridHeader(b.loc, g, b.styled(t))
-		return header + tail
-	})
+	return b.confirm(b.gridAsker(g))
 }
 
 var (

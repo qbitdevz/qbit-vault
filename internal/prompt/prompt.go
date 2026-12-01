@@ -183,7 +183,7 @@ func (r PassphraseRequest) neededRows(loc i18n.Locale) []headerRow {
 	if r.Who != "" {
 		rows = append(rows, headerRow{label: loc.T("row.who"), value: escape(r.Who)})
 	}
-	return append(rows, headerRow{label: loc.T("row.needed_for"), value: escape(r.Needed), mark: markKey})
+	return append(rows, headerRow{label: loc.T("row.needed_for"), value: escape(r.Needed), mark: MarkKey})
 }
 
 // Backend asks the user. Every method blocks until the user answers.
@@ -468,23 +468,23 @@ type headerRow struct {
 type RowMark int
 
 const (
-	markNone    RowMark = iota
-	markKey             // the credential: bold, bright
-	markProject         // a project destination: bold, blue glow
-	markWide            // the all-projects destination: bold, amber, always with words
+	MarkNone    RowMark = iota
+	MarkKey             // the credential: bold, bright
+	MarkProject         // a project destination: bold, blue glow
+	MarkWide            // the all-projects destination: bold, amber, always with words
 )
 
 // headerRows are the lines of a capture request, every text escaped. The
 // terminal prints them as text and the Windows dialog lays them out as a
 // grid. withValue adds whether the value is new or replaces the saved one.
 func headerRows(loc i18n.Locale, req SecretRequest, withValue bool) []headerRow {
-	saved, savedMark := loc.T("val.all_projects"), markWide
+	saved, savedMark := loc.T("val.all_projects"), MarkWide
 	if req.Project != "" {
-		saved, savedMark = loc.T("val.project", escape(req.Project)), markProject
+		saved, savedMark = loc.T("val.project", escape(req.Project)), MarkProject
 	}
 	rows := []headerRow{
 		{label: loc.T("row.who"), value: RequesterIn(loc, req.Host, req.Session)},
-		{label: loc.T("row.secret"), value: escape(req.Name), mark: markKey},
+		{label: loc.T("row.secret"), value: escape(req.Name), mark: MarkKey},
 		{label: loc.T("row.why"), value: escape(req.Reason)},
 		{label: loc.T("row.saved_in"), value: saved, mark: savedMark},
 	}
@@ -550,7 +550,7 @@ func rowsStyled(rows []headerRow, bold bool) string {
 	var b strings.Builder
 	for _, r := range rows {
 		line := "  " + padLabel(r.label, textLabelWidth) + r.value
-		if bold && r.mark != markNone {
+		if bold && r.mark != MarkNone {
 			line = ansiBold + line + ansiBoldOff
 		}
 		b.WriteString(line + "\n")
@@ -565,7 +565,7 @@ func rowsMarked(rows []headerRow) string {
 	var b strings.Builder
 	for _, r := range rows {
 		l := padLabel(r.label, markedLabelWidth)
-		if r.mark != markNone {
+		if r.mark != MarkNone {
 			b.WriteString(">> " + l + `"` + r.value + `"` + "\n")
 		} else {
 			b.WriteString("   " + l + r.value + "\n")

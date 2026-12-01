@@ -42,14 +42,14 @@ func TestKeyRowsAreMarked(t *testing.T) {
 		return m
 	}
 	m := marks(secretDialog(i18n.En, req))
-	if m["Secret"] != markKey || m["Saved in"] != markProject || m["Who"] != markNone || m["Why"] != markNone || m["Value"] != markNone {
+	if m["Secret"] != MarkKey || m["Saved in"] != MarkProject || m["Who"] != MarkNone || m["Why"] != MarkNone || m["Value"] != MarkNone {
 		t.Errorf("project marks = %v", m)
 	}
 	m = marks(secretDialog(i18n.En, globalReq))
-	if m["Saved in"] != markWide || m["Secret"] != markKey {
+	if m["Saved in"] != MarkWide || m["Secret"] != MarkKey {
 		t.Errorf("global marks = %v", m)
 	}
-	if m := marks(formDialog(i18n.En, formReqs)); m["Secrets"] != markKey || m["Saved in"] != markProject {
+	if m := marks(formDialog(i18n.En, formReqs)); m["Secrets"] != MarkKey || m["Saved in"] != MarkProject {
 		t.Errorf("form marks = %v", m)
 	}
 }
@@ -58,7 +58,7 @@ func TestUnlockNeededForRowOnlyWithNames(t *testing.T) {
 	r := VaultPassphrase
 	r.Who, r.Needed = "Claude Code", "GITHUB_TOKEN, NPM_TOKEN"
 	d := passphraseDialog(i18n.En, r, false)
-	if len(d.rows) != 2 || d.rows[1].label != "Needed for" || d.rows[1].value != "GITHUB_TOKEN, NPM_TOKEN" || d.rows[1].mark != markKey || d.tail != "Vault passphrase:" {
+	if len(d.rows) != 2 || d.rows[1].label != "Needed for" || d.rows[1].value != "GITHUB_TOKEN, NPM_TOKEN" || d.rows[1].mark != MarkKey || d.tail != "Vault passphrase:" {
 		t.Fatalf("rows=%+v tail=%q", d.rows, d.tail)
 	}
 	if !strings.Contains(d.text, ">> Needed for:") {
@@ -213,7 +213,7 @@ func TestSpanishEmphasisDialogs(t *testing.T) {
 	for _, r := range d.rows {
 		labels[r.label] = r.mark
 	}
-	if labels["Secreto"] != markKey || labels["Se guarda en"] != markProject {
+	if labels["Secreto"] != MarkKey || labels["Se guarda en"] != MarkProject {
 		t.Errorf("rows %v", d.rows)
 	}
 	if !strings.Contains(d.text, ">> Secreto:") || !strings.Contains(d.text, `"proyecto shop-api"`) {

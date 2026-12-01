@@ -146,3 +146,10 @@ func TestAllowNowQuestionIsAGrid(t *testing.T) {
 		t.Error("the user's own capture has no Who row")
 	}
 }
+
+func TestAllowGridWithoutItems(t *testing.T) {
+	g := allowGrid(i18n.En, "Pi", nil, "why")
+	if len(g.Rows) != 2 || g.Rows[0].Value != "Pi" || g.Rows[1].Value != "why" || g.Tail == "" {
+		t.Fatalf("grid = %+v", g)
+	}
+}

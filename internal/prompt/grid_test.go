@@ -30,7 +30,7 @@ func TestGridDialogIsAPermissionGrid(t *testing.T) {
 		if d.heading != loc.T("heading.permission") || len(d.rows) != 4 || d.tail != "How long?" {
 			t.Fatalf("%+v", d)
 		}
-		if d.rows[1].mark != markKey || d.rows[3].mark != markProject || d.rows[0].mark != markNone {
+		if d.rows[1].mark != MarkKey || d.rows[3].mark != MarkProject || d.rows[0].mark != MarkNone {
 			t.Errorf("marks %+v", d.rows)
 		}
 		if strings.ContainsAny(d.text+d.rows[2].value, "\x1b") || strings.Count(d.rows[2].value, "\n") != 0 {

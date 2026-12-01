@@ -15,7 +15,7 @@ import (
 // reordering them cannot swap the colors.
 func TestPowerShellMarksComeFromTheGoConstants(t *testing.T) {
 	s := string(powershellTool{}.build("p", secretDialog(i18n.En, req)).Stdin)
-	for name, m := range map[string]RowMark{"markNone": markNone, "markKey": markKey, "markProject": markProject, "markWide": markWide} {
+	for name, m := range map[string]RowMark{"markNone": MarkNone, "markKey": MarkKey, "markProject": MarkProject, "markWide": MarkWide} {
 		if want := fmt.Sprintf("$%s = %d\n", name, int(m)); !strings.Contains(s, want) {
 			t.Errorf("script lacks %q", want)
 		}
@@ -41,7 +41,7 @@ func TestPadLabelIsSharedByBothLayouts(t *testing.T) {
 	if got := padLabel("Needed for", 10); got != "Needed for: " {
 		t.Errorf("long label = %q", got)
 	}
-	rows := []headerRow{{label: "Who", value: "x"}, {label: "Secret", value: "y", mark: markKey}}
+	rows := []headerRow{{label: "Who", value: "x"}, {label: "Secret", value: "y", mark: MarkKey}}
 	if got := rowsText(rows); got != "  "+padLabel("Who", textLabelWidth)+"x\n  "+padLabel("Secret", textLabelWidth)+"y\n" {
 		t.Errorf("rowsText = %q", got)
 	}

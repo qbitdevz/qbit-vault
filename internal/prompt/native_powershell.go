@@ -93,7 +93,7 @@ func psPrelude(d dialog) string {
 	}
 	fmt.Fprintf(&b, "$marks = @(%s)\n", strings.Join(marks, ", "))
 	// The body compares marks by these names, never by their numbers.
-	fmt.Fprintf(&b, "$markNone = %d\n$markKey = %d\n$markProject = %d\n$markWide = %d\n", int(markNone), int(markKey), int(markProject), int(markWide))
+	fmt.Fprintf(&b, "$markNone = %d\n$markKey = %d\n$markProject = %d\n$markWide = %d\n", int(MarkNone), int(MarkKey), int(MarkProject), int(MarkWide))
 	fmt.Fprintf(&b, "$confirm = $%t\n", d.kind == dialogConfirm)
 	fmt.Fprintf(&b, "$okLabel = Dec %s\n", psString(okLabel))
 	fmt.Fprintf(&b, "$cancelLabel = Dec %s\n", psString(cancelLabel))

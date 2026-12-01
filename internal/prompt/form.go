@@ -62,7 +62,7 @@ func formDialog(loc i18n.Locale, reqs []SecretRequest) dialog {
 	if len(reqs) > 1 {
 		heading = loc.T("heading.save_many", len(reqs))
 		for i := range rows {
-			if rows[i].mark == markKey {
+			if rows[i].mark == MarkKey {
 				rows[i].label = loc.T("row.secrets")
 			}
 		}
