@@ -4,6 +4,25 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-01
+
+How credentials are tied to their repository (`odd/tasks/project-identity.md`, PRs #67 and #68): a project layer whose folder now holds another repository is paused instead of handing its secrets to it, `list` is grouped by layer, a moved folder gets a relink hint, and the same value stored in another layer is named when you save it. A vault written by 1.6.0 opens with 1.5.0 (no format change).
+
+### Added
+
+- **Origin pause** (`docs/PRD.md` R-LAYER-06, `docs/STORAGE.md` § Layers, THREAT_MODEL R18). A project layer remembers the origin remote its repository had when it was created. When the repository at that root now has another origin, or none, the layer is paused on this device: its names do not resolve and never fall back to the global value, nothing is written into or moved out of it (`set`, `request`, `manage`, `grant`, `revert`, `prompt` and `import` refuse before any question; `import --from-export` right after the passphrase opens the file), and the `project` grants bound to that root do not apply. Removing a secret is still allowed. `exec` and `check` answer `grant_required` with a fixed hint that tells the agent to ask the user to run `qbit-vault accept-origin` (contract v1 keeps its refusal types); the broker list's `grant_note`, human `list` (`(paused: repository changed)` and a stderr hint) and the TUI say the same. A layer without a stored origin, or whose repository folder is gone, is never paused.
+- `qbit-vault accept-origin [DIR]`: use the project secrets of a paused layer again. User-only, confirmed through the prompt backend (`not_model_callable` without one); it drops the layer's grants before storing the new origin, and changes nothing when the origin changed again after the question. Audited as `relink` with `detail: "origin accepted"`.
+- Relink hint: in a repository without a layer of its own, human `list` suggests `qbit-vault relink <old root> .` on stderr when exactly one layer with the same origin points at a folder whose `.git` is gone. It never relinks by itself.
+
+### Changed
+
+- Human `list` prints one section per layer: global, this repository (`project <label> (this repository)`), other projects by label, unlinked layers last, names sorted inside each; per-layer markers move to the section header. `--json`, the broker list and the TUI are unchanged.
+- The same-value dialog (issue #62) also compares a typed value with the secrets of every other linked layer and names them with their layer (`NAME (global)`, `NAME (project <label>)`). When those are its only findings it closes with "Save it here too?" and "Save anyway" is preselected; otherwise "Cancel" stays preselected. Names only, never a value.
+
+### Known limits
+
+- The pause guards against another repository at a reused path, not against whoever can write the repository's `.git/config` (an agent can): writing the stored origin back makes the layer current again, and the per-record grants still apply. The origin travels with sync, so accepting it on one device can pause the layer on another whose checkout keeps the old remote; accept there too.
+
 ## [1.5.0] - 2026-11-24
 
 Issues #60 to #65 and the dialog window (`odd/tasks/actionable-refusals.md`, `odd/tasks/issues-61-65-dialogs.md`): actionable refusals, tool input limits, progress while a locked vault waits, dialogs in English and Spanish with a minimize button and a Show/Hide toggle, long commands as background jobs, value-free diagnostics, a recoverable previous value and the last use of a secret. The security decisions do not change: the same commands are refused before any process starts. A vault written by 1.5.0 still opens with 1.4.1 (see the compatibility notes below).
