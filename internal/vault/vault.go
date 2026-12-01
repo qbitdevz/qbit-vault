@@ -274,7 +274,7 @@ func (v *Vault) List(cwd string) ([]Entry, error) {
 				for n, w := range p.Secrets {
 					_, over := b.Global[n]
 					overridden[n] = true
-					out = append(out, Entry{Name: n, Layer: l, Record: fromWire(n, w), OverridesGlobal: over, Paused: paused})
+					out = append(out, Entry{Name: n, Layer: l, Record: fromWire(n, w), OverridesGlobal: over, Paused: paused, LayerID: p.ID})
 				}
 			}
 		}
@@ -301,7 +301,7 @@ func (v *Vault) ListAll() ([]Entry, error) {
 			paused := b.pausedRoot(root)
 			for n, w := range p.Secrets {
 				_, over := b.Global[n]
-				out = append(out, Entry{Name: n, Layer: l, Record: fromWire(n, w), OverridesGlobal: over, Paused: paused})
+				out = append(out, Entry{Name: n, Layer: l, Record: fromWire(n, w), OverridesGlobal: over, Paused: paused, LayerID: p.ID})
 			}
 		}
 		// Layers from other devices with no root here: listed, marked, and
@@ -309,7 +309,7 @@ func (v *Vault) ListAll() ([]Entry, error) {
 		for _, p := range b.unlinked {
 			l := Layer{Project: true, Label: p.Label}
 			for n, w := range p.Secrets {
-				out = append(out, Entry{Name: n, Layer: l, Record: fromWire(n, w), Unlinked: true})
+				out = append(out, Entry{Name: n, Layer: l, Record: fromWire(n, w), Unlinked: true, LayerID: p.ID})
 			}
 		}
 		return nil
