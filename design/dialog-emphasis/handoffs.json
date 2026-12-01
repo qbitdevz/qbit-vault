@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "chosen": "02-bold-grid.html",
+  "handoffs": {
+    "02-bold-grid.html": {
+      "status": "in_progress",
+      "queued": false,
+      "sentAt": "2026-12-01T12:10:48.047Z",
+      "startedAt": "2026-12-01T12:10:57.687Z",
+      "implementedAt": null,
+      "feature": "odd/tasks/dialog-emphasis.md",
+      "note": "Implementing in internal/prompt per backend (Windows WinForms, tty, kdialog, zenity, osascript), en and es."
+    }
+  }
+}
