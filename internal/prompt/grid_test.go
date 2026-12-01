@@ -151,7 +151,7 @@ func TestEscapeIsIdempotent(t *testing.T) {
 		}
 		// Raw text, in a label or a value, is escaped by the grid itself.
 		raw := Grid{Rows: []Row{{Label: s, Value: s}}, Tail: s}
-		if rows, tail := raw.escaped(); rows[0].label != once || rows[0].value != once || strings.ContainsAny(tail, "\x1b\r\t") {
+		if rows, tail := raw.escaped(); rows[0].label != once || rows[0].value != once || tail != escapeLines(s) || strings.ContainsAny(tail, "\x1b\r\t") {
 			t.Fatalf("grid did not escape %q: label %q value %q tail %q", s, rows[0].label, rows[0].value, tail)
 		}
 	}
