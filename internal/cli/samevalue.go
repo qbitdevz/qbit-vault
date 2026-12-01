@@ -26,17 +26,29 @@ type typedValue struct {
 	value []byte
 }
 
-// sameFinding is what one typed value repeats: the value it replaces, and the
-// names of other secrets that hold it.
+// sameFinding is what one typed value repeats: the value it replaces, the
+// names of other secrets of its layer (and typed values) that hold it, and the
+// secrets of other layers that hold it, written `NAME (global)` or
+// `NAME (project LABEL)` (odd/tasks/project-identity.md T3).
 type sameFinding struct {
-	name     string
-	replaced bool
-	others   []string
+	name      string
+	replaced  bool
+	others    []string
+	elsewhere []string
+}
+
+// otherLayerName is how a secret of another layer is named in the dialog.
+func otherLayerName(e vault.Entry) string {
+	if !e.Layer.Project {
+		return e.Name + " (global)"
+	}
+	return e.Name + " (project " + e.Layer.Label + ")"
 }
 
 // sameValues compares every typed value with the stored secret it replaces
-// (same name and layer), with the other secrets of its layer and with the
-// typed values after it. It returns only the values that repeat something.
+// (same name and layer), with the other secrets of its layer, with the secrets
+// of every other layer that is linked on this device and with the typed values
+// after it. It returns only the values that repeat something.
 func (s *session) sameValues(typed []typedValue) ([]sameFinding, error) {
 	all, err := s.v.ListAll()
 	if err != nil {
@@ -56,7 +68,11 @@ func (s *session) sameValues(typed []typedValue) ([]sameFinding, error) {
 	for i, t := range typed {
 		f := sameFinding{name: t.name}
 		for _, e := range all {
-			if !sameLayer(e.Layer, t.layer) || !secret.Equal(vals[i], e.Record.Value) {
+			if e.Unlinked || !secret.Equal(vals[i], e.Record.Value) {
+				continue
+			}
+			if !sameLayer(e.Layer, t.layer) {
+				f.elsewhere = append(f.elsewhere, otherLayerName(e))
 				continue
 			}
 			if e.Name == t.name {
@@ -70,7 +86,7 @@ func (s *session) sameValues(typed []typedValue) ([]sameFinding, error) {
 				f.others = append(f.others, typed[j].name)
 			}
 		}
-		if f.replaced || len(f.others) > 0 {
+		if f.replaced || len(f.others) > 0 || len(f.elsewhere) > 0 {
 			out = append(out, f)
 		}
 	}
@@ -86,17 +102,32 @@ func confirmSameValues(ask prompt.Backend, loc i18n.Locale, found []sameFinding)
 		return nil
 	}
 	var lines []string
+	reminderOnly := true
 	for _, f := range found {
+		if f.replaced || len(f.others) > 0 {
+			reminderOnly = false
+		}
 		if f.replaced {
 			lines = append(lines, loc.T("q.same_replaced", f.name))
 		}
 		if len(f.others) > 0 {
 			lines = append(lines, loc.T("q.same_other", f.name, strings.Join(f.others, ", ")))
 		}
+		if len(f.elsewhere) > 0 {
+			lines = append(lines, loc.T("q.same_other_layer", f.name, strings.Join(f.elsewhere, ", ")))
+		}
 	}
-	lines = append(lines, loc.T("q.same_save"))
 	// Not saving is the preselected answer: this dialog exists to stop a mistake.
-	i, err := ask.Choose(strings.Join(lines, "\n"), []string{loc.T("opt.save_anyway"), loc.T("btn.cancel")}, 1)
+	// When every match is in another layer it is a reminder, not a likely
+	// mistake: it closes with a plain question and saving is preselected.
+	def := 1
+	if reminderOnly {
+		lines = append(lines, loc.T("q.same_remind"))
+		def = 0
+	} else {
+		lines = append(lines, loc.T("q.same_save"))
+	}
+	i, err := ask.Choose(strings.Join(lines, "\n"), []string{loc.T("opt.save_anyway"), loc.T("btn.cancel")}, def)
 	if err != nil {
 		return err
 	}

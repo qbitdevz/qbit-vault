@@ -245,10 +245,12 @@ func TestListLayers(t *testing.T) {
 
 	t.Run("here inside repo", func(t *testing.T) {
 		code, out, errs := w.run("", "list")
-		want := "NAME          LAYER             DESCRIPTION\n" +
-			"DATABASE_URL  project:shop-api\n" +
-			"GITHUB_TOKEN  global            gh token\n" +
-			"STRIPE_KEY    project:shop-api  test key (overrides global)\n"
+		want := "global\n" +
+			"  GITHUB_TOKEN  gh token\n" +
+			"\n" +
+			"project shop-api (this repository)\n" +
+			"  DATABASE_URL\n" +
+			"  STRIPE_KEY    test key (overrides global)\n"
 		if code != 0 || out != want || errs != "" {
 			t.Fatalf("code=%d out=%q err=%q", code, out, errs)
 		}
@@ -267,9 +269,9 @@ func TestListLayers(t *testing.T) {
 		w.outRepo()
 		defer w.inRepo()
 		_, out, _ := w.run("", "list")
-		want := "NAME          LAYER   DESCRIPTION\n" +
-			"GITHUB_TOKEN  global  gh token\n" +
-			"STRIPE_KEY    global\n"
+		want := "global\n" +
+			"  GITHUB_TOKEN  gh token\n" +
+			"  STRIPE_KEY\n"
 		if out != want {
 			t.Fatalf("out=%q", out)
 		}
@@ -280,26 +282,26 @@ func TestListLayers(t *testing.T) {
 	})
 	t.Run("global", func(t *testing.T) {
 		_, out, _ := w.run("", "list", "--layer", "global")
-		want := "NAME          LAYER   DESCRIPTION\n" +
-			"GITHUB_TOKEN  global  gh token\n" +
-			"STRIPE_KEY    global\n"
+		want := "global\n" +
+			"  GITHUB_TOKEN  gh token\n" +
+			"  STRIPE_KEY\n"
 		if out != want {
 			t.Fatalf("out=%q", out)
 		}
 	})
 	t.Run("project", func(t *testing.T) {
 		_, out, _ := w.run("", "list", "--layer", "project")
-		want := "NAME          LAYER             DESCRIPTION\n" +
-			"DATABASE_URL  project:shop-api\n" +
-			"STRIPE_KEY    project:shop-api  test key (overrides global)\n"
+		want := "project shop-api (this repository)\n" +
+			"  DATABASE_URL\n" +
+			"  STRIPE_KEY    test key (overrides global)\n"
 		if out != want {
 			t.Fatalf("out=%q", out)
 		}
 	})
 	t.Run("all", func(t *testing.T) {
 		_, out, _ := w.run("", "list", "--layer", "all")
-		if n := strings.Count(out, "\n"); n != 5 {
-			t.Fatalf("want header + 4 rows, out=%q", out)
+		if n := strings.Count(out, "\n"); n != 7 {
+			t.Fatalf("want 2 headers, 4 rows and a blank line, out=%q", out)
 		}
 	})
 	t.Run("project outside repo is a refusal", func(t *testing.T) {

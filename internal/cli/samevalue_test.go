@@ -18,10 +18,12 @@ import (
 // another field typed in the same form. Names only, never a value or a length.
 
 const (
-	sv        = "TESTSECRET_same_0123456789"
-	svOther   = "TESTSECRET_different_987654"
-	saveTail  = "That is often a mistake (the wrong field, or something that did not change). Save it anyway?"
-	saveTailE = "Suele ser un error (un campo equivocado, o algo que no cambió). ¿Quieres guardarlo de todos modos?"
+	sv          = "TESTSECRET_same_0123456789"
+	svOther     = "TESTSECRET_different_987654"
+	saveTail    = "That is often a mistake (the wrong field, or something that did not change). Save it anyway?"
+	saveTailE   = "Suele ser un error (un campo equivocado, o algo que no cambió). ¿Quieres guardarlo de todos modos?"
+	remindTail  = "Save it here too?"
+	remindTailE = "¿Quieres guardarlo también aquí?"
 )
 
 var remainingRE = regexp.MustCompile(`"remaining":"[^"]*"`)
@@ -138,23 +140,116 @@ func TestSetWarningNamesEveryMatchInOneDialog(t *testing.T) {
 	sameDialog(t, f.Calls[1], "The new value of A is the same as the one it replaces.\nThe value of A is the same as the value of B_TOKEN, C_TOKEN.\n"+saveTail)
 }
 
-// The layer matters: a project secret and a global one with the same value are
-// not a mistake the warning is about.
-func TestSetSameValueInAnotherLayerAsksNothing(t *testing.T) {
+// Another layer holding the same value is a reminder, not a likely mistake
+// (odd/tasks/project-identity.md T3, S3): the dialog names the secret with its
+// layer and "Save anyway" is preselected.
+func reminderDialog(t *testing.T, c prompttest.Call, q string) {
+	t.Helper()
+	if c.Kind != "choose" || c.Q != q {
+		t.Fatalf("dialog = %+v, want the question %q", c, q)
+	}
+	if len(c.Options) != 2 || c.Options[0] != "Save anyway" || c.Options[1] != "Cancel" || c.Default != 0 {
+		t.Fatalf("options = %q default %d, want save anyway preselected", c.Options, c.Default)
+	}
+}
+
+func TestSetSameValueInAnotherLayerRemindsWithSaveAnywayDefault(t *testing.T) {
 	w := newWorld(t)
 	w.setSecret("G_TOKEN", sv, "--global")
 	w.inRepo()
 	w.setSecret("P_TOKEN", svOther, "--project")
-	f := withBackend(t, answers(val(sv)))
-	if code, out, errs := w.run("", "set", "A", "--project"); code != exitcode.OK {
-		t.Fatalf("a global match asked about a project value: code=%d out=%q err=%q calls=%+v", code, out, errs, f.Calls)
+	// Project value equal to a global secret.
+	f := withBackend(t, answers(val(sv), pick(0)))
+	code, out, errs := w.run("", "set", "A", "--project")
+	if code != exitcode.OK {
+		t.Fatalf("code=%d out=%q err=%q calls=%+v", code, out, errs, f.Calls)
 	}
-	f = withBackend(t, answers(val(svOther)))
-	if code, out, errs := w.run("", "set", "B_PROJ", "--global"); code != exitcode.OK {
-		t.Fatalf("a project match asked about a global value: code=%d out=%q err=%q calls=%+v", code, out, errs, f.Calls)
+	if len(f.Calls) != 2 {
+		t.Fatalf("calls = %+v", f.Calls)
+	}
+	reminderDialog(t, f.Calls[1], "The value of A is already stored as G_TOKEN (global).\n"+remindTail)
+	noValueInDialogs(t, f.Calls, sv)
+	noFixtures(t, "output and audit", out+errs+w.auditText())
+	if w.value("A") != sv {
+		t.Fatal("not stored after save anyway")
+	}
+	// Global value equal to a project secret.
+	f = withBackend(t, answers(val(svOther), pick(0)))
+	if code, out, errs := w.run("", "set", "B_GLOB", "--global"); code != exitcode.OK {
+		t.Fatalf("code=%d out=%q err=%q", code, out, errs)
+	}
+	reminderDialog(t, f.Calls[1], "The value of B_GLOB is already stored as P_TOKEN (project shop-api).\n"+remindTail)
+	noValueInDialogs(t, f.Calls, svOther)
+}
+
+func TestSetCrossLayerReminderDeclinedStoresNothing(t *testing.T) {
+	w := newWorld(t)
+	w.setSecret("G_TOKEN", sv, "--global")
+	w.inRepo()
+	before := w.snapshot()
+	withBackend(t, answers(val(sv), pick(1)))
+	code, out, errs := w.run("", "set", "A", "--project")
+	if code != exitcode.Failure || errs != msgCancelled {
+		t.Fatalf("code=%d out=%q err=%q", code, out, errs)
+	}
+	if w.snapshot() != before {
+		t.Fatal("a declined reminder stored the value")
+	}
+}
+
+// A same-layer match keeps cancel preselected even when other layers match too,
+// and the cross-layer line is added without changing the existing ones.
+func TestSetSameLayerAndCrossLayerKeepsCancelDefault(t *testing.T) {
+	w := newWorld(t)
+	w.setSecret("G_TOKEN", sv, "--global")
+	w.inRepo()
+	w.setSecret("P_ONE", sv, "--project")
+	f := withBackend(t, answers(val(sv), pick(0)))
+	if code, _, errs := w.run("", "set", "A", "--project"); code != exitcode.OK {
+		t.Fatalf("code=%d err=%q", code, errs)
+	}
+	sameDialog(t, f.Calls[1], "The value of A is the same as the value of P_ONE.\nThe value of A is already stored as G_TOKEN (global).\n"+saveTail)
+	noValueInDialogs(t, f.Calls, sv)
+}
+
+func TestSetReplacedAndCrossLayerKeepsCancelDefault(t *testing.T) {
+	w := newWorld(t)
+	w.setSecret("G_TOKEN", sv, "--global")
+	w.inRepo()
+	w.setSecret("A", sv, "--project")
+	f := withBackend(t, answers(val(sv), pick(0)))
+	if code, _, errs := w.run("", "set", "A", "--project"); code != exitcode.OK {
+		t.Fatalf("code=%d err=%q", code, errs)
+	}
+	sameDialog(t, f.Calls[1], "The new value of A is the same as the one it replaces.\nThe value of A is already stored as G_TOKEN (global).\n"+saveTail)
+}
+
+func TestSetCrossLayerReminderInSpanish(t *testing.T) {
+	w := newWorld(t)
+	w.setSecret("G_TOKEN", sv, "--global")
+	w.inRepo()
+	f := withBackend(t, answers(val(sv), pick(0)))
+	if code, _, errs := w.runEnv(map[string]string{"QBIT_VAULT_LOCALE": "es"}, "", "set", "A", "--project"); code != exitcode.OK {
+		t.Fatalf("code=%d err=%q", code, errs)
+	}
+	c := f.Calls[1]
+	want := "El valor de A ya está guardado como G_TOKEN (global).\n" + remindTailE
+	if c.Q != want || c.Options[0] != "Guardar de todos modos" || c.Default != 0 {
+		t.Fatalf("dialog = %+v", c)
+	}
+}
+
+func TestSetDifferentValueInOtherLayersAsksNothing(t *testing.T) {
+	w := newWorld(t)
+	w.setSecret("G_TOKEN", sv, "--global")
+	w.inRepo()
+	w.setSecret("P_TOKEN", svOther, "--project")
+	f := withBackend(t, answers(val("TESTSECRET_brand_new_value")))
+	if code, out, errs := w.run("", "set", "A", "--project"); code != exitcode.OK {
+		t.Fatalf("code=%d out=%q err=%q", code, out, errs)
 	}
 	if len(f.Calls) != 1 {
-		t.Fatalf("calls = %+v", f.Calls)
+		t.Fatalf("calls = %+v, want only the value", f.Calls)
 	}
 }
 
@@ -357,14 +452,17 @@ func TestRequestSameValueIsComparedInTheLayerTheValueIsSavedIn(t *testing.T) {
 	req := func(name string) string {
 		return envelope("request", w.repo, `"name":"`+name+`","reason":"`+reqReason+`","suggested_layer":"project"`)
 	}
-	// Saved in the project layer, equal to a global secret: not the same layer.
-	f := withBackend(t, answers(pick(1), val(sv), pick(0)))
+	// Saved in the project layer, equal to a global secret: a reminder with
+	// "save anyway" preselected.
+	f := withBackend(t, answers(pick(1), val(sv), pick(0), pick(0)))
 	if code, m, _ := w.broker("request", req("A")); code != exitcode.OK {
 		t.Fatalf("m=%v", m)
 	}
-	if len(f.Calls) != 3 {
-		t.Fatalf("a global match asked about a project value: %+v", f.Calls)
+	if len(f.Calls) != 4 {
+		t.Fatalf("calls = %+v", f.Calls)
 	}
+	reminderDialog(t, f.Calls[2], "The value of A is already stored as G_TOKEN (global).\n"+remindTail)
+	noValueInDialogs(t, f.Calls, sv)
 	// Equal to a project secret, saved in the project layer: the warning.
 	f = withBackend(t, answers(pick(1), val(svOther), pick(0), pick(0)))
 	if code, m, _ := w.broker("request", req("B_NEW")); code != exitcode.OK {

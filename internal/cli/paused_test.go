@@ -153,7 +153,7 @@ func TestListMarksPausedLayerAndHints(t *testing.T) {
 	w := pausedWorld(t)
 	code, out, errs := w.run("", "list")
 	hint := "hint: project secrets \"shop-api\" are paused: this repository's origin changed; if it is the same project run 'qbit-vault accept-origin'\n"
-	if code != exitcode.OK || errs != hint || !strings.Contains(out, "P_KEY  project:shop-api  (paused: repository changed)\n") {
+	if code != exitcode.OK || errs != hint || !strings.Contains(out, "project shop-api (this repository) (paused: repository changed)\n  P_KEY\n") {
 		t.Fatalf("code=%d out=%q err=%q", code, out, errs)
 	}
 	js := w.mustRun("", "--json", "list")

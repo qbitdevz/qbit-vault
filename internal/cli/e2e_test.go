@@ -33,11 +33,11 @@ func TestEndToEndSecretLifecycle(t *testing.T) {
 		"set", "GITHUB_TOKEN", "--project", "--stdin", "--description", "shop token")
 
 	// list from inside the repo shows the override, from outside the global one.
-	step("", "NAME          LAYER             DESCRIPTION\n"+
-		"GITHUB_TOKEN  project:shop-api  shop token (overrides global)\n", "list")
+	step("", "project shop-api (this repository)\n"+
+		"  GITHUB_TOKEN  shop token (overrides global)\n", "list")
 	w.outRepo()
-	step("", "NAME          LAYER   DESCRIPTION\n"+
-		"GITHUB_TOKEN  global  gh token\n", "list")
+	step("", "global\n"+
+		"  GITHUB_TOKEN  gh token\n", "list")
 	if w.value("GITHUB_TOKEN") != fxVal+"_global" {
 		t.Fatal("outside the repo the global value must resolve")
 	}
@@ -71,8 +71,8 @@ func TestEndToEndSecretLifecycle(t *testing.T) {
 		t.Fatalf("mv without --yes: code=%d out=%q err=%q", code, out, errs)
 	}
 	step("", "moved GITHUB_TOKEN from project shop-api to global\n", "mv", "GITHUB_TOKEN", "--to", "global", "--yes")
-	step("", "NAME          LAYER   DESCRIPTION\n"+
-		"GITHUB_TOKEN  global  shop token\n", "list")
+	step("", "global\n"+
+		"  GITHUB_TOKEN  shop token\n", "list")
 	if w.value("GITHUB_TOKEN") != fxVal+"_project" {
 		t.Fatal("mv lost the value")
 	}
