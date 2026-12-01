@@ -352,3 +352,27 @@ func TestSecretDetailMarksARowOfAPausedLayer(t *testing.T) {
 		t.Errorf("a row of another layer is marked as paused:\n%s", m.View())
 	}
 }
+
+func TestSecretDetailShowsTheLastUse(t *testing.T) {
+	b := newReady()
+	b.secrets = tui.SecretList{Items: []tui.Secret{
+		{Name: "USED_KEY", Layer: "global", LastUsedAt: "2026-11-20T08:30:00Z"},
+		{Name: "OLD_KEY", Layer: "global", LastUsedAt: "2026-08-12T08:30:00Z", Unused: true, Since: "2026-08-12"},
+		{Name: "NEW_KEY", Layer: "global"},
+		{Name: "FORGOTTEN_KEY", Layer: "global", Unused: true, Never: true, Since: "2026-07-01"},
+	}}
+	m := newModel(b, false)
+	wantView(t, m, "used", "last used", "2026-11-20 08:30")
+	if strings.Contains(m.View(), "unused") {
+		t.Errorf("a used secret is marked unused:\n%s", m.View())
+	}
+	m = pressAll(m, keyTab, keyDown)
+	wantView(t, m, "unused", "last used", "2026-08-12 08:30", "unused since 2026-08-12")
+	m = pressAll(m, keyDown)
+	wantView(t, m, "never used, recent", "last used", "never here")
+	if strings.Contains(m.View(), "unused") {
+		t.Errorf("a recent secret is marked unused:\n%s", m.View())
+	}
+	m = pressAll(m, keyDown)
+	wantView(t, m, "never used, old", "never here", "never used here, saved 2026-07-01")
+}

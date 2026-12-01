@@ -73,6 +73,13 @@ type Secret struct {
 	Unlinked    bool // synced from another device, no root on this one
 	Paused      bool // its repository has another origin now: nothing resolves until accept-origin
 	UpdatedAt   string
+	// LastUsedAt is the last use on this device (RFC 3339), "" when never.
+	LastUsedAt string
+	// Unused marks a secret not used here for the user's threshold; Never says
+	// it has no use on record and Since is the day it was last used, or saved
+	// when Never. The backend decides with vault.Unused; the TUI only shows it.
+	Unused, Never bool
+	Since         string
 }
 
 // SecretList is what the Secrets section shows.

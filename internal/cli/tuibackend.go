@@ -64,14 +64,35 @@ func (b *tuiBackend) visible(s *session) (items []tui.Secret, project string, er
 	if err != nil {
 		return nil, "", err
 	}
+	// The last use and the unused notice come from the same predicate as
+	// `list` (odd/tasks/stale-secrets.md); an unreadable usage file means no
+	// history, as everywhere else.
+	usage, _ := s.v.Usage()
+	days, _ := vault.UnusedDays(b.g.getenv)
+	now := clock()
 	for _, e := range entries {
-		items = append(items, tuiSecret(e))
+		items = append(items, tuiSecretAt(e, usage, now, days))
 	}
 	wipeEntries(entries)
 	if tuiListed != nil {
 		tuiListed(entries)
 	}
 	return items, project, nil
+}
+
+// tuiSecretAt is tuiSecret with the last use on this device and the unused
+// notice (days 0 turns it off).
+func tuiSecretAt(e vault.Entry, usage map[string]vault.Usage, now time.Time, days int) tui.Secret {
+	s := tuiSecret(e)
+	u, ok := usage[e.Record.ID]
+	if ok {
+		s.LastUsedAt = oneLine(u.LastUsedAt)
+	}
+	unused, since, never := vault.Unused(e, u, ok, now, days)
+	if unused {
+		s.Unused, s.Never, s.Since = true, never, since.UTC().Format("2006-01-02")
+	}
+	return s
 }
 
 func tuiSecret(e vault.Entry) tui.Secret {

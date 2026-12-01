@@ -3,6 +3,8 @@ package cli
 import (
 	"errors"
 	"os"
+	"sort"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -48,8 +50,11 @@ func (g *globals) runDoctor() doctor.Report {
 					// An unreadable store is reported, not a reason to hide the rest.
 					reset = true
 				}
-				_, uerr := s.v.Usage()
-				return doctor.Opened{Keychain: string(s.mode), GrantsReset: reset, UsageUnreadable: errors.Is(uerr, vault.ErrUsageUnreadable)}, nil
+				usage, uerr := s.v.Usage()
+				return doctor.Opened{
+					Keychain: string(s.mode), GrantsReset: reset, UsageUnreadable: errors.Is(uerr, vault.ErrUsageUnreadable),
+					UnusedDetail: g.unusedDetail(s, usage),
+				}, nil
 			case errors.Is(err, errSessionLocked):
 				return doctor.Opened{}, doctor.ErrLocked
 			default:
@@ -82,4 +87,56 @@ func newDoctor(g *globals) *cobra.Command {
 			return nil
 		},
 	}
+}
+
+// maxUnusedNames is how many unused records doctor names before "and M more".
+const maxUnusedNames = 10
+
+// unusedDetail is the text of doctor's `unused` check: the records not used on
+// this device for the threshold, by name and layer only. A vault that cannot be
+// listed says nothing (the other checks already report it).
+func (g *globals) unusedDetail(s *session, usage map[string]vault.Usage) string {
+	days, invalid := vault.UnusedDays(g.getenv)
+	loc := g.loc()
+	var names []string
+	if days > 0 {
+		entries, err := s.v.ListAll()
+		if err != nil {
+			return ""
+		}
+		defer wipeEntries(entries)
+		sort.SliceStable(entries, func(i, j int) bool { return entries[i].Name < entries[j].Name })
+		for _, e := range entries {
+			u, ok := usage[e.Record.ID]
+			if unused, _, _ := vault.Unused(e, u, ok, clock(), days); unused {
+				names = append(names, oneLine(e.Name)+" ("+layerLabel(e.Layer)+")")
+			}
+		}
+	}
+	var detail string
+	switch {
+	case days == 0:
+		detail = loc.T("doctor.unused_off")
+	case len(names) == 0:
+		detail = loc.T("doctor.unused_none")
+	default:
+		shown := names[:min(len(names), maxUnusedNames)]
+		list := strings.Join(shown, ", ")
+		if more := len(names) - len(shown); more > 0 {
+			list += ", " + loc.T("doctor.unused_more", more)
+		}
+		detail = loc.T("doctor.unused_some", len(names), days, list)
+	}
+	if invalid {
+		detail += "; " + loc.T("doctor.unused_invalid", days)
+	}
+	return detail
+}
+
+// layerLabel is "global" or the label of the project layer, on one line.
+func layerLabel(l vault.Layer) string {
+	if l.Project {
+		return oneLine(l.Label)
+	}
+	return "global"
 }

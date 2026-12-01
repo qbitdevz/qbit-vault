@@ -197,6 +197,17 @@ func (m Model) secretDetail(w int) (string, []string) {
 	if s.UpdatedAt != "" {
 		rows = append(rows, detailLine(t, "updated", plainTime(s.UpdatedAt), w))
 	}
+	last := "never here"
+	if s.LastUsedAt != "" {
+		last = plainTime(s.LastUsedAt)
+	}
+	rows = append(rows, detailLine(t, "last used", last, w))
+	switch {
+	case s.Unused && s.Never:
+		rows = append(rows, wrapAll(t.Mist, "never used here, saved "+clean(s.Since), w)...)
+	case s.Unused:
+		rows = append(rows, wrapAll(t.Mist, "unused since "+clean(s.Since), w)...)
+	}
 	rows = append(rows, "", t.Key("d")+t.Mist(" edit info    ")+t.Key("x")+t.Mist(" remove"))
 	return clean(s.Name), rows
 }

@@ -62,6 +62,9 @@ type Opened struct {
 	GrantsReset bool   // grants.enc was unreadable or rolled back
 	// UsageUnreadable: usage.enc cannot be trusted; the last-use history is empty.
 	UsageUnreadable bool
+	// UnusedDetail is the detail of the informational `unused` check (the
+	// records not used for a long time, by name and layer); empty adds none.
+	UnusedDetail string
 }
 
 // Inputs are the facts doctor cannot get on its own.
@@ -128,6 +131,9 @@ func Run(in Inputs) Report {
 	}
 	if err == nil && opened.UsageUnreadable {
 		add("usage", Warn, "usage.enc is unreadable; the last-use history is empty and the next use replaces it")
+	}
+	if err == nil && opened.UnusedDetail != "" {
+		add("unused", OK, opened.UnusedDetail) // information: never a warning
 	}
 	cs = append(cs, auditChecks(in.Home)...)
 	cs = append(cs, hostChecks(in)...)

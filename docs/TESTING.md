@@ -123,3 +123,7 @@ A host adapter is conformant when, against the JSON schema in `contracts/secrets
 ## Last use (issue #62)
 
 `internal/vault/usage_test.go` (only `usage.enc` is written, per-record fields, a new id starts fresh, dead records dropped on write, an unreadable or unwritable file, rekey, not in backups), `internal/cli/usage_test.go` (CLI exec, broker exec and a job record the use; `exec` leaves `vault.enc`, `state.json` and the snapshots byte-identical; an unwritable usage file changes nothing in exec's output or exit code; list, describe and the doctor warning; the file keeps no command or context) and `internal/hosts/skill/usage_test.go`.
+
+## Unused secrets (`odd/tasks/stale-secrets.md`)
+
+`internal/vault/unused_test.go` (`Unused` and the threshold parser: used recently or long ago, never used and recent or old, replaced value, threshold 0, invalid values, the boundary), `internal/cli/unused_test.go` (list marker and footer in English and Spanish, `NO_COLOR`, `--json` unchanged, the `doctor` check), `internal/doctor/unused_test.go`, `internal/cli/tuiunused_test.go` (`tuiSecretAt`) and `internal/tui/secrets_test.go` (the `last used` line and the unused note).

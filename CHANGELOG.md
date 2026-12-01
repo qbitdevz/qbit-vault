@@ -4,6 +4,10 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Added
+
+- Unused-secrets notice (`odd/tasks/stale-secrets.md`). A secret not used on this device for more than 90 days is marked in human `list` (`unused since <date>`, or `never used here, saved <date>` for one never used here and saved or changed that long ago) with a one-line count under the table, dimmed on a terminal and plain with `NO_COLOR`; `doctor` gains an informational `unused` check (always `ok`, at most 10 names); and the TUI Secrets detail shows `last used`. The threshold is `QBIT_VAULT_UNUSED_DAYS` (1 to 3650, default 90, `0` turns it off). It reads only the per-device usage file and shows names, layers and dates; `list --json` is unchanged.
+
 ## [1.7.0] - 2026-12-01
 
 Dialogs that say at a glance what they ask for (`odd/tasks/dialog-emphasis.md`, PR #70): the action, the credential and where it is saved stand out in every dialog, in English and Spanish. No format, contract or security change: the same values stay out of the dialogs and the same refusals apply.
