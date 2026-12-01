@@ -209,6 +209,11 @@ func (b *cliBackend) List(ctx context.Context, e broker.Envelope) (broker.ListRe
 	return res, nil
 }
 
+// notePaused is the grant_note of a global record whose project grant does
+// not apply because the caller's repository layer is paused (grantCwdOf
+// returned pausedCwd). Fixed text: no path, no origin.
+const notePaused = "the project secrets of this repository are paused because its origin changed; ask the user to run 'qbit-vault accept-origin'"
+
 // listedGrant is the grant exec would accept for this record from here
 // (grants.Lookup: the predicate of grants.Check, without consuming), and, when
 // a grant exists but does not apply, a note the agent can act on (issue #42).
@@ -219,6 +224,9 @@ func listedGrant(st *grants.Store, en vault.Entry, session, cwd string, now time
 	}
 	switch why {
 	case grants.WhyOtherDirectory:
+		if cwd == pausedCwd {
+			return nil, notePaused
+		}
 		return nil, broker.NoteOtherDirectory
 	case grants.WhyOtherRecord:
 		return nil, broker.NoteOtherRecord

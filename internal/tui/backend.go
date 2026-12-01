@@ -71,6 +71,7 @@ type Secret struct {
 	Hosts       []string
 	Overrides   bool // a project secret that shadows a global one
 	Unlinked    bool // synced from another device, no root on this one
+	Paused      bool // its repository has another origin now: nothing resolves until accept-origin
 	UpdatedAt   string
 }
 

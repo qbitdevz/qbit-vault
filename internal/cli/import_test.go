@@ -188,3 +188,40 @@ func TestImportConfirmationAndLayerQuestion(t *testing.T) {
 		t.Fatalf("no backend, no --yes: code=%d err=%q", code, errs)
 	}
 }
+
+func TestImportIntoAPausedLayerRefusesBeforeAnyQuestion(t *testing.T) {
+	w := pausedWorld(t)
+	file := filepath.Join(t.TempDir(), "vars.dotenv")
+	if err := os.WriteFile(file, []byte("GH_TOKEN=TESTSECRET_gh_token_value\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	before, bytesBefore := w.snapshot(), w.vaultBytes()
+	want := "error: the project secrets of this repository are paused: its origin remote changed since they were saved; the user can run 'qbit-vault accept-origin' here if it is the same project\n"
+	for _, args := range [][]string{
+		{"import", "--from-env", "GH_TOKEN", "--project"},
+		{"import", "--from-env", "GH_TOKEN", "--project", "--yes"},
+		{"import", "--from-file", file, "--project"},
+		{"import", "--from-file", file, "--project", "--yes", "--remove-source"},
+	} {
+		f := withBackend(t, answers(yes(), yes()))
+		code, out, errs := w.runEnv(importEnv, "", args...)
+		if code != exitcode.Refusal || out != "" || errs != want {
+			t.Fatalf("%v: code=%d out=%q err=%q", args, code, out, errs)
+		}
+		if len(f.Calls) != 0 {
+			t.Fatalf("%v: a question was asked: %+v", args, f.Calls)
+		}
+		if w.snapshot() != before || w.vaultBytes() != bytesBefore {
+			t.Fatalf("%v: a refused import changed the vault", args)
+		}
+		noFixtures(t, "paused import", out+errs)
+	}
+	if _, err := os.Stat(file); err != nil {
+		t.Fatal("the source file was removed by a refused import")
+	}
+	// The global layer is not affected by the pause.
+	withBackend(t, answers())
+	if code, _, errs := w.runEnv(importEnv, "", "import", "--from-env", "GH_TOKEN", "--global", "--yes"); code != exitcode.OK {
+		t.Fatalf("global import: code=%d err=%q", code, errs)
+	}
+}

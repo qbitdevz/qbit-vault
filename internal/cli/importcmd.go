@@ -133,6 +133,17 @@ func newImport(g *globals) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			// A paused layer refuses before any confirmation (R-LAYER-06).
+			var s *session
+			if layer.Project {
+				if s, err = g.openSession(); err != nil {
+					return err
+				}
+				defer s.close()
+				if err := pausedLayer(s.v, layer, ""); err != nil {
+					return err
+				}
+			}
 			if !yes {
 				b, err := backend()
 				if err != nil {
@@ -144,11 +155,12 @@ func newImport(g *globals) *cobra.Command {
 				}
 			}
 
-			s, err := g.openSession()
-			if err != nil {
-				return err
+			if s == nil {
+				if s, err = g.openSession(); err != nil {
+					return err
+				}
+				defer s.close()
 			}
-			defer s.close()
 			recs := make(map[string]vault.Record, len(src.order))
 			for _, n := range src.order {
 				recs[n] = vault.Record{Value: secret.New(n, src.values[n])}

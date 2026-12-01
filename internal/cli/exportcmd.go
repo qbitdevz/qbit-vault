@@ -211,6 +211,12 @@ func importFromExport(g *globals, cmd *cobra.Command, file string, yes bool) err
 		return err
 	}
 	defer wipeLayers(layers)
+	// A paused project layer refuses the whole import before any question.
+	for _, l := range layers {
+		if err := pausedLayer(s.v, l.Layer, ""); err != nil {
+			return err
+		}
+	}
 
 	if !yes {
 		clashes, err := s.v.Clashes(layers)

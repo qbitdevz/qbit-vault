@@ -281,3 +281,23 @@ func TestPausedGrantAndRevertRefuseBeforeAnyPrompt(t *testing.T) {
 		t.Fatal("a refused command changed the vault")
 	}
 }
+
+func TestPausedRootListNoteSaysTheProjectIsPaused(t *testing.T) {
+	w := pausedWorld(t)
+	const note = "the project secrets of this repository are paused because its origin changed; ask the user to run 'qbit-vault accept-origin'"
+	e, raw := w.listed(w.repo, "A")
+	if e["grant"] != nil || e["grant_note"] != note {
+		t.Fatalf("paused root: grant=%v note=%v", e["grant"], e["grant_note"])
+	}
+	noFixtures(t, "paused list", raw)
+	// Elsewhere the grant is simply not there: the old advice still holds.
+	if e, _ := w.listed(w.outside, "A"); e["grant_note"] != noteOtherDir {
+		t.Fatalf("outside the repository: note=%v", e["grant_note"])
+	}
+	// Accepted: the grant applies again and there is no note.
+	withBackend(t, answers(yes()))
+	w.mustRun("", "accept-origin")
+	if e, _ := w.listed(w.repo, "A"); e["grant"] == nil || e["grant_note"] != nil {
+		t.Fatalf("after accept-origin: grant=%v note=%v", e["grant"], e["grant_note"])
+	}
+}

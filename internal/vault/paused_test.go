@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -168,5 +169,100 @@ func TestMissingRepositoryIsNotPaused(t *testing.T) {
 		if e.Paused {
 			t.Fatalf("listed as paused: %+v", e.Layer)
 		}
+	}
+}
+
+// bodyState is every record of the vault with its identity and value, to
+// compare before and after a refused write. Test only.
+func bodyState(t *testing.T, v *Vault) string {
+	t.Helper()
+	es, err := v.ListAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sb strings.Builder
+	for _, e := range es {
+		val := e.Record.Value.Reveal()
+		sb.WriteString(strings.Join([]string{e.Layer.Key(), e.Name, e.Record.ID, string(val), e.Record.Description, e.Record.UpdatedAt, e.Record.PreviousReplacedAt}, "|") + "\n")
+		clear(val)
+	}
+	return sb.String()
+}
+
+func TestEveryWriteIntoAPausedLayerIsRefusedAndChangesNothing(t *testing.T) {
+	cases := []struct {
+		name string
+		do   func(v *Vault, proj Layer) error
+	}{
+		{"ReplaceWithGrants", func(v *Vault, proj Layer) error {
+			_, err := v.ReplaceWithGrants(proj, "API_KEY", rec("TESTSECRET_new"), &fakeEditor{})
+			return err
+		}},
+		{"EditWithGrants", func(v *Vault, proj Layer) error {
+			r := rec("")
+			r.Description = "changed"
+			_, err := v.EditWithGrants(proj, "API_KEY", r, &fakeEditor{})
+			return err
+		}},
+		{"RevertWithGrants", func(v *Vault, proj Layer) error {
+			_, err := v.RevertWithGrants(proj, "API_KEY", &fakeEditor{})
+			return err
+		}},
+		{"PutManyWithGrants", func(v *Vault, proj Layer) error {
+			_, _, err := v.PutManyWithGrants(proj, []string{"NEW_KEY"}, map[string]Record{"NEW_KEY": rec("TESTSECRET_new")}, &fakeEditor{})
+			return err
+		}},
+		{"PutMissing", func(v *Vault, proj Layer) error {
+			return v.PutMissing(proj, []string{"NEW_KEY"}, map[string]Record{"NEW_KEY": rec("TESTSECRET_new")})
+		}},
+		{"ImportAll new name", func(v *Vault, proj Layer) error {
+			_, _, err := v.ImportAll([]LayerRecords{{Layer: proj, Records: []NamedRecord{{Name: "NEW_KEY", Record: rec("TESTSECRET_import")}}}}, &fakeEditor{})
+			return err
+		}},
+		{"ImportAll existing name", func(v *Vault, proj Layer) error {
+			_, _, err := v.ImportAll([]LayerRecords{{Layer: proj, Records: []NamedRecord{{Name: "API_KEY", Record: rec("TESTSECRET_import")}}}}, &fakeEditor{})
+			return err
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			v, _ := newVault(t)
+			root := fakeRepo(t, "https://github.com/acme/shop-api.git")
+			proj := Layer{Project: true, Root: root, Label: "shop-api"}
+			mustPut(t, v, proj, "API_KEY", rec("TESTSECRET_project"))
+			// A previous value, so revert has something to swap.
+			if _, err := v.ReplaceWithGrants(proj, "API_KEY", rec("TESTSECRET_project_v2"), &fakeEditor{}); err != nil {
+				t.Fatal(err)
+			}
+			setOrigin(t, root, "https://github.com/other/thing.git")
+			if p, err := v.Paused(root); err != nil || !p {
+				t.Fatalf("paused=%v err=%v", p, err)
+			}
+			before := bodyState(t, v)
+			if err := c.do(v, proj); !errors.Is(err, ErrPaused) {
+				t.Fatalf("err = %v, want ErrPaused", err)
+			}
+			if got := bodyState(t, v); got != before {
+				t.Fatalf("a refused write changed the vault:\nbefore:\n%s\nafter:\n%s", before, got)
+			}
+		})
+	}
+}
+
+func TestNestedDirectoryOfAPausedRepositoryResolvesAsPaused(t *testing.T) {
+	v, _ := newVault(t)
+	root := fakeRepo(t, "https://github.com/acme/shop-api.git")
+	mustPut(t, v, Layer{Project: true, Root: root, Label: "shop-api"}, "API_KEY", rec("TESTSECRET_project"))
+	mustPut(t, v, Global(), "API_KEY", rec("TESTSECRET_global"))
+	nested := filepath.Join(root, "services", "api")
+	if err := os.MkdirAll(nested, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, l, err := v.Resolve("API_KEY", nested); err != nil || !l.Project {
+		t.Fatalf("before the change: %v %v", l, err)
+	}
+	setOrigin(t, root, "https://github.com/other/thing.git")
+	if _, _, err := v.Resolve("API_KEY", nested); !errors.Is(err, ErrPaused) {
+		t.Fatalf("nested directory: %v, want ErrPaused", err)
 	}
 }

@@ -190,6 +190,10 @@ func (m Model) secretDetail(w int) (string, []string) {
 	if s.Unlinked {
 		rows = append(rows, detailLine(t, "linked", "not on this device", w))
 	}
+	if s.Paused {
+		// Its own wrapped lines: a detail row would cut the text at the pane width.
+		rows = append(rows, wrapAll(t.Warn, "paused: repository changed", w)...)
+	}
 	if s.UpdatedAt != "" {
 		rows = append(rows, detailLine(t, "updated", plainTime(s.UpdatedAt), w))
 	}
