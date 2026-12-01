@@ -28,6 +28,11 @@ func TestTUISecretCarriesLastUseAndUnusedNotice(t *testing.T) {
 	if s := tuiSecretAt(old, usage, now, 0); s.UnusedNote != "" {
 		t.Fatalf("notice off = %+v", s)
 	}
+	// A last use with an offset and fractions is shown in UTC.
+	off := map[string]vault.Usage{"r1": {LastUsedAt: "2026-08-12T07:00:00.5-03:00"}}
+	if s := tuiSecretAt(old, off, now, 90); s.LastUsedAt != "2026-08-12T10:00:00Z" || s.UnusedNote != "unused since 2026-08-12" {
+		t.Fatalf("offset entry = %+v", s)
+	}
 	// An entry the predicate cannot read is no use: no last-use line that
 	// would contradict "never used here".
 	bad := map[string]vault.Usage{"r1": {LastUsedAt: "not a time"}}
