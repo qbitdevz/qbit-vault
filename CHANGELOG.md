@@ -4,6 +4,10 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-01
+
+Dialogs that say at a glance what they ask for (`odd/tasks/dialog-emphasis.md`, PR #70): the action, the credential and where it is saved stand out in every dialog, in English and Spanish. No format, contract or security change: the same values stay out of the dialogs and the same refusals apply.
+
 ### Changed
 
 - Dialogs say at a glance what they ask for (`odd/tasks/dialog-emphasis.md`, artboard `design/dialog-emphasis/02-bold-grid.html`). The heading is the action (`Save a secret`, `Save N secrets`, `Allow use of a secret`, `Unlock the vault`, `Create the vault passphrase`; Spanish too), and the rows that name the credential and where it is saved stand out: on Windows a 4 px bar and a larger Semibold value, a project in blue and `all projects` in amber, always with its words; the unlock dialog adds a `Needed for` row when an agent asked for a named credential. The terminal uses ANSI bold only on a terminal and when `NO_COLOR` is unset, kdialog bold, zenity and osascript a `>>` marker with the value in quotes. The Windows primary button is `#1C6E9E` (white text on the former `#2E9BE0` was about 3:1). Only names, labels and fixed text are emphasized; the requester's text stays escaped and no value is ever shown.
