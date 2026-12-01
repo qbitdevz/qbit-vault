@@ -23,12 +23,13 @@ Exemption/traceability: no BCDD contract in this repository; the spec is `docs/C
 
 | ID | Specs | Route | Change | Commit |
 | --- | --- | --- | --- | --- |
-| T1 | S2, S4 | worker | `vault.Unused` and the threshold parser, test-first: used recently, used long ago, never used and recent, never used and old, replaced value (new record id starts with no history), threshold 0, bad values, clock at the boundary | pending |
-| T2 | S1-S4 | worker | `list` human marker and footer, `doctor` check `unused`, TUI detail line; tests in en and es, `NO_COLOR`, locked vault, JSON unchanged (schema conformance stays green) | pending |
-| T3 | S1-S4 | inline | Docs: `docs/CLI.md` (list, doctor, env var), `docs/STORAGE.md` § Usage file, `docs/TESTING.md`, CHANGELOG `[Unreleased]` | pending |
+| T1 | S2, S4 | worker | `vault.Unused` and the threshold parser, test-first: used recently, used long ago, never used and recent, never used and old, replaced value (new record id starts with no history), threshold 0, bad values, clock at the boundary | 23f284e |
+| T2 | S1-S4 | worker | `list` human marker and footer, `doctor` check `unused`, TUI detail line; tests in en and es, `NO_COLOR`, locked vault, JSON unchanged (schema conformance stays green) | 23f284e |
+| T3 | S1-S4 | inline | Docs: `docs/CLI.md` (list, doctor, env var), `docs/STORAGE.md` § Usage file, `docs/TESTING.md`, CHANGELOG `[Unreleased]` | 23f284e |
 
 ## Log
 
 - L1. Map (explorer): last use already exists in `internal/vault/usage.go` (`usage.enc`, keyed by record id, written by `exec` and jobs at their end, never synced, issue #62) and is in `list --json` as `last_used_at`. `doctor` statuses are ok, warn and fail; warn and fail make it unhealthy (`internal/doctor/doctor.go:22`). The audit log keeps names in clear and has no rotation, so it is not used here.
 - L2. Constraint (AGENTS.md invariants): names and dates only; the notice never reads or prints a value; requester text is not involved.
 - L3. T3 built (docs only): `docs/CLI.md` (`list` marker, footer and dimming; the `doctor` check `unused`; `QBIT_VAULT_UNUSED_DAYS` in the environment table; the TUI `last used` line), `docs/STORAGE.md` § Usage file, `docs/TESTING.md` and CHANGELOG `[Unreleased]`. Code as built: `vault.Unused`, `UnusedDays` and `EnvUnusedDays` in `internal/vault/usage.go`; the `list` marker and footer in `internal/cli/secrets.go` (`list.unused_*` ids, en and es); the `unused` check in `internal/cli/doctor.go`, which shows `ok unused none` on a healthy vault; `tuiSecretAt` in `internal/cli/tuibackend.go` fills `last used` and the unused note of the TUI Secrets detail. The TUI strings are English only because the TUI has no locale. Commit column: `pending` until the SHAs are known.
+- L4. Native review approved (review-a2a44beaab18b004). Closed: the TUI note is the English text of the same catalog entry as `list` (`unusedText`, one day format `unusedDay`), and the TUI shows a last use only when the predicate can read it, so it never contradicts "never used here".

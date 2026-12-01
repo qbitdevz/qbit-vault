@@ -16,16 +16,22 @@ func TestTUISecretCarriesLastUseAndUnusedNotice(t *testing.T) {
 	usage := map[string]vault.Usage{"r1": {LastUsedAt: "2026-08-12T10:00:00Z"}}
 
 	s := tuiSecretAt(old, usage, now, 90)
-	if s.LastUsedAt != "2026-08-12T10:00:00Z" || !s.Unused || s.Never || s.Since != "2026-08-12" {
+	if s.LastUsedAt != "2026-08-12T10:00:00Z" || s.UnusedNote != "unused since 2026-08-12" {
 		t.Fatalf("old = %+v", s)
 	}
-	if s := tuiSecretAt(recent, usage, now, 90); s.LastUsedAt != "" || s.Unused {
+	if s := tuiSecretAt(recent, usage, now, 90); s.LastUsedAt != "" || s.UnusedNote != "" {
 		t.Fatalf("recent, never used = %+v", s)
 	}
-	if s := tuiSecretAt(old, nil, now, 90); !s.Unused || !s.Never || s.Since != "2026-01-01" {
+	if s := tuiSecretAt(old, nil, now, 90); s.LastUsedAt != "" || s.UnusedNote != "never used here, saved 2026-01-01" {
 		t.Fatalf("old, never used = %+v", s)
 	}
-	if s := tuiSecretAt(old, usage, now, 0); s.Unused {
+	if s := tuiSecretAt(old, usage, now, 0); s.UnusedNote != "" {
 		t.Fatalf("notice off = %+v", s)
+	}
+	// An entry the predicate cannot read is no use: no last-use line that
+	// would contradict "never used here".
+	bad := map[string]vault.Usage{"r1": {LastUsedAt: "not a time"}}
+	if s := tuiSecretAt(old, bad, now, 90); s.LastUsedAt != "" || s.UnusedNote != "never used here, saved 2026-01-01" {
+		t.Fatalf("unreadable entry = %+v", s)
 	}
 }

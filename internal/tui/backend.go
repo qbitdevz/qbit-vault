@@ -75,11 +75,10 @@ type Secret struct {
 	UpdatedAt   string
 	// LastUsedAt is the last use on this device (RFC 3339), "" when never.
 	LastUsedAt string
-	// Unused marks a secret not used here for the user's threshold; Never says
-	// it has no use on record and Since is the day it was last used, or saved
-	// when Never. The backend decides with vault.Unused; the TUI only shows it.
-	Unused, Never bool
-	Since         string
+	// UnusedNote is what `list` says of a secret not used here for the user's
+	// threshold ("" when it is in use): the backend decides with vault.Unused
+	// and words it from the same catalog entry, the TUI only shows it.
+	UnusedNote string
 }
 
 // SecretList is what the Secrets section shows.

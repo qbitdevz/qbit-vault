@@ -16,6 +16,7 @@ import (
 	"github.com/qbitdevz/qbit-vault/internal/grants"
 	"github.com/qbitdevz/qbit-vault/internal/hosts"
 	"github.com/qbitdevz/qbit-vault/internal/keychain"
+	"github.com/qbitdevz/qbit-vault/internal/prompt/i18n"
 	"github.com/qbitdevz/qbit-vault/internal/selfupdate"
 	"github.com/qbitdevz/qbit-vault/internal/tui"
 	"github.com/qbitdevz/qbit-vault/internal/vault"
@@ -85,13 +86,13 @@ func (b *tuiBackend) visible(s *session) (items []tui.Secret, project string, er
 func tuiSecretAt(e vault.Entry, usage map[string]vault.Usage, now time.Time, days int) tui.Secret {
 	s := tuiSecret(e)
 	u, ok := usage[e.Record.ID]
-	if ok {
-		s.LastUsedAt = oneLine(u.LastUsedAt)
+	// Only a last use the predicate can read is shown, so the line never
+	// contradicts the notice ("never used here" for an unreadable entry).
+	if t, err := time.Parse(time.RFC3339, u.LastUsedAt); ok && err == nil {
+		s.LastUsedAt = t.UTC().Format(time.RFC3339)
 	}
-	unused, since, never := vault.Unused(e, u, ok, now, days)
-	if unused {
-		s.Unused, s.Never, s.Since = true, never, since.UTC().Format("2006-01-02")
-	}
+	// The TUI has no locale: the note is the English text of list's entry.
+	s.UnusedNote = unusedText(i18n.En, e, u, ok, now, days)
 	return s
 }
 

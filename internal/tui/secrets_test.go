@@ -357,9 +357,9 @@ func TestSecretDetailShowsTheLastUse(t *testing.T) {
 	b := newReady()
 	b.secrets = tui.SecretList{Items: []tui.Secret{
 		{Name: "USED_KEY", Layer: "global", LastUsedAt: "2026-11-20T08:30:00Z"},
-		{Name: "OLD_KEY", Layer: "global", LastUsedAt: "2026-08-12T08:30:00Z", Unused: true, Since: "2026-08-12"},
+		{Name: "OLD_KEY", Layer: "global", LastUsedAt: "2026-08-12T08:30:00Z", UnusedNote: "unused since 2026-08-12"},
 		{Name: "NEW_KEY", Layer: "global"},
-		{Name: "FORGOTTEN_KEY", Layer: "global", Unused: true, Never: true, Since: "2026-07-01"},
+		{Name: "FORGOTTEN_KEY", Layer: "global", UnusedNote: "never used here, saved 2026-07-01"},
 	}}
 	m := newModel(b, false)
 	wantView(t, m, "used", "last used", "2026-11-20 08:30")

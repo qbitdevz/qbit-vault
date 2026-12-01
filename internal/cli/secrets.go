@@ -17,6 +17,7 @@ import (
 	"github.com/qbitdevz/qbit-vault/internal/audit"
 	"github.com/qbitdevz/qbit-vault/internal/grants"
 	"github.com/qbitdevz/qbit-vault/internal/prompt"
+	"github.com/qbitdevz/qbit-vault/internal/prompt/i18n"
 	"github.com/qbitdevz/qbit-vault/internal/refusal"
 	"github.com/qbitdevz/qbit-vault/internal/secret"
 	"github.com/qbitdevz/qbit-vault/internal/vault"
@@ -942,14 +943,23 @@ var listIsTerminal = func(w io.Writer) bool {
 // unusedNote is what the notice says about one record, or "" when it is in use.
 func (g *globals) unusedNote(e vault.Entry, usage map[string]vault.Usage, days int) string {
 	u, ok := usage[e.Record.ID]
-	unused, since, never := vault.Unused(e, u, ok, clock(), days)
+	return unusedText(g.loc(), e, u, ok, clock(), days)
+}
+
+// unusedDay is how the notice writes a day, everywhere it is shown.
+const unusedDay = "2006-01-02"
+
+// unusedText is the notice for one record in loc, or "" when it is in use:
+// the one wording list and the TUI share.
+func unusedText(loc i18n.Locale, e vault.Entry, u vault.Usage, ok bool, at time.Time, days int) string {
+	unused, since, never := vault.Unused(e, u, ok, at, days)
 	switch {
 	case !unused:
 		return ""
 	case never:
-		return g.loc().T("list.unused_never", since.UTC().Format("2006-01-02"))
+		return loc.T("list.unused_never", since.UTC().Format(unusedDay))
 	}
-	return g.loc().T("list.unused_since", since.UTC().Format("2006-01-02"))
+	return loc.T("list.unused_since", since.UTC().Format(unusedDay))
 }
 
 // unusedNotes marks the unused records of a human list and builds the footer
