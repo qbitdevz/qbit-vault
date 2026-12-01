@@ -261,7 +261,9 @@ func newPromptCmd(g *globals) *cobra.Command {
 
 			opts, def := scopeLabels(loc, allowed, "", false)
 			opts = append(opts, denyOption(loc))
-			i, err := ask.Choose(allowQuestion(loc, prompt.RequesterIn(loc, hostOf(g.Session), ""), []string{name + " (" + whereText(loc, layerChoice) + ")"}, reason), opts, def)
+			it := layerItem(loc, name, layerChoice)
+			requester := prompt.RequesterIn(loc, hostOf(g.Session), "")
+			i, err := prompt.ChooseGrid(ask, allowQuestion(loc, requester, []string{name + " (" + it.where + ")"}, reason), allowGrid(loc, requester, []allowItem{it}, reason), opts, def)
 			if err != nil {
 				return promptFail(err, "")
 			}

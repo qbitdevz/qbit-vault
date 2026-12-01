@@ -33,6 +33,7 @@ func init() {
 		"row.already_saved": "Already saved",
 		"row.field":         "Field",
 		"row.value":         "Value",
+		"row.scope":         "Scope",
 		"val.all_projects":  "all projects",
 		"val.project":       "project %[1]s",
 		"val.not_asked":     "%[1]s (not asked again)",

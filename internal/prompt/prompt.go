@@ -15,7 +15,6 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
-	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -450,71 +449,26 @@ const maxPassphraseTries = 3
 const maxChoiceTries = 5
 
 func (b *tty) Choose(q string, options []string, def int) (int, error) {
-	if def < 0 || def >= len(options) {
-		return 0, errors.New("prompt: default choice out of range")
-	}
-	chosen := 0
-	err := b.with(func(ctx context.Context, t Terminal) error {
-		var m strings.Builder
-		m.WriteString(escapeLines(q) + "\n")
-		for i, o := range options {
-			fmt.Fprintf(&m, "  %d) %s\n", i+1, escape(o))
-		}
-		_, _ = io.WriteString(t, m.String())
-		for range maxChoiceTries {
-			_, _ = io.WriteString(t, b.loc.T("tty.choice", def+1))
-			line, err := t.ReadLine(ctx)
-			if err != nil {
-				return readErr(err)
-			}
-			s := strings.TrimSpace(string(line))
-			if s == "" {
-				chosen = def
-				return nil
-			}
-			if n, err := strconv.Atoi(s); err == nil && n >= 1 && n <= len(options) {
-				chosen = n - 1
-				return nil
-			}
-			_, _ = io.WriteString(t, b.loc.T("tty.choice_retry", len(options))+"\n")
-		}
-		return ErrCancelled
-	})
-	return chosen, err
+	return b.choose(func(Terminal) string { return escapeLines(q) }, options, def)
 }
 
 func (b *tty) Confirm(q string) (bool, error) {
-	yes := false
-	err := b.with(func(ctx context.Context, t Terminal) error {
-		_, _ = io.WriteString(t, escapeLines(q)+b.loc.T("tty.yes_no"))
-		line, err := t.ReadLine(ctx)
-		if err != nil {
-			return readErr(err)
-		}
-		answer := strings.ToLower(strings.TrimSpace(string(line)))
-		for _, w := range strings.Split(b.loc.T("tty.yes_words"), ",") {
-			if answer == w {
-				yes = true
-			}
-		}
-		return nil
-	})
-	return yes, err
+	return b.confirm(func(Terminal) string { return escapeLines(q) })
 }
 
 // headerRow is one line of the request: a label and its text.
 type headerRow struct {
 	label, value string
-	mark         rowMark
+	mark         RowMark
 }
 
-// rowMark says how much a row is emphasized (dialog-emphasis, 02 bold grid):
+// RowMark says how much a row is emphasized (dialog-emphasis, 02 bold grid):
 // the rows that name the credential and the destination are promoted. Only
 // labels, names and fixed text are ever marked, never a value.
-type rowMark int
+type RowMark int
 
 const (
-	markNone    rowMark = iota
+	markNone    RowMark = iota
 	markKey             // the credential: bold, bright
 	markProject         // a project destination: bold, blue glow
 	markWide            // the all-projects destination: bold, amber, always with words
@@ -570,19 +524,32 @@ const (
 	ansiBoldOff = "\x1b[22m"
 )
 
+// Widths of the label column, colon included, of the two plain-text layouts:
+// the terminal's (two spaces of indent) and the helpers' (a three-column mark),
+// so the values of both start in the same column apart from the mark.
+const (
+	textLabelWidth   = 10
+	markedLabelWidth = 11
+)
+
+// padLabel is label and its colon padded with spaces to width runes; a longer
+// label keeps one space before its value. Both layouts share it so the
+// padding cannot drift apart.
+func padLabel(label string, width int) string {
+	l := label + ":"
+	if n := utf8.RuneCountInString(l); n < width {
+		return l + strings.Repeat(" ", width-n)
+	}
+	return l + " "
+}
+
 // rowsStyled is rowsText with the emphasized rows in ANSI bold when bold is
 // set. Only our own fixed sequences are added: every text in rows was
 // escaped, so no requester text can carry one.
 func rowsStyled(rows []headerRow, bold bool) string {
 	var b strings.Builder
 	for _, r := range rows {
-		l := r.label + ":"
-		if n := utf8.RuneCountInString(l); n < 10 {
-			l += strings.Repeat(" ", 10-n)
-		} else {
-			l += " "
-		}
-		line := "  " + l + r.value
+		line := "  " + padLabel(r.label, textLabelWidth) + r.value
 		if bold && r.mark != markNone {
 			line = ansiBold + line + ansiBoldOff
 		}
@@ -597,12 +564,7 @@ func rowsStyled(rows []headerRow, bold bool) string {
 func rowsMarked(rows []headerRow) string {
 	var b strings.Builder
 	for _, r := range rows {
-		l := r.label + ":"
-		if n := utf8.RuneCountInString(l); n < 11 {
-			l += strings.Repeat(" ", 11-n)
-		} else {
-			l += " "
-		}
+		l := padLabel(r.label, markedLabelWidth)
 		if r.mark != markNone {
 			b.WriteString(">> " + l + `"` + r.value + `"` + "\n")
 		} else {

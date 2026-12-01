@@ -19,6 +19,10 @@ func init() {
 		"q.allow_saved":      "%[1]s (%[2]s, already saved)",
 		"q.allow_now":        "Allow agents to use %[1]s (%[2]s) right away?",
 		"q.grant":            "Grant %[1]s (%[2]s) to %[3]s, scope %[4]s?",
+		"q.allow_tail":       "How long may the agent use it?",
+		"q.allow_now_tail":   "Allow agents to use it right away?",
+		"q.grant_tail":       "Grant it?",
+		"val.name_saved":     "%[1]s (already saved)",
 		"grant.this_project": "this project",
 
 		// Where a secret lives.

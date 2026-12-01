@@ -30,6 +30,7 @@ func init() {
 		"row.already_saved": "Ya guardados",
 		"row.field":         "Campo",
 		"row.value":         "Valor",
+		"row.scope":         "Alcance",
 		"val.all_projects":  "todos los proyectos",
 		"val.project":       "proyecto %[1]s",
 		"val.not_asked":     "%[1]s (no se vuelven a pedir)",

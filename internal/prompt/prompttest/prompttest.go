@@ -32,6 +32,7 @@ type Call struct {
 	Confirm    bool                     // Passphrase: asked twice
 	Passphrase prompt.PassphraseRequest // Passphrase: what was asked
 	Text       string                   // Show: the text shown
+	Grid       *prompt.Grid             // Choose and Confirm asked as a grid; Q is its plain question
 }
 
 // ErrScriptExhausted is returned when the Fake is asked more than scripted.
@@ -82,6 +83,22 @@ func (f *Fake) Choose(q string, options []string, def int) (int, error) {
 // Confirm implements prompt.Backend.
 func (f *Fake) Confirm(q string) (bool, error) {
 	a, err := f.pop(Call{Kind: "confirm", Q: q})
+	return a.Yes, err
+}
+
+// ChooseGrid implements prompt.Gridder: it records the grid next to the plain
+// question, so a test can pin either.
+func (f *Fake) ChooseGrid(plain string, g prompt.Grid, options []string, def int) (int, error) {
+	a, err := f.pop(Call{Kind: "choose", Q: plain, Grid: &g, Options: append([]string(nil), options...), Default: def})
+	if err != nil {
+		return 0, err
+	}
+	return a.Index, nil
+}
+
+// ConfirmGrid implements prompt.Gridder.
+func (f *Fake) ConfirmGrid(plain string, g prompt.Grid) (bool, error) {
+	a, err := f.pop(Call{Kind: "confirm", Q: plain, Grid: &g})
 	return a.Yes, err
 }
 

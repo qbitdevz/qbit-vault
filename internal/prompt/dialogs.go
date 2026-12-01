@@ -134,10 +134,17 @@ func (d dialog) buttons() (ok, cancel string) {
 
 // retryDialog is the first entry of a passphrase asked again after a mismatch.
 func retryDialog(loc i18n.Locale, req PassphraseRequest) dialog {
-	d := passphraseDialog(loc, req, false)
-	d.text = loc.T("pass.mismatch_retry") + "\n\n" + d.text
+	return withNotice(passphraseDialog(loc, req, false), loc.T("pass.mismatch_retry"))
+}
+
+// withNotice puts a notice before everything a dialog says: the text (what
+// the helpers without a grid show) and, when the dialog has rows, the tail
+// under the grid (what the Windows dialog shows). One helper owns both so
+// they cannot drift apart.
+func withNotice(d dialog, notice string) dialog {
+	d.text = notice + "\n\n" + d.text
 	if len(d.rows) > 0 {
-		d.tail = loc.T("pass.mismatch_retry") + "\n\n" + d.tail
+		d.tail = notice + "\n\n" + d.tail
 	}
 	return d
 }

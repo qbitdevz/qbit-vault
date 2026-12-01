@@ -34,8 +34,8 @@ func TestHeadingIsTheAction(t *testing.T) {
 }
 
 func TestKeyRowsAreMarked(t *testing.T) {
-	marks := func(d dialog) map[string]rowMark {
-		m := map[string]rowMark{}
+	marks := func(d dialog) map[string]RowMark {
+		m := map[string]RowMark{}
 		for _, r := range d.rows {
 			m[r.label] = r.mark
 		}
@@ -209,7 +209,7 @@ func TestSpanishEmphasisDialogs(t *testing.T) {
 	if d.heading != "Guardar un secreto" {
 		t.Errorf("heading %q", d.heading)
 	}
-	labels := map[string]rowMark{}
+	labels := map[string]RowMark{}
 	for _, r := range d.rows {
 		labels[r.label] = r.mark
 	}
@@ -252,6 +252,7 @@ func TestNoFixtureReachesAnyRenderedDialog(t *testing.T) {
 			secretDialog(loc, req), secretDialog(loc, globalReq), formDialog(loc, formReqs),
 			passphraseDialog(loc, un, false), passphraseDialog(loc, un.Twice(), true), retryDialog(loc, un),
 			chooseDialog(loc, "q", []string{"Once", "Don't allow"}, 0), confirmDialog(loc, "Remove A?"),
+			gridDialog(loc, dialogChoose, allowGridFx(loc), gridOptions, 0), gridDialog(loc, dialogConfirm, allowGridFx(loc), nil, 0),
 		}
 		for i, d := range dialogs {
 			var blob strings.Builder
@@ -286,6 +287,17 @@ func TestNoFixtureReachesAnyRenderedDialog(t *testing.T) {
 		for _, c := range f.cmds {
 			if strings.Contains(strings.Join(c.Args, "\n")+string(c.Stdin), "TESTSECRET_") {
 				t.Errorf("%s: a fixture in the helper command", tl.name())
+			}
+		}
+	}
+	for _, tl := range []tool{powershellTool{}, zenityTool{}, kdialogTool{}, osascriptTool{}} {
+		f := &fakeRun{res: []result{ok("1"), ok("")}}
+		b := nativeOf(tl, f)
+		_, _ = ChooseGrid(b, "q", allowGridFx(i18n.En), gridOptions, 0)
+		_, _ = ConfirmGrid(b, "q", allowGridFx(i18n.En))
+		for _, c := range f.cmds {
+			if strings.Contains(strings.Join(c.Args, "\n")+string(c.Stdin), "TESTSECRET_") {
+				t.Errorf("%s: a fixture in a grid command", tl.name())
 			}
 		}
 	}

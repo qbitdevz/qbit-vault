@@ -9,7 +9,8 @@ import (
 )
 
 // enableANSI reports whether out is a terminal that takes ANSI sequences:
-// a terminal, and TERM is not "dumb".
-func enableANSI(out *os.File) bool {
-	return term.IsTerminal(int(out.Fd())) && os.Getenv("TERM") != "dumb"
+// a terminal, and TERM is not "dumb". It changes nothing, so its restore does
+// nothing.
+func enableANSI(out *os.File) (bool, func()) {
+	return term.IsTerminal(int(out.Fd())) && os.Getenv("TERM") != "dumb", func() {}
 }
