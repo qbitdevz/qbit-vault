@@ -52,7 +52,12 @@ func ConfirmGrid(b Backend, plain string, g Grid) (bool, error) {
 	return b.Confirm(plain)
 }
 
-// escaped is the grid as header rows and the escaped tail.
+// escaped is the grid as header rows and the escaped tail. The grid owns the
+// escaping of what it shows: every label and value is escaped here, whatever
+// the caller did. A caller may still escape text it took from an agent (the
+// plain-question fallback needs it); escape is idempotent (its output holds
+// only printable runes and backslashes, which it leaves alone), so text
+// escaped twice reads exactly as text escaped once.
 func (g Grid) escaped() ([]headerRow, string) {
 	rows := make([]headerRow, len(g.Rows))
 	for i, r := range g.Rows {

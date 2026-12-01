@@ -136,3 +136,18 @@ func (*plainBackend) Passphrase(PassphraseRequest) (secret.Secret, error) {
 }
 func (p *plainBackend) Choose(q string, _ []string, def int) (int, error) { p.q = q; return def, nil }
 func (p *plainBackend) Confirm(q string) (bool, error)                    { p.q = q; return true, nil }
+
+// The grid escapes every value it shows, and a caller may escape agent text
+// first: escaping twice must read exactly as escaping once.
+func TestEscapeIsIdempotent(t *testing.T) {
+	for _, s := range []string{"plain", "x\nSaved in: y\x1b[2J", "tab\there", "bidi‮evil", "bad\xffutf8", `back\slash \x1b`, "emoji 🔑"} {
+		once := escape(s)
+		if twice := escape(once); twice != once {
+			t.Fatalf("escape(%q): once %q, twice %q", s, once, twice)
+		}
+		g := Grid{Rows: []Row{{Label: "Why", Value: once}}}
+		if rows, _ := g.escaped(); rows[0].value != once {
+			t.Fatalf("grid changed an escaped value: %q -> %q", once, rows[0].value)
+		}
+	}
+}

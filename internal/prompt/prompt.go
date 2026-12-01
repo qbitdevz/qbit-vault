@@ -524,9 +524,13 @@ const (
 	ansiBoldOff = "\x1b[22m"
 )
 
-// Widths of the label column, colon included, of the two plain-text layouts:
-// the terminal's (two spaces of indent) and the helpers' (a three-column mark),
-// so the values of both start in the same column apart from the mark.
+// Widths of the label column, colon included, of the two plain-text layouts.
+// The terminal indents a row by two spaces and pads its label to 10, so its
+// value starts at column 12. The helpers (zenity, osascript) print no indent
+// but a mark (`>> ` or three spaces) and pad to 11, so their value starts at
+// column 14: one wider so the longest English label ("Needed for:", 11 runes)
+// still fits; a longer label (some Spanish ones) is followed by one space, see
+// padLabel. Change both together, and the tests that pin rows.
 const (
 	textLabelWidth   = 10
 	markedLabelWidth = 11
