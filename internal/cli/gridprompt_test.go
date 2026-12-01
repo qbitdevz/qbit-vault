@@ -147,6 +147,26 @@ func TestAllowNowQuestionIsAGrid(t *testing.T) {
 	}
 }
 
+// The plain question (the backends without a grid) names each secret with
+// where it is saved, and says which are already saved.
+func TestAllowQuestionOfNamesEachSecret(t *testing.T) {
+	one := allowItem{name: "API_KEY", where: "project shop"}
+	saved := allowItem{name: "DB_URL", where: "all projects", saved: true}
+	for _, c := range []struct {
+		items []allowItem
+		want  []string
+	}{
+		{nil, []string{}},
+		{[]allowItem{one}, []string{"API_KEY (project shop)"}},
+		{[]allowItem{one, saved}, []string{"API_KEY (project shop)", i18n.En.T("q.allow_saved", "DB_URL", "all projects")}},
+	} {
+		got := allowQuestionOf(i18n.En, "Pi", c.items, "deploy")
+		if want := allowQuestion(i18n.En, "Pi", c.want, "deploy"); got != want {
+			t.Fatalf("items %+v:\n got %q\nwant %q", c.items, got, want)
+		}
+	}
+}
+
 func TestAllowGridWithoutItems(t *testing.T) {
 	g := allowGrid(i18n.En, "Pi", nil, "why")
 	if len(g.Rows) != 2 || g.Rows[0].Value != "Pi" || g.Rows[1].Value != "why" || g.Tail == "" {

@@ -282,15 +282,12 @@ func secretRow(loc i18n.Locale, items []allowItem) prompt.Row {
 // they are saved (the layer of each when they differ). The reason is the
 // agent's: the grid escapes it, so it stays in its own row.
 func allowGrid(loc i18n.Locale, who string, items []allowItem, reason string) prompt.Grid {
+	whoRow := prompt.Row{Label: loc.T("row.who"), Value: who}
+	whyRow := prompt.Row{Label: loc.T("row.why"), Value: prompt.Escape(reason)}
 	if len(items) == 0 {
-		// Nothing to name: a grid of what is known, never an index panic.
-		return prompt.Grid{
-			Rows: []prompt.Row{
-				{Label: loc.T("row.who"), Value: who},
-				{Label: loc.T("row.why"), Value: prompt.Escape(reason)},
-			},
-			Tail: loc.T("q.allow_tail"),
-		}
+		// Nothing to name: the rows that do not depend on the secrets, never
+		// an index panic. Same rows, labels and escaping as below.
+		return prompt.Grid{Rows: []prompt.Row{whoRow, whyRow}, Tail: loc.T("q.allow_tail")}
 	}
 	where, wide, same := items[0].where, false, true
 	for _, it := range items {
@@ -306,9 +303,9 @@ func allowGrid(loc i18n.Locale, who string, items []allowItem, reason string) pr
 	}
 	return prompt.Grid{
 		Rows: []prompt.Row{
-			{Label: loc.T("row.who"), Value: who},
+			whoRow,
 			secretRow(loc, items),
-			{Label: loc.T("row.why"), Value: prompt.Escape(reason)},
+			whyRow,
 			savedInRow(loc, where, wide),
 		},
 		Tail: loc.T("q.allow_tail"),
