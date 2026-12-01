@@ -12,6 +12,10 @@ func init() {
 		"q.allow_saved":      "%[1]s (%[2]s, ya guardado)",
 		"q.allow_now":        "¿Permitir que los agentes usen %[1]s (%[2]s) ahora mismo?",
 		"q.grant":            "¿Conceder %[1]s (%[2]s) a %[3]s, con alcance (scope) %[4]s?",
+		"q.allow_tail":       "¿Por cuánto tiempo puede usarlo el agente?",
+		"q.allow_now_tail":   "¿Permitir que los agentes lo usen ahora mismo?",
+		"q.grant_tail":       "¿Concederlo?",
+		"val.name_saved":     "%[1]s (ya guardado)",
 		"grant.this_project": "este proyecto",
 
 		"q.where_saved":     "¿Dónde se debe guardar %[1]s?",

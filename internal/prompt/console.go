@@ -20,6 +20,11 @@ const maxInput = 64*1024 + 4096 + 1
 // the caller controls cannot answer (L3).
 type console struct {
 	in, out *os.File
+	// ansi is set when out takes ANSI sequences (bold in the request header).
+	ansi bool
+	// restore puts the console mode back as it was found; nil when nothing
+	// was changed. Close runs it once.
+	restore func()
 	// interrupts delivers Ctrl-C during a line read and stops delivering it
 	// when released; nil means the process's own SIGINT.
 	interrupts func() (<-chan os.Signal, func())
@@ -49,12 +54,34 @@ func openConsole() (Terminal, error) {
 		in.Close()
 		return nil, ErrNoTerminal
 	}
-	return &console{in: in, out: out}, nil
+	ansi, restore := openANSI(out, os.Getenv, enableANSI)
+	return &console{in: in, out: out, ansi: ansi, restore: restore}, nil
+}
+
+// openANSI turns the console's ANSI processing on only when bold will be
+// written (NO_COLOR unset) and returns what puts the mode back. The restore
+// is never nil.
+func openANSI(out *os.File, getenv func(string) string, enable func(*os.File) (bool, func())) (bool, func()) {
+	if getenv("NO_COLOR") != "" {
+		return false, func() {}
+	}
+	ansi, restore := enable(out)
+	if restore == nil {
+		restore = func() {}
+	}
+	return ansi, restore
 }
 
 func (c *console) Write(p []byte) (int, error) { return c.out.Write(p) }
 
+// ANSI reports whether the terminal takes ANSI sequences.
+func (c *console) ANSI() bool { return c.ansi }
+
 func (c *console) Close() error {
+	if c.restore != nil {
+		c.restore()
+		c.restore = nil
+	}
 	err := c.in.Close()
 	if c.out != c.in {
 		if e := c.out.Close(); err == nil {

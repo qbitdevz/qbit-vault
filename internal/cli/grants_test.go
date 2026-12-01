@@ -60,7 +60,7 @@ func grantPrompt(name, layer, who string, scope string) string {
 	if layer == "global" {
 		layer = "all projects"
 	}
-	return fmt.Sprintf("Grant %s (%s) to %s, scope %s? [y/N] ", name, layer, who, scope)
+	return fmt.Sprintf("Allow use of a secret\n  Who:      %s\n  Secret:   %s\n  Saved in: %s\n  Scope:    %s\nGrant it? [y/N] ", who, name, layer, scope)
 }
 
 func refusalJSON(t *testing.T, typ refusal.Type, name string) string {

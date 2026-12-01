@@ -194,7 +194,14 @@ func (g *globals) confirm(cmd *cobra.Command, s *session, req grants.Request, la
 	if req.Scope != grants.ScopeProject {
 		who = req.Session
 	}
-	ok, err := b.Confirm(loc.T("q.grant", req.Name, whereText(loc, layer), who, req.Scope))
+	it := layerItem(loc, req.Name, layer)
+	grid := prompt.Grid{Rows: []prompt.Row{
+		{Label: loc.T("row.who"), Value: who},
+		secretRow(loc, []allowItem{it}),
+		savedInRow(loc, it.where, it.wide),
+		{Label: loc.T("row.scope"), Value: string(req.Scope)},
+	}, Tail: loc.T("q.grant_tail")}
+	ok, err := prompt.ConfirmGrid(b, loc.T("q.grant", req.Name, it.where, who, req.Scope), grid)
 	switch {
 	case errors.Is(err, prompt.ErrUnavailable):
 		return "", refusal.New(refusal.NotModelCallable, req.Name)

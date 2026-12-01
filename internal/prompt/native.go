@@ -387,7 +387,12 @@ func (n *native) Choose(q string, options []string, def int) (int, error) {
 	if def < 0 || def >= len(options) {
 		return 0, errors.New("prompt: default choice out of range")
 	}
-	r, st, err := n.ask(chooseDialog(n.loc, q, options, def))
+	return n.choose(chooseDialog(n.loc, q, options, def), len(options))
+}
+
+// choose asks d, a menu of count options, and returns the index chosen.
+func (n *native) choose(d dialog, count int) (int, error) {
+	r, st, err := n.ask(d)
 	if err != nil {
 		return 0, err
 	}
@@ -395,7 +400,7 @@ func (n *native) Choose(q string, options []string, def int) (int, error) {
 		return 0, ErrCancelled
 	}
 	defer clear(r.Stdout)
-	i, ok := parseChoice(r.Stdout, len(options))
+	i, ok := parseChoice(r.Stdout, count)
 	if !ok {
 		return 0, ErrCancelled
 	}
@@ -403,7 +408,12 @@ func (n *native) Choose(q string, options []string, def int) (int, error) {
 }
 
 func (n *native) Confirm(q string) (bool, error) {
-	_, st, err := n.ask(confirmDialog(n.loc, q))
+	return n.confirm(confirmDialog(n.loc, q))
+}
+
+// confirm asks d, a yes/no question; closing it is a no.
+func (n *native) confirm(d dialog) (bool, error) {
+	_, st, err := n.ask(d)
 	if err != nil {
 		if errors.Is(err, ErrCancelled) {
 			return false, nil

@@ -10,12 +10,12 @@ import (
 const unlockReason = "Claude Code wants to use A. Unlock the vault to continue."
 
 // S5.1: the passphrase an agent call asks for says who asks and for what,
-// under the heading "Vault passphrase".
+// under the heading "Unlock the vault".
 func TestPassphraseReasonIsShownAboveTheEntry(t *testing.T) {
 	req := VaultPassphrase
 	req.Reason = unlockReason
 	d := passphraseDialog(i18n.En, req, false)
-	if d.heading != "Vault passphrase" || d.text != unlockReason+"\n\nVault passphrase:" {
+	if d.heading != "Unlock the vault" || d.text != unlockReason+"\n\nVault passphrase:" {
 		t.Fatalf("heading=%q text=%q", d.heading, d.text)
 	}
 	if again := passphraseDialog(i18n.En, req.Twice(), true); strings.Contains(again.text, "Claude Code") {

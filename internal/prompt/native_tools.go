@@ -77,17 +77,44 @@ func rich(s string) string {
 	return strings.ReplaceAll(html.EscapeString(s), "\n", "<br>")
 }
 
+// richDialog is the text of a dialog as kdialog renders it: the same lines
+// as plain, with the heading and the emphasized rows' values in <b>. Every
+// piece of text is escaped by rich first and the tags are added around it, so
+// nothing a requester wrote can open or close one.
+func richDialog(d dialog) string {
+	if d.heading == "" && len(d.rows) == 0 {
+		return rich(d.plain())
+	}
+	var b strings.Builder
+	if d.heading != "" {
+		b.WriteString("<b>" + rich(d.heading) + "</b><br><br>")
+	}
+	if len(d.rows) == 0 {
+		b.WriteString(rich(d.text))
+		return b.String()
+	}
+	for _, r := range d.rows {
+		v := rich(r.value)
+		if r.mark != MarkNone {
+			v = "<b>" + v + "</b>"
+		}
+		b.WriteString(rich(r.label) + ": " + v + "<br>")
+	}
+	b.WriteString("<br>" + rich(d.tail))
+	return b.String()
+}
+
 func (kdialogTool) build(path string, d dialog) command {
 	args := []string{"--title", rich(d.title)}
 	switch d.kind {
 	case dialogSecret:
 		if d.visible {
-			args = append(args, "--inputbox", rich(d.plain()))
+			args = append(args, "--inputbox", richDialog(d))
 		} else {
-			args = append(args, "--password", rich(d.plain()))
+			args = append(args, "--password", richDialog(d))
 		}
 	case dialogChoose:
-		args = append(args, "--radiolist", rich(d.plain()))
+		args = append(args, "--radiolist", richDialog(d))
 		for i, o := range d.options {
 			state := "off"
 			if i == d.def {
@@ -99,7 +126,7 @@ func (kdialogTool) build(path string, d dialog) command {
 		// A --yesno cannot default to no, and Escape answers like its no
 		// button, so a confirmation is a list with Decline preselected.
 		ok, cancel := d.buttons()
-		args = append(args, "--radiolist", rich(d.plain()), "1", rich(cancel), "on", "2", rich(ok), "off")
+		args = append(args, "--radiolist", richDialog(d), "1", rich(cancel), "on", "2", rich(ok), "off")
 	}
 	return command{Path: path, Args: args}
 }

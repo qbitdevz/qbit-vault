@@ -12,9 +12,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"runtime"
-	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -118,6 +118,11 @@ type PassphraseRequest struct {
 	// start the command (an agent call that finds the vault locked). It is
 	// shown above the entry and never holds a value.
 	Reason string
+	// Who and Needed let the dialog show the same facts as two rows instead
+	// of the Reason sentence: who asks and the credential names the call needs
+	// (already validated names, never a value). Needed empty means no
+	// "Needed for" row.
+	Who, Needed string
 }
 
 // The passphrases qbit-vault asks for.
@@ -142,7 +147,11 @@ func (r PassphraseRequest) Twice() PassphraseRequest {
 func (r PassphraseRequest) texts(loc i18n.Locale) (heading, label, again string) {
 	switch r.ID {
 	case "vault":
-		return loc.T("pass.vault.heading"), loc.T("pass.vault.label"), loc.T("pass.vault.again")
+		heading = loc.T("pass.vault.heading")
+		if r.Confirm {
+			heading = loc.T("pass.vault.heading_create")
+		}
+		return heading, loc.T("pass.vault.label"), loc.T("pass.vault.again")
 	case "export":
 		return loc.T("pass.export.heading"), loc.T("pass.export.label"), loc.T("pass.export.again")
 	case "import":
@@ -156,6 +165,25 @@ func (r PassphraseRequest) texts(loc i18n.Locale) (heading, label, again string)
 		heading = label
 	}
 	return heading, label, again
+}
+
+// headingIn is the heading of the first entry of r in loc.
+func (r PassphraseRequest) headingIn(loc i18n.Locale) string {
+	h, _, _ := r.texts(loc)
+	return h
+}
+
+// neededRows are the rows of an unlock asked for named credentials: who asks
+// and what for. No names, no rows (the Reason sentence stays as it was).
+func (r PassphraseRequest) neededRows(loc i18n.Locale) []headerRow {
+	if r.Needed == "" {
+		return nil
+	}
+	var rows []headerRow
+	if r.Who != "" {
+		rows = append(rows, headerRow{label: loc.T("row.who"), value: escape(r.Who)})
+	}
+	return append(rows, headerRow{label: loc.T("row.needed_for"), value: escape(r.Needed), mark: MarkKey})
 }
 
 // Backend asks the user. Every method blocks until the user answers.
@@ -304,6 +332,14 @@ func (b *tty) WithLocale(loc i18n.Locale) Backend {
 
 func (*tty) Name() string { return "tty" }
 
+// styled reports whether the terminal takes ANSI bold: it says so itself (a
+// real terminal that understands the sequences) and NO_COLOR is not set to a
+// value (https://no-color.org).
+func (*tty) styled(t Terminal) bool {
+	a, ok := t.(interface{ ANSI() bool })
+	return ok && a.ANSI() && os.Getenv("NO_COLOR") == ""
+}
+
 // with opens the terminal for one prompt.
 func (b *tty) with(fn func(context.Context, Terminal) error) error {
 	t, err := b.open()
@@ -341,7 +377,7 @@ func (b *tty) Secret(req SecretRequest) (secret.Secret, error) {
 			_, _ = io.WriteString(t, dialogTitle+": "+escape(req.Heading)+"\n  "+escape(req.Reason)+"\n")
 			label = b.loc.T("tty.answer")
 		} else {
-			_, _ = io.WriteString(t, HeaderIn(b.loc, req))
+			_, _ = io.WriteString(t, headerStyled(b.loc, req, b.styled(t)))
 		}
 		read := t.ReadHidden
 		if req.Visible {
@@ -364,10 +400,17 @@ func (b *tty) Secret(req SecretRequest) (secret.Secret, error) {
 func (b *tty) Passphrase(req PassphraseRequest) (secret.Secret, error) {
 	var out secret.Secret
 	err := b.with(func(ctx context.Context, t Terminal) error {
-		if req.Reason != "" {
+		_, label, again := req.texts(b.loc)
+		if rows := req.neededRows(b.loc); len(rows) > 0 {
+			bold := b.styled(t)
+			heading := escape(req.headingIn(b.loc))
+			if bold {
+				heading = ansiBold + heading + ansiBoldOff
+			}
+			_, _ = io.WriteString(t, heading+"\n"+rowsStyled(rows, bold))
+		} else if req.Reason != "" {
 			_, _ = io.WriteString(t, escape(req.Reason)+"\n")
 		}
-		_, label, again := req.texts(b.loc)
 		for try := 1; ; try++ {
 			_, _ = io.WriteString(t, label+": ")
 			first, err := t.ReadHidden(ctx)
@@ -406,113 +449,131 @@ const maxPassphraseTries = 3
 const maxChoiceTries = 5
 
 func (b *tty) Choose(q string, options []string, def int) (int, error) {
-	if def < 0 || def >= len(options) {
-		return 0, errors.New("prompt: default choice out of range")
-	}
-	chosen := 0
-	err := b.with(func(ctx context.Context, t Terminal) error {
-		var m strings.Builder
-		m.WriteString(escapeLines(q) + "\n")
-		for i, o := range options {
-			fmt.Fprintf(&m, "  %d) %s\n", i+1, escape(o))
-		}
-		_, _ = io.WriteString(t, m.String())
-		for range maxChoiceTries {
-			_, _ = io.WriteString(t, b.loc.T("tty.choice", def+1))
-			line, err := t.ReadLine(ctx)
-			if err != nil {
-				return readErr(err)
-			}
-			s := strings.TrimSpace(string(line))
-			if s == "" {
-				chosen = def
-				return nil
-			}
-			if n, err := strconv.Atoi(s); err == nil && n >= 1 && n <= len(options) {
-				chosen = n - 1
-				return nil
-			}
-			_, _ = io.WriteString(t, b.loc.T("tty.choice_retry", len(options))+"\n")
-		}
-		return ErrCancelled
-	})
-	return chosen, err
+	return b.choose(func(Terminal) string { return escapeLines(q) }, options, def)
 }
 
 func (b *tty) Confirm(q string) (bool, error) {
-	yes := false
-	err := b.with(func(ctx context.Context, t Terminal) error {
-		_, _ = io.WriteString(t, escapeLines(q)+b.loc.T("tty.yes_no"))
-		line, err := t.ReadLine(ctx)
-		if err != nil {
-			return readErr(err)
-		}
-		answer := strings.ToLower(strings.TrimSpace(string(line)))
-		for _, w := range strings.Split(b.loc.T("tty.yes_words"), ",") {
-			if answer == w {
-				yes = true
-			}
-		}
-		return nil
-	})
-	return yes, err
+	return b.confirm(func(Terminal) string { return escapeLines(q) })
 }
 
 // headerRow is one line of the request: a label and its text.
-type headerRow struct{ label, value string }
+type headerRow struct {
+	label, value string
+	mark         RowMark
+}
+
+// RowMark says how much a row is emphasized (dialog-emphasis, 02 bold grid):
+// the rows that name the credential and the destination are promoted. Only
+// labels, names and fixed text are ever marked, never a value.
+type RowMark int
+
+const (
+	MarkNone    RowMark = iota
+	MarkKey             // the credential: bold, bright
+	MarkProject         // a project destination: bold, blue glow
+	MarkWide            // the all-projects destination: bold, amber, always with words
+)
 
 // headerRows are the lines of a capture request, every text escaped. The
 // terminal prints them as text and the Windows dialog lays them out as a
 // grid. withValue adds whether the value is new or replaces the saved one.
 func headerRows(loc i18n.Locale, req SecretRequest, withValue bool) []headerRow {
-	saved := loc.T("val.all_projects")
+	saved, savedMark := loc.T("val.all_projects"), MarkWide
 	if req.Project != "" {
-		saved = loc.T("val.project", escape(req.Project))
+		saved, savedMark = loc.T("val.project", escape(req.Project)), MarkProject
 	}
 	rows := []headerRow{
-		{loc.T("row.who"), RequesterIn(loc, req.Host, req.Session)},
-		{loc.T("row.secret"), escape(req.Name)},
-		{loc.T("row.why"), escape(req.Reason)},
-		{loc.T("row.saved_in"), saved},
+		{label: loc.T("row.who"), value: RequesterIn(loc, req.Host, req.Session)},
+		{label: loc.T("row.secret"), value: escape(req.Name), mark: MarkKey},
+		{label: loc.T("row.why"), value: escape(req.Reason)},
+		{label: loc.T("row.saved_in"), value: saved, mark: savedMark},
 	}
 	if req.Description != "" {
-		rows = append(rows, headerRow{loc.T("row.about"), escape(req.Description)})
+		rows = append(rows, headerRow{label: loc.T("row.about"), value: escape(req.Description)})
 	}
 	if len(req.Stored) > 0 {
 		names := make([]string, len(req.Stored))
 		for i, n := range req.Stored {
 			names[i] = escape(n)
 		}
-		rows = append(rows, headerRow{loc.T("row.already_saved"), loc.T("val.not_asked", strings.Join(names, ", "))})
+		rows = append(rows, headerRow{label: loc.T("row.already_saved"), value: loc.T("val.not_asked", strings.Join(names, ", "))})
 	}
 	if req.Fields > 1 {
 		label := req.Label
 		if label == "" {
 			label = req.Name
 		}
-		rows = append(rows, headerRow{loc.T("row.field"), loc.T("val.field_of", req.Field, req.Fields, escape(label))})
+		rows = append(rows, headerRow{label: loc.T("row.field"), value: loc.T("val.field_of", req.Field, req.Fields, escape(label))})
 	}
 	if withValue {
 		value := loc.T("val.new")
 		if req.Existing {
 			value = loc.T("val.replaces")
 		}
-		rows = append(rows, headerRow{loc.T("row.value"), value})
+		rows = append(rows, headerRow{label: loc.T("row.value"), value: value})
 	}
 	return rows
 }
 
 // rowsText prints rows one per line, the values in a column.
-func rowsText(rows []headerRow) string {
+func rowsText(rows []headerRow) string { return rowsStyled(rows, false) }
+
+// ANSI bold on and off. Off is 22, not 0, so a terminal's own colors stay.
+const (
+	ansiBold    = "\x1b[1m"
+	ansiBoldOff = "\x1b[22m"
+)
+
+// Widths of the label column, colon included, of the two plain-text layouts.
+// The terminal indents a row by two spaces and pads its label to 10, so its
+// value starts at column 12. The helpers (zenity, osascript) print no indent
+// but a mark (`>> ` or three spaces) and pad to 11, so their value starts at
+// column 14: one wider so the longest English label ("Needed for:", 11 runes)
+// still fits; a longer label (some Spanish ones) is followed by one space, see
+// padLabel. Change both together, and the tests that pin rows.
+const (
+	textLabelWidth   = 10
+	markedLabelWidth = 11
+)
+
+// padLabel is label and its colon padded with spaces to width runes; a longer
+// label keeps one space before its value. Both layouts share it so the
+// padding cannot drift apart.
+func padLabel(label string, width int) string {
+	l := label + ":"
+	if n := utf8.RuneCountInString(l); n < width {
+		return l + strings.Repeat(" ", width-n)
+	}
+	return l + " "
+}
+
+// rowsStyled is rowsText with the emphasized rows in ANSI bold when bold is
+// set. Only our own fixed sequences are added: every text in rows was
+// escaped, so no requester text can carry one.
+func rowsStyled(rows []headerRow, bold bool) string {
 	var b strings.Builder
 	for _, r := range rows {
-		l := r.label + ":"
-		if n := utf8.RuneCountInString(l); n < 10 {
-			l += strings.Repeat(" ", 10-n)
-		} else {
-			l += " "
+		line := "  " + padLabel(r.label, textLabelWidth) + r.value
+		if bold && r.mark != MarkNone {
+			line = ansiBold + line + ansiBoldOff
 		}
-		b.WriteString("  " + l + r.value + "\n")
+		b.WriteString(line + "\n")
+	}
+	return b.String()
+}
+
+// rowsMarked is rowsText for the helpers that cannot style text (zenity runs
+// with --no-markup, osascript has no styling): an emphasized row starts with
+// ">>" and its value is quoted, so the structure carries the emphasis.
+func rowsMarked(rows []headerRow) string {
+	var b strings.Builder
+	for _, r := range rows {
+		l := padLabel(r.label, markedLabelWidth)
+		if r.mark != MarkNone {
+			b.WriteString(">> " + l + `"` + r.value + `"` + "\n")
+		} else {
+			b.WriteString("   " + l + r.value + "\n")
+		}
 	}
 	return b.String()
 }
@@ -524,8 +585,16 @@ func rowsText(rows []headerRow) string {
 func Header(req SecretRequest) string { return HeaderIn(i18n.En, req) }
 
 // HeaderIn is Header in loc.
-func HeaderIn(loc i18n.Locale, req SecretRequest) string {
-	return loc.T("tty.request_title") + "\n" + rowsText(headerRows(loc, req, true))
+func HeaderIn(loc i18n.Locale, req SecretRequest) string { return headerStyled(loc, req, false) }
+
+// headerStyled is HeaderIn with the title and the key rows in ANSI bold when
+// bold is set (a terminal, NO_COLOR unset).
+func headerStyled(loc i18n.Locale, req SecretRequest, bold bool) string {
+	title := loc.T("tty.request_title")
+	if bold {
+		title = ansiBold + title + ansiBoldOff
+	}
+	return title + "\n" + rowsStyled(headerRows(loc, req, true), bold)
 }
 
 // Requester names who is asking, for a person: the agent by its product name

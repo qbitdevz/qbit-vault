@@ -78,6 +78,11 @@ func TestAgentUnlockOnRequest(t *testing.T) {
 	if p.Confirm || p.Passphrase.Heading != "Vault passphrase" || p.Passphrase.Reason != unlockReasonA {
 		t.Fatalf("passphrase request=%+v", p)
 	}
+	// dialog-emphasis: who asks and the credential name travel as facts for the
+	// "Needed for" row, never a value.
+	if p.Passphrase.Who != "Pi" || p.Passphrase.Needed != "A" || strings.Contains(p.Passphrase.Who+p.Passphrase.Needed, "TESTSECRET_") {
+		t.Fatalf("who/needed=%q/%q", p.Passphrase.Who, p.Passphrase.Needed)
+	}
 	// Unlocking never grants: the grant is the user's answer to the second dialog.
 	if !strings.Contains(f.Calls[1].Q, "Pi wants to use A") {
 		t.Fatalf("grant question=%q", f.Calls[1].Q)

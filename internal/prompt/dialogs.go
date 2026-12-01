@@ -24,10 +24,10 @@ func secretDialog(loc i18n.Locale, req SecretRequest) dialog {
 	return dialog{
 		kind:        dialogSecret,
 		title:       dialogTitle,
-		heading:     loc.T("heading.request"),
+		heading:     loc.T("heading.save"),
 		rows:        rows,
 		tail:        input,
-		text:        rowsText(rows) + "\n" + input,
+		text:        rowsMarked(rows) + "\n" + input,
 		visible:     req.Visible,
 		okLabel:     loc.T("btn.save"),
 		cancelLabel: loc.T("btn.cancel"),
@@ -40,12 +40,18 @@ func secretDialog(loc i18n.Locale, req SecretRequest) dialog {
 func passphraseDialog(loc i18n.Locale, req PassphraseRequest, again bool) dialog {
 	heading, label, second := req.texts(loc)
 	text := label + ":"
+	var rows []headerRow
+	tail := ""
 	if again {
 		text = second + ":"
+	} else if rows = req.neededRows(loc); len(rows) > 0 {
+		// Who asks and what for are two rows; the Reason sentence says the same.
+		tail = text
+		text = rowsMarked(rows) + "\n" + tail
 	} else if req.Reason != "" {
 		text = escapeLines(req.Reason) + "\n\n" + text
 	}
-	return dialog{kind: dialogSecret, title: dialogTitle, heading: heading, text: text, okLabel: loc.T("btn.continue"), cancelLabel: loc.T("btn.cancel"), loc: loc}
+	return dialog{kind: dialogSecret, title: dialogTitle, heading: heading, rows: rows, tail: tail, text: text, okLabel: loc.T("btn.continue"), cancelLabel: loc.T("btn.cancel"), loc: loc}
 }
 
 // chooseDialog is a question with options. A question about letting an agent
@@ -128,7 +134,17 @@ func (d dialog) buttons() (ok, cancel string) {
 
 // retryDialog is the first entry of a passphrase asked again after a mismatch.
 func retryDialog(loc i18n.Locale, req PassphraseRequest) dialog {
-	d := passphraseDialog(loc, req, false)
-	d.text = loc.T("pass.mismatch_retry") + "\n\n" + d.text
+	return withNotice(passphraseDialog(loc, req, false), loc.T("pass.mismatch_retry"))
+}
+
+// withNotice puts a notice before everything a dialog says: the text (what
+// the helpers without a grid show) and, when the dialog has rows, the tail
+// under the grid (what the Windows dialog shows). One helper owns both so
+// they cannot drift apart.
+func withNotice(d dialog, notice string) dialog {
+	d.text = notice + "\n\n" + d.text
+	if len(d.rows) > 0 {
+		d.tail = notice + "\n\n" + d.tail
+	}
 	return d
 }

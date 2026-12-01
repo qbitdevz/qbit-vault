@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -122,6 +123,25 @@ func allowQuestion(loc i18n.Locale, who string, names []string, reason string) s
 	return loc.T("q.allow", who, strings.Join(names, ", "), prompt.Escape(reason))
 }
 
+// allowText is one secret as the plain question names it: with where it is
+// saved, and said to be already saved when the question names several.
+func allowText(loc i18n.Locale, it allowItem) string {
+	if it.saved {
+		return loc.T("q.allow_saved", it.name, it.where)
+	}
+	return fmt.Sprintf("%s (%s)", it.name, it.where)
+}
+
+// allowQuestionOf is allowQuestion for items: the same facts the grid shows,
+// from one source.
+func allowQuestionOf(loc i18n.Locale, who string, items []allowItem, reason string) string {
+	names := make([]string, len(items))
+	for i, it := range items {
+		names[i] = allowText(loc, it)
+	}
+	return allowQuestion(loc, who, names, reason)
+}
+
 // whereText is where a layer's secrets apply, in plain words.
 func whereText(loc i18n.Locale, l vault.Layer) string {
 	if l.Project {
@@ -207,7 +227,9 @@ func (g *globals) captureValue(ask prompt.Backend, name string, layer vault.Laye
 	scopes := g.allowedScopes(name, layer, sensitive, scopeOrder)
 	opts, def := scopeLabels(loc, scopes, flagScope, flagScope != "")
 	opts = append(opts, loc.T("opt.save_only"))
-	i, err := ask.Choose(loc.T("q.allow_now", name, whereText(loc, layer)), opts, def)
+	it := layerItem(loc, name, layer)
+	grid := prompt.Grid{Rows: []prompt.Row{secretRow(loc, []allowItem{it}), savedInRow(loc, it.where, it.wide)}, Tail: loc.T("q.allow_now_tail")}
+	i, err := prompt.ChooseGrid(ask, loc.T("q.allow_now", name, it.where), grid, opts, def)
 	if err != nil {
 		clear(raw)
 		return nil, "", promptFail(err, "use --stdin")
@@ -216,4 +238,76 @@ func (g *globals) captureValue(ask prompt.Backend, name string, layer vault.Laye
 		return raw, "", nil
 	}
 	return raw, scopes[i], nil
+}
+
+// allowItem is one secret of a permission question: its name, where it is
+// saved in words, whether that is all projects, and whether it was already
+// saved (said only when the question names several).
+type allowItem struct {
+	name, where string
+	wide, saved bool
+}
+
+// layerItem is the secret name in layer l as a permission question names it.
+func layerItem(loc i18n.Locale, name string, l vault.Layer) allowItem {
+	return allowItem{name: name, where: whereText(loc, l), wide: !l.Project}
+}
+
+// savedInRow is the "Saved in" row of a layer: a project in blue, all
+// projects in amber, always with its words.
+func savedInRow(loc i18n.Locale, where string, wide bool) prompt.Row {
+	m := prompt.MarkProject
+	if wide {
+		m = prompt.MarkWide
+	}
+	return prompt.Row{Label: loc.T("row.saved_in"), Value: where, Mark: m}
+}
+
+// secretRow is the emphasized row that names the secrets.
+func secretRow(loc i18n.Locale, items []allowItem) prompt.Row {
+	label, names := loc.T("row.secret"), make([]string, len(items))
+	if len(items) > 1 {
+		label = loc.T("row.secrets")
+	}
+	for i, it := range items {
+		names[i] = it.name
+		if it.saved {
+			names[i] = loc.T("val.name_saved", it.name)
+		}
+	}
+	return prompt.Row{Label: label, Value: strings.Join(names, ", "), Mark: prompt.MarkKey}
+}
+
+// allowGrid is allowQuestion as rows: who asks, the secrets, why and where
+// they are saved (the layer of each when they differ). The reason is the
+// agent's: the grid escapes it, so it stays in its own row.
+func allowGrid(loc i18n.Locale, who string, items []allowItem, reason string) prompt.Grid {
+	whoRow := prompt.Row{Label: loc.T("row.who"), Value: who}
+	whyRow := prompt.Row{Label: loc.T("row.why"), Value: prompt.Escape(reason)}
+	if len(items) == 0 {
+		// Nothing to name: the rows that do not depend on the secrets, never
+		// an index panic. Same rows, labels and escaping as below.
+		return prompt.Grid{Rows: []prompt.Row{whoRow, whyRow}, Tail: loc.T("q.allow_tail")}
+	}
+	where, wide, same := items[0].where, false, true
+	for _, it := range items {
+		wide = wide || it.wide
+		same = same && it.where == where
+	}
+	if !same {
+		parts := make([]string, len(items))
+		for i, it := range items {
+			parts[i] = it.name + ": " + it.where
+		}
+		where = strings.Join(parts, "; ")
+	}
+	return prompt.Grid{
+		Rows: []prompt.Row{
+			whoRow,
+			secretRow(loc, items),
+			whyRow,
+			savedInRow(loc, where, wide),
+		},
+		Tail: loc.T("q.allow_tail"),
+	}
 }

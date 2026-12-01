@@ -848,6 +848,7 @@ func listTable(es []vault.Entry, cur vault.Layer) string {
 	type section struct {
 		layer            vault.Layer
 		unlinked, paused bool
+		id               string
 		rank             int
 		entries          []vault.Entry
 	}
@@ -855,13 +856,13 @@ func listTable(es []vault.Entry, cur vault.Layer) string {
 	for _, e := range es {
 		var sec *section
 		for _, s := range secs {
-			if s.layer.Project == e.Layer.Project && s.layer.Root == e.Layer.Root && s.layer.Label == e.Layer.Label && s.unlinked == e.Unlinked {
+			if s.id == e.LayerID && s.layer.Project == e.Layer.Project && s.layer.Root == e.Layer.Root && s.layer.Label == e.Layer.Label && s.unlinked == e.Unlinked {
 				sec = s
 				break
 			}
 		}
 		if sec == nil {
-			sec = &section{layer: e.Layer, unlinked: e.Unlinked, paused: e.Paused}
+			sec = &section{layer: e.Layer, unlinked: e.Unlinked, paused: e.Paused, id: e.LayerID}
 			switch {
 			case !e.Layer.Project:
 				sec.rank = 0

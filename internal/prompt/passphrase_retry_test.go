@@ -97,7 +97,7 @@ func TestNativePassphraseMismatchAsksAgain(t *testing.T) {
 // Every native helper says why the first entry is asked again.
 func TestRetryDialogSaysWhy(t *testing.T) {
 	d := retryDialog(i18n.En, VaultPassphrase)
-	if d.heading != "Vault passphrase" || !strings.HasPrefix(d.text, "Passphrases do not match. Try again.\n\n") || !strings.HasSuffix(d.text, "Vault passphrase:") {
+	if d.heading != "Unlock the vault" || !strings.HasPrefix(d.text, "Passphrases do not match. Try again.\n\n") || !strings.HasSuffix(d.text, "Vault passphrase:") {
 		t.Fatalf("dialog = %+v", d)
 	}
 	if ok, no := d.buttons(); ok != "Continue" || no != "Cancel" {

@@ -43,7 +43,7 @@ func indexOf(s []string, v string) int {
 
 func TestSecretDialogInSpanish(t *testing.T) {
 	d := secretDialog(i18n.Es, reqEs)
-	if d.heading != "Solicitud de secreto" || d.okLabel != "Guardar" || d.cancelLabel != "Cancelar" || d.title != "QBit Vault" {
+	if d.heading != "Guardar un secreto" || d.okLabel != "Guardar" || d.cancelLabel != "Cancelar" || d.title != "QBit Vault" {
 		t.Errorf("heading/buttons/title: %q %q %q %q", d.heading, d.okLabel, d.cancelLabel, d.title)
 	}
 	mustContain(t, "text", d.text,
@@ -67,7 +67,7 @@ func TestHeadingDialogInSpanish(t *testing.T) {
 
 func TestFormDialogInSpanish(t *testing.T) {
 	d := formDialog(i18n.Es, formReqs)
-	if d.heading != "Solicitud de secreto" || d.okLabel != "Guardar" || d.cancelLabel != "Cancelar" {
+	if d.heading != "Guardar 2 secretos" || d.okLabel != "Guardar" || d.cancelLabel != "Cancelar" {
 		t.Errorf("%q %q %q", d.heading, d.okLabel, d.cancelLabel)
 	}
 	if d.fields[0].label != "Host (se muestra mientras escribes)" || d.fields[1].label != "Password (oculto)" {
@@ -80,7 +80,7 @@ func TestFormDialogInSpanish(t *testing.T) {
 func TestChooseAndConfirmInSpanish(t *testing.T) {
 	perm := []string{"Una vez (once): solo el siguiente comando", "No permitir"}
 	d := chooseDialog(i18n.Es, "Claude Code quiere usar GITHUB_TOKEN (proyecto shop-api).\nMotivo: x", perm, 1)
-	if d.heading != "Solicitud de permiso" || d.okLabel != "Continuar" || d.cancelLabel != "Cancelar" || d.def != 1 {
+	if d.heading != "Permitir el uso de un secreto" || d.okLabel != "Continuar" || d.cancelLabel != "Cancelar" || d.def != 1 {
 		t.Errorf("permission: %+v", d)
 	}
 	if d := chooseDialog(i18n.Es, "¿Dónde se debe guardar A?", []string{"Todos los proyectos", "Solo este proyecto (shop)"}, 0); d.heading != "" {
@@ -107,7 +107,7 @@ func TestChooseAndConfirmInSpanish(t *testing.T) {
 
 func TestPassphraseAndShowInSpanish(t *testing.T) {
 	v := passphraseDialog(i18n.Es, VaultPassphrase, false)
-	if v.heading != "Frase de contraseña de la bóveda" || v.text != "Frase de contraseña de la bóveda:" || v.okLabel != "Continuar" {
+	if v.heading != "Desbloquear la bóveda" || v.text != "Frase de contraseña de la bóveda:" || v.okLabel != "Continuar" {
 		t.Errorf("vault: %q %q", v.heading, v.text)
 	}
 	if a := passphraseDialog(i18n.Es, VaultPassphrase.Twice(), true); a.text != "Escribe la frase de contraseña de nuevo:" {
@@ -289,7 +289,7 @@ func TestNativeBackendDrivesTheLocale(t *testing.T) {
 		t.Fatal(err)
 	}
 	args := f.cmds[0].Args
-	if !contains(args, "--ok-label=Continuar") || !contains(args, "--cancel-label=Cancelar") || !strings.Contains(strings.Join(args, "\n"), "Solicitud de permiso") {
+	if !contains(args, "--ok-label=Continuar") || !contains(args, "--cancel-label=Cancelar") || !strings.Contains(strings.Join(args, "\n"), "Permitir el uso de un secreto") {
 		t.Errorf("zenity args: %q", args)
 	}
 	// BindLocale does not change the backend it was given.

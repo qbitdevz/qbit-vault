@@ -369,6 +369,16 @@ func (m *midPrompt) Choose(q string, options []string, def int) (int, error) {
 	return m.Fake.Choose(q, options, def)
 }
 
+// ChooseGrid is the same moment: the scope question is asked as a grid.
+func (m *midPrompt) ChooseGrid(plain string, g prompt.Grid, options []string, def int) (int, error) {
+	if m.hook != nil {
+		h := m.hook
+		m.hook = nil
+		h()
+	}
+	return m.Fake.ChooseGrid(plain, g, options, def)
+}
+
 // A `set` of the same name between the request's lookup and its store must
 // win: the store re-checks under the vault lock and never overwrites.
 func TestRequestDoesNotOverwriteASetThatLandedWhileAsking(t *testing.T) {

@@ -55,7 +55,7 @@ func TestPassphraseDialogs(t *testing.T) {
 	if a := passphraseDialog(i18n.En, ExportPassphrase, true); a.text != "Type the export passphrase again:" || a.heading != "Export passphrase" {
 		t.Errorf("again dialog = %q / %q", a.heading, a.text)
 	}
-	if v := passphraseDialog(i18n.En, VaultPassphrase, false); v.heading != "Vault passphrase" || v.text != "Vault passphrase:" {
+	if v := passphraseDialog(i18n.En, VaultPassphrase, false); v.heading != "Unlock the vault" || v.text != "Vault passphrase:" {
 		t.Errorf("vault dialog = %q / %q", v.heading, v.text)
 	}
 	if i := passphraseDialog(i18n.En, ImportPassphrase, false); i.heading != "Export passphrase" || i.text != "Passphrase of the export file:" {
@@ -76,7 +76,7 @@ func TestFormHeaderHasNoValueLine(t *testing.T) {
 	if len(d.fields) != 2 || d.fields[0].label != "HOST (shown while you type)" || d.fields[1].label != "TOKEN (hidden)" {
 		t.Errorf("fields = %+v", d.fields)
 	}
-	if d.title != "QBit Vault" || d.heading != "Secret request" {
+	if d.title != "QBit Vault" || d.heading != "Save 2 secrets" {
 		t.Errorf("title/heading = %q / %q", d.title, d.heading)
 	}
 }

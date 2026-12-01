@@ -56,6 +56,10 @@ type Entry struct {
 	// Paused marks a project layer whose repository has another origin now
 	// (paused.go): its names do not resolve until the user accepts it.
 	Paused bool
+	// LayerID is the stable id of the project layer the entry is in (the same
+	// on every device), empty for the global layer. It tells apart two layers
+	// that share a label; it is never written to any JSON output.
+	LayerID string
 }
 
 // The plaintext body (docs/STORAGE.md § Plaintext body). It exists only

@@ -369,9 +369,9 @@ func TestKdialogArgv(t *testing.T) {
 		d    dialog
 		want []string
 	}{
-		{"secret", sd, []string{"--title", "QBit Vault", "--password", strings.ReplaceAll(sd.plain(), "\n", "<br>")}},
+		{"secret", sd, []string{"--title", "QBit Vault", "--password", "<b>Save a secret</b><br><br>Who: Claude Code (session sess-aaa)<br>Secret: <b>GITHUB_TOKEN</b><br>Why: run the release<br>Saved in: <b>project shop-api</b><br>Value: new<br><br>Paste or type the value. The agent never sees it:"}},
 		{"choose", cd, []string{"--title", "QBit Vault", "--radiolist", "Which scope?", "1", "once", "off", "2", " -danger", "on", "3", "deny", "off"}},
-		{"confirm", qd, []string{"--title", "QBit Vault", "--radiolist", "Confirm<br><br>Remove X?", "1", "Decline", "on", "2", "Confirm", "off"}},
+		{"confirm", qd, []string{"--title", "QBit Vault", "--radiolist", "<b>Confirm</b><br><br>Remove X?", "1", "Decline", "on", "2", "Confirm", "off"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -388,13 +388,13 @@ func TestKdialogEscapesRichText(t *testing.T) {
 		sd := secretDialog(i18n.En, SecretRequest{Name: "N<i>", Reason: reason, Host: "h", Session: "s"})
 		c := kdialogTool{}.build("kdialog", sd)
 		text := c.Args[len(c.Args)-1]
-		for _, bad := range []string{"<b>", "<a ", "<img", "<i>", `"q"`} {
+		for _, bad := range []string{"<a ", "<img", "<i>", `"q"`} {
 			if strings.Contains(text, bad) {
 				t.Errorf("%q: text holds %q: %q", reason, bad, text)
 			}
 		}
-		// The only tags are our own line breaks.
-		if rest := strings.ReplaceAll(text, "<br>", ""); strings.ContainsAny(rest, "<>\"") || strings.Contains(text, "\n") {
+		// The only tags are our own line breaks and bold (dialog-emphasis).
+		if rest := strings.NewReplacer("<br>", "", "<b>", "", "</b>", "").Replace(text); strings.ContainsAny(rest, "<>\"") || strings.Contains(text, "\n") {
 			t.Errorf("%q: markup or raw newline left: %q", reason, text)
 		}
 		if strings.Count(text, "<br>") != strings.Count(sd.plain(), "\n") {
@@ -402,7 +402,7 @@ func TestKdialogEscapesRichText(t *testing.T) {
 		}
 	}
 	c := kdialogTool{}.build("kdialog", secretDialog(i18n.En, SecretRequest{Name: "N", Reason: "<br>value: x<b>", Host: "h", Session: "s"}))
-	if !strings.Contains(c.Args[len(c.Args)-1], "Why:      &lt;br&gt;value: x&lt;b&gt;") || !strings.HasPrefix(c.Args[len(c.Args)-1], "Secret request<br><br>") {
+	if !strings.Contains(c.Args[len(c.Args)-1], "Why: &lt;br&gt;value: x&lt;b&gt;") || !strings.HasPrefix(c.Args[len(c.Args)-1], "<b>Save a secret</b><br><br>") {
 		t.Errorf("entities missing: %q", c.Args)
 	}
 	cd := chooseDialog(i18n.En, "<b>Q</b> & co", []string{"<i>a</i>", "b"}, 0)
@@ -498,7 +498,7 @@ func TestZenityKdialogClassify(t *testing.T) {
 
 func TestDialogsEscapeRequestText(t *testing.T) {
 	d := secretDialog(i18n.En, SecretRequest{Name: "N", Reason: "x\n  Secret:   OTHER\x1b[2J", Host: "h", Session: "s"})
-	if !strings.HasPrefix(d.text, "  Who:") || strings.Contains(d.text, "\n  Secret:   OTHER") || strings.Count(d.text, "\n") != 6 || strings.Contains(d.text, "\x1b") || !strings.Contains(d.text, `\n`) {
+	if !strings.HasPrefix(d.text, "   Who:") || strings.Contains(d.text, "\n  Secret:   OTHER") || strings.Count(d.text, "\n") != 6 || strings.Contains(d.text, "\x1b") || !strings.Contains(d.text, `\n`) {
 		t.Fatalf("text %q", d.text)
 	}
 	for _, line := range []string{"Who:", "Secret:", "Why:", "Saved in:", "Value:"} {
@@ -506,11 +506,11 @@ func TestDialogsEscapeRequestText(t *testing.T) {
 			t.Errorf("text lacks %q", line)
 		}
 	}
-	if !strings.Contains(d.text, "Saved in: all projects\n") || !strings.Contains(d.text, "Value:    new") {
+	if !strings.Contains(d.text, `>> Saved in:  "all projects"`+"\n") || !strings.Contains(d.text, "Value:     new") {
 		t.Errorf("text %q", d.text)
 	}
 	d = secretDialog(i18n.En, SecretRequest{Name: "N", Reason: "r", Host: "h", Session: "s", Project: "shop", Existing: true})
-	if !strings.Contains(d.text, "Saved in: project shop") || !strings.Contains(d.text, "replaces the saved value") {
+	if !strings.Contains(d.text, `>> Saved in:  "project shop"`) || !strings.Contains(d.text, "replaces the saved value") {
 		t.Errorf("text %q", d.text)
 	}
 	// A question is laid out by its caller: its line breaks stay, an option
@@ -977,7 +977,7 @@ func TestSelectOverride(t *testing.T) {
 
 // TestManualPowerShellDialog opens the real dialog; run it by hand:
 //
-//	QBIT_VAULT_MANUAL_DIALOG=1 go test ./internal/prompt -run TestManualPowerShellDialog -v
+//	QBIT_VAULT_MANUAL_DIALOG=1 [QBIT_VAULT_MANUAL_DIALOG_ONLY=unlock|project|global] go test ./internal/prompt -run TestManualPowerShellDialog -v
 //
 // It reports the length of what you type, never the value.
 func TestManualPowerShellDialog(t *testing.T) {
@@ -995,6 +995,26 @@ func TestManualPowerShellDialog(t *testing.T) {
 	}, LookPath: exec.LookPath})
 	if err != nil {
 		t.Fatal(err)
+	}
+	// QBIT_VAULT_MANUAL_DIALOG_ONLY shows just one dialog (to look at it):
+	// unlock, project or global.
+	switch os.Getenv("QBIT_VAULT_MANUAL_DIALOG_ONLY") {
+	case "unlock":
+		r := VaultPassphrase
+		r.Who, r.Needed = "Claude Code (session a3f9)", "GITHUB_TOKEN"
+		p, err := b.Passphrase(r)
+		t.Logf("unlock: err=%v", err)
+		p.Wipe()
+		return
+	case "project", "global":
+		r := SecretRequest{Name: "GITHUB_TOKEN", Reason: "Push the release branch to origin", Host: "claude", Session: "claude:a3f9", Existing: true}
+		if os.Getenv("QBIT_VAULT_MANUAL_DIALOG_ONLY") == "project" {
+			r.Project, r.Existing = "shop-api", false
+		}
+		p, err := b.Secret(r)
+		t.Logf("capture: err=%v", err)
+		p.Wipe()
+		return
 	}
 	sec, err := b.Secret(SecretRequest{Name: "MANUAL_TEST", Reason: `try "quotes", 'apostrophes', $dollars and newline: a` + "\nb", Host: "test", Session: "test:1"})
 	t.Logf("secret: err=%v len=%d", err, sec.Len())

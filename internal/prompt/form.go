@@ -58,14 +58,23 @@ func formDialog(loc i18n.Locale, reqs []SecretRequest) dialog {
 	head.Name, head.Label, head.Visible, head.Field, head.Fields, head.Description = strings.Join(names, ", "), "", false, 0, 0, ""
 	// No Value line: it would speak for every box, and each box says itself.
 	rows := headerRows(loc, head, false)
+	heading := loc.T("heading.save")
+	if len(reqs) > 1 {
+		heading = loc.T("heading.save_many", len(reqs))
+		for i := range rows {
+			if rows[i].mark == MarkKey {
+				rows[i].label = loc.T("row.secrets")
+			}
+		}
+	}
 	input := loc.T("input.form")
 	return dialog{
 		kind:        dialogForm,
 		title:       dialogTitle,
-		heading:     loc.T("heading.request"),
+		heading:     heading,
 		rows:        rows,
 		tail:        input,
-		text:        rowsText(rows) + "\n" + input,
+		text:        rowsMarked(rows) + "\n" + input,
 		fields:      fields,
 		okLabel:     loc.T("btn.save"),
 		cancelLabel: loc.T("btn.cancel"),
