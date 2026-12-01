@@ -56,6 +56,7 @@ func init() {
 		"q.same_other":       "The value of %[1]s is the same as the value of %[2]s.",
 		"q.same_other_layer": "The value of %[1]s is already stored as %[2]s.",
 		"q.same_save":        "That is often a mistake (the wrong field, or something that did not change). Save it anyway?",
+		"q.same_remind":      "Save it here too?",
 		"opt.save_anyway":    "Save anyway",
 
 		// Unlocking the vault for an agent.

@@ -18,10 +18,12 @@ import (
 // another field typed in the same form. Names only, never a value or a length.
 
 const (
-	sv        = "TESTSECRET_same_0123456789"
-	svOther   = "TESTSECRET_different_987654"
-	saveTail  = "That is often a mistake (the wrong field, or something that did not change). Save it anyway?"
-	saveTailE = "Suele ser un error (un campo equivocado, o algo que no cambió). ¿Quieres guardarlo de todos modos?"
+	sv          = "TESTSECRET_same_0123456789"
+	svOther     = "TESTSECRET_different_987654"
+	saveTail    = "That is often a mistake (the wrong field, or something that did not change). Save it anyway?"
+	saveTailE   = "Suele ser un error (un campo equivocado, o algo que no cambió). ¿Quieres guardarlo de todos modos?"
+	remindTail  = "Save it here too?"
+	remindTailE = "¿Quieres guardarlo también aquí?"
 )
 
 var remainingRE = regexp.MustCompile(`"remaining":"[^"]*"`)
@@ -165,7 +167,7 @@ func TestSetSameValueInAnotherLayerRemindsWithSaveAnywayDefault(t *testing.T) {
 	if len(f.Calls) != 2 {
 		t.Fatalf("calls = %+v", f.Calls)
 	}
-	reminderDialog(t, f.Calls[1], "The value of A is already stored as G_TOKEN (global).\n"+saveTail)
+	reminderDialog(t, f.Calls[1], "The value of A is already stored as G_TOKEN (global).\n"+remindTail)
 	noValueInDialogs(t, f.Calls, sv)
 	noFixtures(t, "output and audit", out+errs+w.auditText())
 	if w.value("A") != sv {
@@ -176,7 +178,7 @@ func TestSetSameValueInAnotherLayerRemindsWithSaveAnywayDefault(t *testing.T) {
 	if code, out, errs := w.run("", "set", "B_GLOB", "--global"); code != exitcode.OK {
 		t.Fatalf("code=%d out=%q err=%q", code, out, errs)
 	}
-	reminderDialog(t, f.Calls[1], "The value of B_GLOB is already stored as P_TOKEN (project shop-api).\n"+saveTail)
+	reminderDialog(t, f.Calls[1], "The value of B_GLOB is already stored as P_TOKEN (project shop-api).\n"+remindTail)
 	noValueInDialogs(t, f.Calls, svOther)
 }
 
@@ -231,7 +233,7 @@ func TestSetCrossLayerReminderInSpanish(t *testing.T) {
 		t.Fatalf("code=%d err=%q", code, errs)
 	}
 	c := f.Calls[1]
-	want := "El valor de A ya está guardado como G_TOKEN (global).\n" + saveTailE
+	want := "El valor de A ya está guardado como G_TOKEN (global).\n" + remindTailE
 	if c.Q != want || c.Options[0] != "Guardar de todos modos" || c.Default != 0 {
 		t.Fatalf("dialog = %+v", c)
 	}
@@ -459,7 +461,7 @@ func TestRequestSameValueIsComparedInTheLayerTheValueIsSavedIn(t *testing.T) {
 	if len(f.Calls) != 4 {
 		t.Fatalf("calls = %+v", f.Calls)
 	}
-	reminderDialog(t, f.Calls[2], "The value of A is already stored as G_TOKEN (global).\n"+saveTail)
+	reminderDialog(t, f.Calls[2], "The value of A is already stored as G_TOKEN (global).\n"+remindTail)
 	noValueInDialogs(t, f.Calls, sv)
 	// Equal to a project secret, saved in the project layer: the warning.
 	f = withBackend(t, answers(pick(1), val(svOther), pick(0), pick(0)))

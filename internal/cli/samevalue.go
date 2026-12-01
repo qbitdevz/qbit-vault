@@ -117,13 +117,15 @@ func confirmSameValues(ask prompt.Backend, loc i18n.Locale, found []sameFinding)
 			lines = append(lines, loc.T("q.same_other_layer", f.name, strings.Join(f.elsewhere, ", ")))
 		}
 	}
-	lines = append(lines, loc.T("q.same_save"))
 	// Not saving is the preselected answer: this dialog exists to stop a mistake.
 	// When every match is in another layer it is a reminder, not a likely
-	// mistake, and saving is preselected.
+	// mistake: it closes with a plain question and saving is preselected.
 	def := 1
 	if reminderOnly {
+		lines = append(lines, loc.T("q.same_remind"))
 		def = 0
+	} else {
+		lines = append(lines, loc.T("q.same_save"))
 	}
 	i, err := ask.Choose(strings.Join(lines, "\n"), []string{loc.T("opt.save_anyway"), loc.T("btn.cancel")}, def)
 	if err != nil {

@@ -45,6 +45,7 @@ func init() {
 		"q.same_other":       "El valor de %[1]s es igual al valor de %[2]s.",
 		"q.same_other_layer": "El valor de %[1]s ya está guardado como %[2]s.",
 		"q.same_save":        "Suele ser un error (un campo equivocado, o algo que no cambió). ¿Quieres guardarlo de todos modos?",
+		"q.same_remind":      "¿Quieres guardarlo también aquí?",
 		"opt.save_anyway":    "Guardar de todos modos",
 
 		"unlock.none":  "%[1]s necesita la bóveda. Desbloquéala para continuar.",
