@@ -16,10 +16,11 @@ Exemption/traceability: no BCDD contract in this repository; the spec is `docs/P
 | --- | --- | --- | --- | --- |
 | T1 | S1 | inline | Origin pause in `internal/vault` (`paused.go`: `ErrPaused`, `ErrNotPaused`, `Paused`, `PausedInfo`, `AcceptOriginWithGrants`, `Entry.Paused`; Resolve/List/ListAll and every write guarded), `paused_test.go` | 5b4c3bb |
 | T1b | S1 | worker | CLI and docs for the pause: error mapping, project grants off for a paused root, `accept-origin` command, list marker and hint, request/set before prompting, skill, docs | 5b4c3bb |
-| T2 | S2 | worker | Relink hint in human `list` for a layer whose folder is gone or holds another repository | 337804a |
-| T3 | S3 | worker | Same-value dialog also compares the other layers | ee8e66f |
-| T4 | S4 | worker | Human `list` grouped by layer, sorted | 337804a || T5 | S1 | worker | Pause follow-ups (PR 1, branch `feat/origin-pause`): TUI paused marker, broker list `grant_note` for a paused root, `import` refuses a paused layer before asking, vault tests for every write guard | |
-| T6 | S3 | inline | Same-value dialog closing line fits a reminder-only dialog (PR 2) | |
+| T2 | S2 | worker | Relink hint in human `list` for a layer whose folder is gone or holds another repository | f246599 |
+| T3 | S3 | worker | Same-value dialog also compares the other layers | 8517ca2 |
+| T4 | S4 | worker | Human `list` grouped by layer, sorted | f246599 |
+| T5 | S1 | worker | Pause follow-ups (PR 1, branch `feat/origin-pause`): TUI paused marker, broker list `grant_note` for a paused root, `import` refuses a paused layer before asking, vault tests for every write guard | c709e97 |
+| T6 | S3 | inline | Same-value dialog closing line fits a reminder-only dialog (PR 2) | 61facd5 |
 | T7 | S1-S4 | inline | Two chained PRs: PR 1 origin pause (`feat/origin-pause`), PR 2 list, relink hint, duplicates (`feat/project-identity`, based on PR 1) | |
 
 ## Log
@@ -36,3 +37,4 @@ Exemption/traceability: no BCDD contract in this repository; the spec is `docs/P
   - L5. Verify (gentle-ai-verify, Risk item 2) on T1/T1b: S1 pass, no value or origin leaks, no fallback to global. Fixed from its findings: M1 accept-origin now drops grants before storing the origin; L3 accept-origin refuses (`ErrOriginChanged`) when the origin changed after the question; L1 `grant` (CLI and broker), L5 `revert` and L2 `prompt` refuse a paused layer before any question (test `TestPausedGrantAndRevertRefuseBeforeAnyPrompt`, each guard proven by removing it); THREAT_MODEL R18 now says the pause does not stop whoever can write `.git/config`. Left as follow-ups: TUI shows no paused marker; broker list `grant_note` for a global record on a paused root still says "another directory".
   - Grouped list (T4): human `list` prints one section per layer (global, then this project, then other projects by label, unlinked last), names sorted inside each; `--json` unchanged.
 - L6. User chose "Dos PRs encadenados (recomendado)" and, for the follow-ups, "Sí, en esta rama antes del PR".
+- L7. Native review of the rebased range (lineage review-1c0882e8e7871126) approved with advisory findings: the merged T4/T5 table row (fixed); `MovedMatch` and unlinked layers (not applicable: unlinked layers are kept in `body.unlinked`, never in `Projects`); two unlinked layers with one label merge into one `list` section (accepted, follow-up).
