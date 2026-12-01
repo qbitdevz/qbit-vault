@@ -87,6 +87,11 @@ func psPrelude(d dialog) string {
 		cells = append(cells, "(Dec "+psString(r.label+":")+")", "(Dec "+psString(r.value)+")")
 	}
 	fmt.Fprintf(&b, "$rows = @(%s)\n", strings.Join(cells, ", "))
+	marks := make([]string, len(d.rows))
+	for i, r := range d.rows {
+		marks[i] = strconv.Itoa(int(r.mark))
+	}
+	fmt.Fprintf(&b, "$marks = @(%s)\n", strings.Join(marks, ", "))
 	fmt.Fprintf(&b, "$confirm = $%t\n", d.kind == dialogConfirm)
 	fmt.Fprintf(&b, "$okLabel = Dec %s\n", psString(okLabel))
 	fmt.Fprintf(&b, "$cancelLabel = Dec %s\n", psString(cancelLabel))
@@ -138,7 +143,9 @@ func psScript(d dialog) string {
 // The dialog is TopMost so it cannot hide behind the agent's window; labels
 // do not treat & as an accelerator, so a name with & is shown as written.
 // Colors are the design system's (design/system.md): deep background, frost
-// text, blue-glow heading, qubit-blue primary button, line borders.
+// text, white heading, #1C6E9E primary button (white text passes 4.5:1),
+// line borders; the credential and destination rows are emphasized with a
+// 4 px bar and Segoe UI Semibold (dialog-emphasis, 02-bold-grid).
 const psFormTop = `Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 [System.Windows.Forms.Application]::EnableVisualStyles()
@@ -166,16 +173,16 @@ $p.Padding = New-Object System.Windows.Forms.Padding(20, 16, 20, 16)
 $h = New-Object System.Windows.Forms.Label
 $h.UseMnemonic = $false
 $h.AutoSize = $true
-$h.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 12)
-$h.ForeColor = Col '#7FD0EC'
+$h.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 14)
+$h.ForeColor = Col '#FFFFFF'
 $h.Margin = New-Object System.Windows.Forms.Padding(0, 0, 0, 10)
 $h.Text = $heading
 if ($heading.Length -gt 0) { $p.Controls.Add($h) }
 $g = New-Object System.Windows.Forms.TableLayoutPanel
 $g.AutoSize = $true
-$g.ColumnCount = 2
+$g.ColumnCount = 3
 $g.Margin = New-Object System.Windows.Forms.Padding(0, 0, 0, 12)
-for ($i = 0; $i -lt $rows.Count; $i += 2) { $a = New-Object System.Windows.Forms.Label; $a.UseMnemonic = $false; $a.AutoSize = $true; $a.ForeColor = Col '#8FA7B2'; $a.Margin = New-Object System.Windows.Forms.Padding(0, 3, 18, 3); $a.Text = $rows[$i]; $v = New-Object System.Windows.Forms.Label; $v.UseMnemonic = $false; $v.AutoSize = $true; $v.MaximumSize = New-Object System.Drawing.Size(420, 0); $v.Margin = New-Object System.Windows.Forms.Padding(0, 3, 0, 3); $v.Text = $rows[$i + 1]; $g.Controls.Add($a, 0, [int]($i / 2)); $g.Controls.Add($v, 1, [int]($i / 2)) }
+for ($i = 0; $i -lt $rows.Count; $i += 2) { $r = [int]($i / 2); $k = [int]$marks[$r]; $bar = New-Object System.Windows.Forms.Panel; $bar.Size = New-Object System.Drawing.Size(4, 1); $bar.Dock = 'Fill'; $bar.Margin = New-Object System.Windows.Forms.Padding(0); $a = New-Object System.Windows.Forms.Label; $a.UseMnemonic = $false; $a.AutoSize = $true; $a.Dock = 'Fill'; $a.ForeColor = Col '#8FA7B2'; $a.Margin = New-Object System.Windows.Forms.Padding(0); $a.Padding = New-Object System.Windows.Forms.Padding(10, 3, 18, 3); $a.Text = $rows[$i]; $v = New-Object System.Windows.Forms.Label; $v.UseMnemonic = $false; $v.AutoSize = $true; $v.Dock = 'Fill'; $v.MinimumSize = New-Object System.Drawing.Size(420, 0); $v.MaximumSize = New-Object System.Drawing.Size(420, 0); $v.Margin = New-Object System.Windows.Forms.Padding(0); $v.Padding = New-Object System.Windows.Forms.Padding(0, 3, 6, 3); $v.Text = $rows[$i + 1]; if ($k -gt 0) { $bar.BackColor = Col '#7FD0EC'; $a.BackColor = Col '#000204'; $v.BackColor = Col '#000204'; $a.ForeColor = Col '#C7D9DE'; $a.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 10); $v.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 13); $v.ForeColor = Col '#FFFFFF'; if ($k -eq 2) { $v.ForeColor = Col '#7FD0EC' }; if ($k -eq 3) { $v.ForeColor = Col '#E8B04A' } }; $g.Controls.Add($bar, 0, $r); $g.Controls.Add($a, 1, $r); $g.Controls.Add($v, 2, $r) }
 if ($rows.Count -gt 0) { $p.Controls.Add($g) }
 $l = New-Object System.Windows.Forms.Label
 $l.UseMnemonic = $false
@@ -255,7 +262,7 @@ $ok.AutoSize = $true
 $ok.MinimumSize = New-Object System.Drawing.Size(104, 34)
 $ok.FlatStyle = 'Flat'
 $ok.FlatAppearance.BorderSize = 0
-$ok.BackColor = Col '#2E9BE0'
+$ok.BackColor = Col '#1C6E9E'
 $ok.ForeColor = Col '#FFFFFF'
 $ok.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 10)
 $ok.DialogResult = [System.Windows.Forms.DialogResult]::OK
@@ -273,7 +280,7 @@ $bp.Controls.Add($no)
 $p.Controls.Add($bp)
 $f.Controls.Add($p)
 $f.CancelButton = $no
-if ($confirm) { $no.FlatAppearance.BorderSize = 0; $no.BackColor = Col '#2E9BE0'; $no.ForeColor = Col '#FFFFFF'; $no.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 10); $ok.FlatAppearance.BorderSize = 1; $ok.FlatAppearance.BorderColor = Col '#16303D'; $ok.BackColor = Col '#07121B'; $ok.ForeColor = Col '#C7D9DE'; $ok.Font = $f.Font }
+if ($confirm) { $no.FlatAppearance.BorderSize = 0; $no.BackColor = Col '#1C6E9E'; $no.ForeColor = Col '#FFFFFF'; $no.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 10); $ok.FlatAppearance.BorderSize = 1; $ok.FlatAppearance.BorderColor = Col '#16303D'; $ok.BackColor = Col '#07121B'; $ok.ForeColor = Col '#C7D9DE'; $ok.Font = $f.Font }
 `
 
 const psShow = `if ($f.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK) { exit 2 }

@@ -38,8 +38,19 @@ type agentUnlock struct {
 // layer is named only when the caller states it: a locked vault cannot say
 // where a name lives.
 func (g *globals) unlockReason(names []string, layer string) string {
+	who, what := g.unlockFacts(names, layer)
+	if what == "" {
+		return g.loc().T("unlock.none", who)
+	}
+	return g.loc().T("unlock.wants", who, what)
+}
+
+// unlockFacts are the two facts the unlock dialog shows as rows: who asks and
+// the credential names the call needs ("" when it names none). Names are
+// validated, so a hostile name never reaches the dialog; no value is here.
+func (g *globals) unlockFacts(names []string, layer string) (who, what string) {
 	loc := g.loc()
-	who := limitRunes(prompt.RequesterIn(loc, hostOf(g.Session), ""), maxUnlockWho)
+	who = limitRunes(prompt.RequesterIn(loc, hostOf(g.Session), ""), maxUnlockWho)
 	var valid []string
 	for _, n := range names {
 		if vault.ValidName(n) {
@@ -47,16 +58,16 @@ func (g *globals) unlockReason(names []string, layer string) string {
 		}
 	}
 	if len(valid) == 0 {
-		return loc.T("unlock.none", who)
+		return who, ""
 	}
-	what := strings.Join(valid[:min(len(valid), maxUnlockNames)], ", ")
+	what = strings.Join(valid[:min(len(valid), maxUnlockNames)], ", ")
 	if more := len(valid) - maxUnlockNames; more > 0 {
 		what = loc.T("unlock.more", what, more)
 	}
 	if layer == "global" || layer == "project" {
 		what += " (" + layer + ")"
 	}
-	return loc.T("unlock.wants", who, what)
+	return who, what
 }
 
 // The dialog text is bounded: the requester comes from the caller's session
@@ -95,6 +106,7 @@ func (g *globals) agentPassphrase() keychain.PassphraseFunc {
 		req := prompt.VaultPassphrase
 		req.Confirm = confirm
 		req.Reason = g.unlockReason(g.unlock.names, g.unlock.layer)
+		req.Who, req.Needed = g.unlockFacts(g.unlock.names, g.unlock.layer)
 		pass, err := b.Passphrase(req)
 		switch {
 		case err == nil:

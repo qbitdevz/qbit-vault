@@ -175,6 +175,10 @@ func TestUnlockDialogOfListAndExecInSpanish(t *testing.T) {
 	if p := f.Calls[0].Passphrase; len(f.Calls) != 1 || p.Reason != wantNone || p.ID != "vault" || p.Heading != "Vault passphrase" {
 		t.Errorf("list unlock=%+v", f.Calls)
 	}
+	// No credential name: no "Needed for" row.
+	if p := f.Calls[0].Passphrase; p.Needed != "" {
+		t.Errorf("list names no credential but Needed=%q", p.Needed)
+	}
 
 	f = withBackend(t, answers(val(fxPass)))
 	exe := child(t, "leaks", "TOKEN", 0)

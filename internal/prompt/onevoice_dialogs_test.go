@@ -17,14 +17,14 @@ func TestEveryDialogHasOneTitleAHeadingAndActionButtons(t *testing.T) {
 		d               dialog
 		heading, ok, no string
 	}{
-		{"secret", secretDialog(i18n.En, req), "Secret request", "Save", "Cancel"},
-		{"form", formDialog(i18n.En, formReqs), "Secret request", "Save", "Cancel"},
-		{"permission", chooseDialog(i18n.En, "q", permission, 0), "Permission request", "Continue", "Cancel"},
+		{"secret", secretDialog(i18n.En, req), "Save a secret", "Save", "Cancel"},
+		{"form", formDialog(i18n.En, formReqs), "Save 2 secrets", "Save", "Cancel"},
+		{"permission", chooseDialog(i18n.En, "q", permission, 0), "Allow use of a secret", "Continue", "Cancel"},
 		{"choice", chooseDialog(i18n.En, "Where should A be saved?", []string{"All projects", "Only this project (shop)"}, 0), "", "Continue", "Cancel"},
 		{"confirm", confirmDialog(i18n.En, "Remove A (all projects)?"), "Confirm", "Confirm", "Decline"},
 		{"recovery key", showDialog(i18n.En, "Recovery key", "QVR1-X"), "Recovery key", "Done", "Cancel"},
 		{"confirmation code", showDialog(i18n.En, "Confirmation code", "123456"), "Confirmation code", "Done", "Cancel"},
-		{"vault passphrase", passphraseDialog(i18n.En, VaultPassphrase, false), "Vault passphrase", "Continue", "Cancel"},
+		{"vault passphrase", passphraseDialog(i18n.En, VaultPassphrase, false), "Unlock the vault", "Continue", "Cancel"},
 		{"export passphrase", passphraseDialog(i18n.En, ExportPassphrase, false), "Export passphrase", "Continue", "Cancel"},
 	}
 	for _, tt := range tests {
@@ -48,7 +48,7 @@ func TestPowerShellGridAndButtons(t *testing.T) {
 	s := string(powershellTool{}.build("powershell.exe", secretDialog(i18n.En, req)).Stdin)
 	prelude := s[:strings.Index(s, psBodyMarker)]
 	for _, want := range []string{
-		"$heading = Dec " + psString("Secret request"),
+		"$heading = Dec " + psString("Save a secret"),
 		"$rows = @((Dec " + psString("Who:") + "), (Dec " + psString("Claude Code (session sess-aaa)") + "), (Dec " + psString("Secret:") + ")",
 		"$okLabel = Dec " + psString("Save"),
 		"$cancelLabel = Dec " + psString("Cancel"),

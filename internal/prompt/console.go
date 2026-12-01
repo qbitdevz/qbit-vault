@@ -20,6 +20,8 @@ const maxInput = 64*1024 + 4096 + 1
 // the caller controls cannot answer (L3).
 type console struct {
 	in, out *os.File
+	// ansi is set when out takes ANSI sequences (bold in the request header).
+	ansi bool
 	// interrupts delivers Ctrl-C during a line read and stops delivering it
 	// when released; nil means the process's own SIGINT.
 	interrupts func() (<-chan os.Signal, func())
@@ -49,10 +51,13 @@ func openConsole() (Terminal, error) {
 		in.Close()
 		return nil, ErrNoTerminal
 	}
-	return &console{in: in, out: out}, nil
+	return &console{in: in, out: out, ansi: enableANSI(out)}, nil
 }
 
 func (c *console) Write(p []byte) (int, error) { return c.out.Write(p) }
+
+// ANSI reports whether the terminal takes ANSI sequences.
+func (c *console) ANSI() bool { return c.ansi }
 
 func (c *console) Close() error {
 	err := c.in.Close()

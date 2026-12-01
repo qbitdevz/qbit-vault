@@ -28,7 +28,7 @@ func TestSecretDialogVisibleText(t *testing.T) {
 	if !d.visible || !strings.HasSuffix(d.text, "Type the value (shown while you type):") {
 		t.Fatalf("dialog=%+v", d)
 	}
-	if h := secretDialog(i18n.En, req); h.visible || !strings.HasSuffix(h.text, "Paste or type the value. The agent never sees it:") || h.title != "QBit Vault" || h.heading != "Secret request" {
+	if h := secretDialog(i18n.En, req); h.visible || !strings.HasSuffix(h.text, "Paste or type the value. The agent never sees it:") || h.title != "QBit Vault" || h.heading != "Save a secret" {
 		t.Fatalf("hidden dialog=%+v", h)
 	}
 }
@@ -38,7 +38,7 @@ func TestVisibleBuilders(t *testing.T) {
 	if got := (zenityTool{}).build("/usr/bin/zenity", d).Args; !reflect.DeepEqual(got, []string{"--entry", "--no-markup", "--width=480", "--title=QBit Vault", "--text=" + d.plain(), "--ok-label=Save", "--cancel-label=Cancel"}) {
 		t.Errorf("zenity: %q", got)
 	}
-	if got := (kdialogTool{}).build("kdialog", d).Args; !reflect.DeepEqual(got, []string{"--title", "QBit Vault", "--inputbox", strings.ReplaceAll(d.plain(), "\n", "<br>")}) {
+	if got := (kdialogTool{}).build("kdialog", d).Args; !reflect.DeepEqual(got, []string{"--title", "QBit Vault", "--inputbox", richDialog(d)}) {
 		t.Errorf("kdialog: %q", got)
 	}
 	if got := string((osascriptTool{}).build("/usr/bin/osascript", d).Stdin); strings.Contains(got, "hidden answer") || !strings.Contains(got, `default answer ""`) {
