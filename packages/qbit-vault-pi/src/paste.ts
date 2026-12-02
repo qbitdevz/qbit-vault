@@ -62,7 +62,10 @@ function dropNotice(ctx: ExtensionContext): void {
  */
 export function createPasteHandler(onPatternsUnavailable: (ctx: ExtensionContext) => void = () => {}) {
 	return async (event: InputEvent, ctx: ExtensionContext): Promise<InputEventResult> => {
-		if (event.source !== "interactive") return { action: "continue" };
+		// "interactive" is text typed or pasted in Pi's own terminal; "rpc" is text a user typed in another
+		// frontend (IDE, desktop), so both are guarded. Only "extension" is skipped: that text is injected by
+		// other extensions, not typed by the user, and rewriting or dropping it would break them.
+		if (event.source !== "interactive" && event.source !== "rpc") return { action: "continue" };
 
 		let patterns;
 		try {

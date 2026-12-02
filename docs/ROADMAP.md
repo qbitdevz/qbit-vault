@@ -11,7 +11,7 @@ Sliced so every PR stays ≤ 400 changed lines (the review budget), each with co
 | 2 contract and MCP | done |
 | 2S remote sync | done |
 | 3 hosts | done as scoped: Claude Code, Codex, Pi / Gentle Shell through MCP; OpenCode dropped; packaging moved to Phase 5 |
-| 4 Gentle Shell / Pi extension | v1 built (`qbit-vault-pi` 0.2.3, git tag `pi-v0.2.3`, not on npm); in-terminal capture, `bash` override and extension-registered tools deferred |
+| 4 Gentle Shell / Pi extension | v1 built (`qbit-vault-pi` 0.2.4, git tag `pi-v0.2.4`, not on npm); in-terminal capture, `bash` override and extension-registered tools deferred |
 | 5 hardening and release 1.0.0 | 1.0.0 is the first stable release: archives, installers, provenance and the server image are done; npm and Homebrew are not built (Minisign-signed checksums are built, first signed release 1.4.0); `qbit-vault update` is built after 1.0.0 (`odd/tasks/self-update.md`) |
 | TUI | done (`odd/tasks/tui.md`); the Update section checks for a newer release on open and updates from there (`odd/tasks/self-update.md`) |
 

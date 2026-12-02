@@ -160,13 +160,45 @@ export function createGuard(options: { timeoutMs?: number } = {}): Guard {
 	return { onToolResult, onToolCall };
 }
 
-/** What a write or edit would put in a file: [content] or every edit's newText. Other tools: undefined. */
+/** The new text of one edit entry; a bare string is taken as written text. A wrong shape throws (fail closed). */
+function editTexts(entry: unknown): string[] {
+	if (typeof entry === "string") return [entry];
+	if (isRecord(entry)) return typeof entry.newText === "string" ? [entry.newText] : [];
+	throw new Error("unsupported edit entry");
+}
+
+/** `edits` in any form Pi's edit tool normalizes: an array, one object, or a JSON string of either. */
+function editsTexts(edits: unknown): string[] {
+	if (Array.isArray(edits)) return edits.flatMap(editTexts);
+	if (typeof edits === "string") {
+		let parsed: unknown;
+		try {
+			parsed = JSON.parse(edits);
+		} catch {
+			return [edits]; // not JSON: the raw string itself is checked as written text
+		}
+		if (Array.isArray(parsed)) return parsed.flatMap(editTexts);
+		if (isRecord(parsed)) return editTexts(parsed);
+		return [edits];
+	}
+	if (isRecord(edits)) return editTexts(edits);
+	throw new Error("unsupported edits shape");
+}
+
+/**
+ * What a write or edit would put in a file: [content] or every edit's newText, from every input form
+ * (the guard may see Pi's raw, un-normalized input). Other tools: undefined. A malformed shape throws,
+ * which onToolCall turns into a block.
+ */
 function writtenStrings(event: ToolCallEvent): string[] | undefined {
 	const input: unknown = event.input;
 	if (!isRecord(input)) return undefined;
 	if (event.toolName === "write") return typeof input.content === "string" ? [input.content] : undefined;
-	if (event.toolName === "edit" && Array.isArray(input.edits)) {
-		return input.edits.flatMap((e: unknown) => (isRecord(e) && typeof e.newText === "string" ? [e.newText] : []));
+	if (event.toolName === "edit") {
+		const out: string[] = [];
+		if (input.edits !== undefined) out.push(...editsTexts(input.edits));
+		if (typeof input.newText === "string") out.push(input.newText); // legacy top-level form
+		return out;
 	}
 	return undefined;
 }
