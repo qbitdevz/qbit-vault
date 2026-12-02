@@ -4,6 +4,10 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-02
+
+The stable version after a full audit (`odd/tasks/audit-2026-12.md`): secrets handed to a command as a private file, a notice for secrets not used any more, and every audit finding fixed. **Upgrading a sync server behind a reverse proxy: set `QBV_SERVER_TRUST_PROXY=1`** (the compose files now default to 0).
+
 ### Security
 
 Fixes from the full audit before the stable version (`odd/tasks/audit-2026-12.md`; no blocker found).
