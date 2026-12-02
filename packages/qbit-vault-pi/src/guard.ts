@@ -163,7 +163,12 @@ export function createGuard(options: { timeoutMs?: number } = {}): Guard {
 /** The new text of one edit entry; a bare string is taken as written text. A wrong shape throws (fail closed). */
 function editTexts(entry: unknown): string[] {
 	if (typeof entry === "string") return [entry];
-	if (isRecord(entry)) return typeof entry.newText === "string" ? [entry.newText] : [];
+	if (isRecord(entry)) {
+		if (typeof entry.newText === "string") return [entry.newText];
+		// No new text is nothing to write; any other value is a shape we cannot check.
+		if (entry.newText === undefined) return [];
+		throw new Error("unsupported newText");
+	}
 	throw new Error("unsupported edit entry");
 }
 
@@ -198,6 +203,7 @@ function writtenStrings(event: ToolCallEvent): string[] | undefined {
 		const out: string[] = [];
 		if (input.edits !== undefined) out.push(...editsTexts(input.edits));
 		if (typeof input.newText === "string") out.push(input.newText); // legacy top-level form
+		else if (input.newText !== undefined) throw new Error("unsupported newText");
 		return out;
 	}
 	return undefined;

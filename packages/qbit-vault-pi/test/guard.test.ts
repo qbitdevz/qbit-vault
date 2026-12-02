@@ -254,6 +254,19 @@ describe("S6 tool_call write guard", () => {
 			expect(result).toMatchObject({ block: true });
 			expect(result.reason).toContain("could not check this edit for secrets");
 		});
+
+		it.each([
+			["an entry's newText", { path: "a", edits: [{ oldText: "a", newText: 42 }] }],
+			["an entry's newText object", { path: "a", edits: [{ oldText: "a", newText: { x: 1 } }] }],
+			["a top-level newText", { path: "a", oldText: "a", newText: 42 }],
+		])("fails closed on %s that is not text", async (_name, input) => {
+			useFake(none);
+			const pi = mockPi();
+			const { ctx } = mockCtx();
+			const result = await pi.emit("tool_call", callEvent("edit", input), ctx);
+			expect(result).toMatchObject({ block: true });
+			expect(result.reason).toContain("could not check this edit for secrets");
+		});
 	});
 
 	it("allows a clean write and edit", async () => {
