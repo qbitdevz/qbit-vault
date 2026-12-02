@@ -4,6 +4,10 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [1.8.1] - 2026-12-02
+
+`init` and `sync` now suggest the Pi / Gentle Shell extension 0.2.4. The README says which option the permission dialog preselects (Session, when it is offered; it said Once).
+
 ### Security
 
 - `qbit-vault-pi` 0.2.4 (`pi-v0.2.4`; `odd/tasks/audit-2026-12.md`): the paste interception also guards input from another Pi frontend (`source: "rpc"`, typed by the user in an IDE or desktop app); only text injected by other extensions stays unguarded. The write guard now checks every form of edit input Pi's edit tool accepts: `edits` as an array, as one object or as a JSON string (an unparseable string is checked as written text), and top-level `newText`; an unsupported shape blocks the edit as unchecked.
