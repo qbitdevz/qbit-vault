@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // The store is files under the data directory (REMOTE_SYNC.md § 10): every
@@ -43,7 +44,13 @@ type account struct {
 	Devices    map[string]deviceRec `json:"devices"`
 }
 
-type store struct{ dir string }
+type store struct {
+	dir string
+	// devMu makes "is this device id free" and "index it" one step, so two
+	// requests carrying one device id (under different account locks) cannot
+	// both pass the check.
+	devMu sync.Mutex
+}
 
 func (s *store) path(parts ...string) string {
 	return filepath.Join(append([]string{s.dir}, parts...)...)
@@ -122,6 +129,18 @@ func (s *store) accountOfDevice(device string) (string, error) {
 	return strings.TrimSpace(string(b)), nil
 }
 
+// claimDevice indexes device under accountID when no account holds it yet;
+// false means it is taken (or the index cannot be written). A caller whose
+// later steps fail calls unindexDevice to release the claim.
+func (s *store) claimDevice(device, accountID string) bool {
+	s.devMu.Lock()
+	defer s.devMu.Unlock()
+	if _, err := s.accountOfDevice(device); err == nil {
+		return false
+	}
+	return s.indexDevice(device, accountID) == nil
+}
+
 func (s *store) indexDevice(device, accountID string) error {
 	return writeFile(s.path("devices", device), []byte(accountID))
 }
@@ -141,6 +160,10 @@ func (s *store) isRevoked(device string) bool {
 	return err == nil
 }
 
+// putVersion writes one version file; it overwrites a file of the same
+// version. When saveAccount fails after putVersion, that file stays orphaned
+// (the account still points at the older version) and the client's retry,
+// which targets the same version number, overwrites it.
 func (s *store) putVersion(id string, version int64, blob string) error {
 	if err := writeFile(s.path("accounts", id, "vault", fmt.Sprintf("%020d.json", version)), []byte(blob)); err != nil {
 		return err
