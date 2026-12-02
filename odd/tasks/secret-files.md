@@ -23,12 +23,13 @@ Exemption/traceability: the spec is `contracts/secrets-broker/v1/CONTRACT.md` (e
 
 | ID | Specs | Route | Change | Commit |
 | --- | --- | --- | --- | --- |
-| T1 | S2, S3 | worker | `internal/runner`: `Spec.Files` (env name → secret), the private run dir and files, write right before start, wipe and remove after the tree is gone on every end path, the sweep; tests first incl. kill/timeout/cancel, Windows DACL and POSIX modes, crash leftover swept, no `TESTSECRET_` left anywhere under home after every path | |
-| T2 | S1-S3 | worker | CLI `--secret-file`, broker `as: file` for `secret_exec` and `secret_exec_start`, schema + capability `secret_files: 1`, dumpguard and redaction over file names, audit `as: file`, `doctor` check `run`; contract conformance tests and the leak battery extended | |
-| T3 | S1-S3 | inline | Docs: CONTRACT.md, CLI.md § Exec, AGENT_INTEGRATIONS + `internal/hosts/skill/SKILL.md`, THREAT_MODEL (new row), STORAGE.md (`run/`), ROADMAP (moved), CHANGELOG | |
+| T1 | S2, S3 | worker | `internal/runner`: `Spec.Files` (env name → secret), the private run dir and files, write right before start, wipe and remove after the tree is gone on every end path, the sweep; tests first incl. kill/timeout/cancel, Windows DACL and POSIX modes, crash leftover swept, no `TESTSECRET_` left anywhere under home after every path | 2be59be |
+| T2 | S1-S3 | worker | CLI `--secret-file`, broker `as: file` for `secret_exec` and `secret_exec_start`, schema + capability `secret_files: 1`, dumpguard and redaction over file names, audit `as: file`, `doctor` check `run`; contract conformance tests and the leak battery extended | 7292edb |
+| T3 | S1-S3 | inline | Docs: CONTRACT.md, CLI.md § Exec, AGENT_INTEGRATIONS + `internal/hosts/skill/SKILL.md`, THREAT_MODEL (new row), STORAGE.md (`run/`), ROADMAP (moved), CHANGELOG | pending |
 
 ## Log
 
 - L1. Map (explorer): values reach the child only through `runner.Spec.Env` (`internal/runner/runner.go:65`); the CLI and broker share `prepareExec`; the broker schema has `additionalProperties: false`, so the new field is a contract change with conformance tests; `normalize` trims the trailing newline of stored values (hence S3); `perm.EnsureDir`/`EnsureFile` already set owner-only modes and DACLs; there is no startup sweep today (THREAT_MODEL R22), so this feature adds one.
 - L2. User chose the private temporary file over memfd or pipes, and adding the trailing newline at write time.
 - L3. Constraint (AGENTS.md invariants): no value reaches the agent; the path is not a secret but the file is; every new test uses `TESTSECRET_` fixtures and the leak battery must prove nothing is left under the vault home after each end path.
+- L4. T1 (`2be59be`) and T2 (`7292edb`) built. Deviations from the design: (a) reading a secret file is refused by a reader-program check in `internal/cli/execfiles.go` (`fileReadRefused`, the `cat|base64|cp|Get-Content|...` list, as `dump_command` / `value_print`), not by a pattern in `internal/dumpguard`, which has no rule for a variable that holds a path; (b) the sweep goes by directory modification time only (70 minutes, `runSweepAge`), with no check of whether the owning process is alive; (c) the sweep runs when `openSession` opens the vault but not from `openSessionQuiet`, so `doctor` (read-only) can still report leftovers as the `run` check.

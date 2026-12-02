@@ -130,11 +130,18 @@ User request (2026-11-05, `odd/tasks/polish.md` S5): an interactive terminal app
 - **Not exercised.** The suspend and resume of the TUI around the masked prompt on a real terminal: tests replace that step. Leak tests use a fake host adapter, not real host config files.
 - **Self-update (after 1.0.0).** The Update section checks for a newer release in the background every time the TUI opens (5 s, opt out with `QBIT_VAULT_NO_UPDATE_CHECK=1`), shows `update available <latest>` in the header, and `u` runs `qbit-vault update` with the TUI suspended. No secret value, no grant. `update` requires the Minisign signature of `checksums.txt` (`odd/tasks/minisign.md` S5).
 
+## Secret files — done
+
+User request (2026-12-01, `odd/tasks/secret-files.md`): hand a stored secret to a command as the path of a private temporary file, for tools that read a credential from a path (SSH keys, kubeconfig).
+
+- **Built.** `exec --secret-file ENV=NAME` and `as: "file"` in `secret_exec` / `secret_exec_start` (capability row `secret_files: 1`): an owner-only file under `<home>/run/` written right before the command starts, overwritten and removed when it ends, a sweep of leftovers and the `doctor` check `run`; reading it with a reader program is refused (`value_print`).
+- **Not built.** Memory-only files (memfd) and pipes (v2 candidates); SSD wiping guarantees.
+
 ## v2 candidates (not scheduled)
 
 - Egress control for exec children (per-command network namespace / proxy) to close R1.
 - Pluggable backends: `op://`, `pass`, Infisical, HashiCorp Vault; team sharing (several users on one sync server sharing selected secrets).
-- File injection for secrets that tools read from a path (SSH keys, kubeconfig) without plaintext on disk (pipe or memory-backed file).
+- Memory-only secret files (memfd on Linux) and named pipes, to close the plaintext-on-disk window of secret files (THREAT_MODEL R26).
 - Enforced host allowlist through a brokered `secret_http` call (today `hosts` is advisory).
 - Biometric or OS-level confirmation (Touch ID, Windows Hello) for grants, against same-user UI automation (THREAT_MODEL R9).
 - Project grants and project layers keyed by git remote.

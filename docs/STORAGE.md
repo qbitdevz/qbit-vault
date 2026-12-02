@@ -125,6 +125,8 @@ Backups are pruned to the last 20 snapshots (a constant; `config.backups_keep` i
 | `remote/`, `keys/` | 0700 | owner-only ACL |
 | `remote/*.enc`, `keys/retired.enc` | 0600 | owner-only ACL |
 | `usage.enc` | 0600 | owner-only ACL |
+| `run/`, `run/<random>/` | 0700 | owner-only ACL |
+| `run/<random>/<n>` | 0600 | owner-only ACL |
 | `bindings.yaml`, `dumpguard.yaml`, `config.yaml` (optional; `init` creates none of them) | 0600 | owner-only ACL |
 
 `doctor` reports any file whose mode is wider than this.
@@ -212,6 +214,14 @@ Events: `init`, `capture`, `grant`, `exec`, `manage`, `refusal`, `revoke`, `rm`,
 `qbit-vault audit --tail 50`, `--since 24h`, `--name X`, `--event E`, `--json` (for the planned Gentle Shell widget); the log is read under `audit.lock`, so a reader never sees a half-written line, and it works without unlocking the vault.
 
 The command text is passed through the redactor before being logged (a command that embeds a literal value, which should not happen, still never reaches the log).
+
+**`as` map (secret files).** An `exec` record of a command that had a secret handed over as a file carries `"as": {"DEPLOY_KEY": "file"}` (vault name to `file`; absent when every secret was an env value). Names only, never the path or the content.
+
+## Run directory: `run/`
+
+The only place a secret value is written unencrypted, and only for a command that asked for a secret file (`exec` with `as: file` or `--secret-file`; THREAT_MODEL R26). Layout: `<home>/run/<random 128-bit hex>/<n>`, one directory per command and one file per secret, named by a counter (`0`, `1`, ...), never by the secret's name. The directory and each file are created owner-only (table above) before a byte is written. A file holds the stored bytes plus one `\n` when they do not end with one.
+
+The command that made them removes them when it ends, after its process tree is gone: each file is overwritten with zeros, synced and removed, then the directory; a failed removal is retried once. A crash, power loss or kill leaves them, so every command that opens the vault first removes the directories under `run/` whose modification time is older than 70 minutes (the `timeout_ms` cap of 1 h plus 10 minutes), after wiping their files. The sweep goes by time only; it does not ask whether the owning process is alive, and it ignores anything that is not a directory. `doctor` opens the vault without sweeping, so it can report leftovers (`run`, `warn`). `run/` is never synced, exported, backed up or snapshotted.
 
 ## What a leaked directory reveals
 

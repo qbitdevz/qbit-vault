@@ -132,7 +132,7 @@ Request:
 | Field | Req | Rules |
 | --- | --- | --- |
 | `command` | yes | 1–16 KiB; executed through the platform shell (`/bin/sh -c`, `cmd /c` or `pwsh -c` per `shell`) |
-| `secrets[]` | yes | Each `{name, from?}`: inject vault secret `from` (default = `name`) as env var `name`. Max 16. |
+| `secrets[]` | yes | Each `{name, from?, as?}`: inject vault secret `from` (default = `name`) as env var `name`. `as` is `"env"` (default: the variable holds the value) or `"file"` (the variable holds the path of a private temporary file that holds the value, § Secret files). Max 16 entries, at most 8 of them `as: "file"`; a name used twice, whatever its `as`, is `invalid request: secrets`. |
 | `timeout_ms` | no | 1 s – 1 h, default 600 000 |
 | `shell` | no | `auto` \| `sh` \| `bash` \| `cmd` \| `pwsh` |
 | `locale` | no | BCP 47 tag of the conversation language (`es-ES`), see § Dialog language |
@@ -146,6 +146,10 @@ Response:
 ```
 
 `stdout`/`stderr` are capped at 1 MiB each (`truncated: true`, tail kept). Hosts with streaming (Pi) receive chunks over the CLI's `--stream` mode with the same redaction guarantees.
+
+#### Secret files (`as: "file"`)
+
+For tools that read a credential from a path (`ssh -i`, `KUBECONFIG`, `GOOGLE_APPLICATION_CREDENTIALS`, an `.npmrc`), `{ "name": "KEY", "from": "DEPLOY_KEY", "as": "file" }` sets the env var `KEY` to the path of a file that holds the value of `DEPLOY_KEY`: `"command": "ssh -i \"$KEY\" host uptime"`. Every rule of an injected value applies unchanged: grants (a `once` grant is spent when the child is created, a sensitive secret needs its unused `once` grant), `binaries`, the dump guard, the output redaction and the audit record. The same 64 KiB limit applies, and a `name` that changes how a child starts (CLI.md § Exec) is refused as for a value. **Reading the file is refused** like printing a value: a command that gives the variable to a program that prints, copies or transforms a file (`cat $KEY`, `base64 < $KEY`, `cp $KEY …`, `Get-Content $env:KEY`) is refused as `dump_command` with the rule `value_print`, before anything is written. A program that is not on that list can still read the file indirectly (a script that reads it, a tool that logs it); there the output redaction is the only control. **Lifecycle.** The file is written after every check passed, right before the child starts, under `<vault home>/run/<random>/` with a counter for a name (never the secret's name), owner-only (0600, or a DACL for the user on Windows) from the moment it exists. It holds the stored bytes plus one `\n` when they do not end with one. When the command ends (exit, timeout, cancel, job stop, server end), after its process tree is killed, each file is overwritten with zeros, synced and removed, then its directory; a removal that fails is retried once and then left for the sweep (`STORAGE.md` § Run directory) and never changes the exit code or the output. The path is not a secret; the audit record names the secret and says `as: file`, never the path.
 
 ### Jobs — `exec_start`, `exec_status`, `exec_stop` (MCP only, model-callable)
 
@@ -300,7 +304,7 @@ Response:
   "layers": ["global","project"],
   "prompt_backends": ["pi-ui","osascript","powershell","zenity","kdialog","tty"],
   "field_kinds": ["secret","text"], "max_fields": 8,
-  "keychain": "secret-service", "streaming": true, "sync": false, "refusal_hints": 1, "dialog_locale": 1, "secret_check": 1, "value_revert": 1, "last_use": 1 }
+  "keychain": "secret-service", "streaming": true, "sync": false, "refusal_hints": 1, "dialog_locale": 1, "secret_check": 1, "value_revert": 1, "last_use": 1, "secret_files": 1 }
 ```
 
 `refusal_hints: 1` is a capability row (additive, same major): the broker puts a `hint` on every refusal (and a `rule` on `dump_command`), see § Refusals. A host that does not find the row must not depend on those fields. The `capabilities` version string is unchanged.
@@ -312,6 +316,8 @@ Response:
 `value_revert: 1` is a capability row (additive, same major, issue #62): `manage` accepts the action `revert` and `list` may carry `previous_until` (§ Previous value). A host that does not find the row must not send `revert` (an older broker answers `invalid request: action`). The `capabilities` version string stays `1.1`.
 
 `last_use: 1` is a capability row (additive, same major, issue #62): `list` may carry `last_used_at`, `last_exit_code` and `last_ok_at` (§ Last use). Clients that do not know the fields ignore them. The `capabilities` version string stays `1.1`.
+
+`secret_files: 1` is a capability row (additive, same major): `exec` and `exec_start` accept `as` in `secrets[]` (§ Secret files). A host that does not find the row must not send `as` (an older broker refuses the unknown field). The `capabilities` version string stays `1.1`.
 
 `dialog_locale: 1` is a capability row (additive, same major, issue #63): `request`, `list`, `exec`, `manage` and `check` accept the optional `locale` field below. A host that does not find the row must not send it (an older broker refuses an unknown field). The `capabilities` version string stays `1.1`.
 
