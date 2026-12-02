@@ -170,3 +170,24 @@ func TestCheckWithoutNamesStopsAtTheToolBoundary(t *testing.T) {
 		t.Fatalf("the backend was reached: %v", f.check)
 	}
 }
+
+// An exec secret may be handed over as a private file; the tool inputs say so
+// and pass the choice through unchanged.
+func TestExecSecretsAdvertiseAndPassTheAsField(t *testing.T) {
+	for _, tool := range []string{"secret_exec", "secret_exec_start"} {
+		items := toolInputSchemas(t)[tool]["properties"].(map[string]any)["secrets"].(map[string]any)["items"].(map[string]any)
+		as, ok := items["properties"].(map[string]any)["as"].(map[string]any)
+		if !ok {
+			t.Fatalf("%s: secrets items have no `as`: %v", tool, items)
+		}
+		if !reflect.DeepEqual(as["enum"], []any{"env", "file"}) {
+			t.Errorf("%s: as enum = %v", tool, as["enum"])
+		}
+	}
+	f := &fake{}
+	cs := connect(t, f)
+	_, _ = callJSON(t, cs, "secret_exec", map[string]any{"command": "true", "secrets": []any{map[string]any{"name": "KUBECONFIG", "from": "TESTSECRET_KUBE", "as": "file"}}})
+	if len(f.exec.Secrets) != 1 || f.exec.Secrets[0].As != "file" || f.exec.Secrets[0].From != "TESTSECRET_KUBE" {
+		t.Fatalf("exec = %+v", f.exec)
+	}
+}

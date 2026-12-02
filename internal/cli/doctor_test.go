@@ -47,6 +47,7 @@ func TestDoctorHealthyVaultOnly(t *testing.T) {
 	want := "ok    vault        unlocked (keychain: " + mode + ")\n" +
 		"ok    permissions  owner-only\n" +
 		"ok    unused       none\n" +
+		"ok    run          none\n" +
 		"healthy\n"
 	if code != exitcode.OK || out != want || errs != "" {
 		t.Fatalf("code=%d out=%q want=%q err=%q", code, out, want, errs)
@@ -55,7 +56,8 @@ func TestDoctorHealthyVaultOnly(t *testing.T) {
 	wantJSON := `{"ok":true,"checks":[` +
 		`{"name":"vault","status":"ok","detail":"unlocked (keychain: ` + mode + `)"},` +
 		`{"name":"permissions","status":"ok","detail":"owner-only"},` +
-		`{"name":"unused","status":"ok","detail":"none"}]}` + "\n"
+		`{"name":"unused","status":"ok","detail":"none"},` +
+		`{"name":"run","status":"ok","detail":"none"}]}` + "\n"
 	if code != exitcode.OK || out != wantJSON || errs != "" {
 		t.Fatalf("json: code=%d out=%q want=%q err=%q", code, out, wantJSON, errs)
 	}

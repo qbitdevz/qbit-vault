@@ -102,7 +102,10 @@ type Record struct {
 	Redactions int      `json:"redactions,omitempty"`
 	Outcome    string   `json:"outcome,omitempty"`
 	Detail     string   `json:"detail,omitempty"`
-	Hash       string   `json:"hash"`
+	// As says how a secret reached the command when it was not as an
+	// environment value: vault name -> "file". Names only, never a path.
+	As   map[string]string `json:"as,omitempty"`
+	Hash string            `json:"hash"`
 }
 
 // now is the clock; tests pin it.

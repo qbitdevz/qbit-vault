@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/qbitdevz/qbit-vault/internal/audit"
 	"github.com/qbitdevz/qbit-vault/internal/hosts"
@@ -81,6 +82,12 @@ type Inputs struct {
 	// default and says nothing, like audit and grants when they are fine, so
 	// a healthy report stays short; a native dialog is named.
 	Prompt func() (string, error)
+	// RunMaxAge is how old a private run directory (<home>/run/*, the secret
+	// files of a command) may be before it counts as left over by a command
+	// that did not finish: the longest job plus a margin. Zero leaves the
+	// `run` check out. Now is the clock (time.Now when nil).
+	RunMaxAge time.Duration
+	Now       func() time.Time
 }
 
 // Run builds the report. It never writes.
@@ -135,10 +142,50 @@ func Run(in Inputs) Report {
 	if err == nil && opened.UnusedDetail != "" {
 		add("unused", OK, opened.UnusedDetail) // information: never a warning
 	}
+	if in.RunMaxAge > 0 {
+		cs = append(cs, runCheck(in))
+	}
 	cs = append(cs, auditChecks(in.Home)...)
 	cs = append(cs, hostChecks(in)...)
 	cs = append(cs, syncChecks(in.Home)...)
 	return finish()
+}
+
+// runCheck counts the private run directories under <home>/run. Younger than
+// RunMaxAge belongs to a command that may still be running; older is a
+// leftover of a crash, which the next command that opens the vault removes.
+func runCheck(in Inputs) Check {
+	now := time.Now()
+	if in.Now != nil {
+		now = in.Now()
+	}
+	entries, err := os.ReadDir(filepath.Join(in.Home, "run"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return Check{"run", Warn, "the run directory cannot be read"}
+	}
+	fresh, stale := 0, 0
+	for _, e := range entries {
+		fi, err := os.Lstat(filepath.Join(in.Home, "run", e.Name()))
+		if err != nil || !fi.IsDir() {
+			continue
+		}
+		if now.Sub(fi.ModTime()) > in.RunMaxAge {
+			stale++
+		} else {
+			fresh++
+		}
+	}
+	switch {
+	case stale > 0:
+		d := fmt.Sprintf("%d left over by a command that did not finish (the next command that opens the vault removes them)", stale)
+		if fresh > 0 {
+			d += fmt.Sprintf("; %d in use", fresh)
+		}
+		return Check{"run", Warn, d}
+	case fresh > 0:
+		return Check{"run", OK, fmt.Sprintf("%d in use", fresh)}
+	}
+	return Check{"run", OK, "none"}
 }
 
 // permissionProblem names the first vault file that is not owner-only.

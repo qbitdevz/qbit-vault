@@ -73,6 +73,10 @@ func (g *globals) openSession() (*session, error) {
 		key.Wipe()
 		return nil, mapErr(err, "")
 	}
+	// Whoever opens the vault clears the secret files a crash left behind.
+	// openSessionQuiet does not: it never changes anything, and doctor must
+	// still be able to report them.
+	sweepRunDirs(home)
 	return &session{v: v, key: key, mode: mode, home: home}, nil
 }
 

@@ -26,6 +26,7 @@ func registered(t *testing.T) (*world, *fake.Adapter) {
 const healthyHostReport = "ok    vault            unlocked (keychain: %MODE%)\n" +
 	"ok    permissions      owner-only\n" +
 	"ok    unused           none\n" +
+	"ok    run              none\n" +
 	"ok    host.fake.mcp    registered\n" +
 	"ok    host.fake.hooks  registered\n" +
 	"healthy\n"
@@ -118,7 +119,7 @@ func TestSyncWithNothingRegistered(t *testing.T) {
 	want := "no hosts registered; run 'qbit-vault init'\n" +
 		"ok    vault        unlocked (keychain: " + keychain.NewOS().Name() + ")\n" +
 		"ok    permissions  owner-only\n" +
-		"ok    unused       none\nhealthy\n"
+		"ok    unused       none\nok    run          none\nhealthy\n"
 	if code != exitcode.OK || errs != "" || out != want {
 		t.Fatalf("code=%d out=%q err=%q", code, out, errs)
 	}

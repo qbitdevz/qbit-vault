@@ -244,7 +244,7 @@ func (b *cliBackend) execSetup(ctx context.Context, e broker.Envelope, r broker.
 	p := execPlan{command: r.Command, timeout: time.Duration(r.TimeoutMS) * time.Millisecond, shell: runner.Shell(r.Shell)}
 	seen := map[string]bool{}
 	for _, sc := range r.Secrets {
-		p.secrets = append(p.secrets, execSecret{env: sc.Name, name: sc.From})
+		p.secrets = append(p.secrets, execSecret{env: sc.Name, name: sc.From, file: sc.As == broker.AsFile})
 		if !seen[sc.From] {
 			seen[sc.From] = true
 			p.names = append(p.names, sc.From)

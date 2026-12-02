@@ -29,8 +29,17 @@ type Host struct {
 	Version string `json:"version"`
 }
 
-// ExecSecret injects vault secret From (default Name) as variable Name.
+// Values of ExecSecret.As.
+const (
+	AsEnv  = "env"
+	AsFile = "file"
+)
+
+// ExecSecret injects vault secret From (default Name) as variable Name. With
+// As "file" the variable holds the path of a private temporary file that
+// holds the value; "env" or empty injects the value itself.
 type ExecSecret struct {
+	As   string `json:"as,omitempty"`
 	Name string `json:"name"`
 	From string `json:"from,omitempty"`
 }

@@ -147,7 +147,7 @@ func TestErrorsNeverEchoInput(t *testing.T) {
 
 func TestCapabilities(t *testing.T) {
 	got := string(Handle(context.Background(), []byte(env("capabilities", "")), &fake{}, TransportHost))
-	want := `{"ok":true,"contract":"qbit-vault.secrets-broker/v1","capabilities":"1.1","ops":["request","list","exec","manage","check","grant","revoke","capabilities"],"layers":["global","project"],"prompt_backends":["zenity","tty"],"field_kinds":["secret","text"],"max_fields":8,"keychain":"secret-service","streaming":true,"sync":false,"refusal_hints":1,"dialog_locale":1,"secret_check":1,"value_revert":1,"last_use":1}` + "\n"
+	want := `{"ok":true,"contract":"qbit-vault.secrets-broker/v1","capabilities":"1.1","ops":["request","list","exec","manage","check","grant","revoke","capabilities"],"layers":["global","project"],"prompt_backends":["zenity","tty"],"field_kinds":["secret","text"],"max_fields":8,"keychain":"secret-service","streaming":true,"sync":false,"refusal_hints":1,"dialog_locale":1,"secret_check":1,"value_revert":1,"last_use":1,"secret_files":1}` + "\n"
 	if got != want {
 		t.Fatalf("got  %s\nwant %s", got, want)
 	}
@@ -424,5 +424,43 @@ func TestRefusalsAreReportedToAnAuditingBackend(t *testing.T) {
 	Handle(ctx, []byte(strings.Replace(env("list", ``), `"pi:2f1c00ab"`, `"bad session"`, 1)), a, TransportModel)
 	if len(a.refused) != n {
 		t.Fatalf("%d extra reports for successes and unattributable requests", len(a.refused)-n)
+	}
+}
+
+func TestExecSecretsAsFile(t *testing.T) {
+	f := &fake{execRes: ExecResponse{OK: true}}
+	m := call(t, f, TransportModel, env("exec", `"command":"kubectl get pods","secrets":[{"name":"KUBECONFIG","from":"TESTSECRET_KUBE","as":"file"},{"name":"TOKEN","as":"env"},{"name":"OTHER"}]`))
+	if m["ok"] != true {
+		t.Fatalf("m=%v", m)
+	}
+	got := f.exec.Secrets
+	if len(got) != 3 || got[0].As != "file" || got[0].From != "TESTSECRET_KUBE" || got[1].As != "env" || got[2].As != "" {
+		t.Fatalf("secrets=%+v", got)
+	}
+	eight := make([]string, 8)
+	nine := make([]string, 9)
+	for i := range nine {
+		nine[i] = `{"name":"F` + strings.Repeat("X", i) + `","as":"file"}`
+	}
+	copy(eight, nine)
+	ok := call(t, &fake{execRes: ExecResponse{OK: true}}, TransportModel, env("exec", `"command":"x","secrets":[`+strings.Join(eight, ",")+`]`))
+	if ok["ok"] != true {
+		t.Fatalf("eight files refused: %v", ok)
+	}
+	cases := []struct{ extra, typ, msg string }{
+		{`"command":"x","secrets":[{"name":"A","as":"pipe"}]`, "internal", "invalid request: secrets"},
+		{`"command":"x","secrets":[{"name":"A","as":1}]`, "internal", "invalid request: secrets"},
+		{`"command":"x","secrets":[` + strings.Join(nine, ",") + `]`, "internal", "invalid request: secrets"},
+		{`"command":"x","secrets":[{"name":"A","as":"file"},{"name":"A","as":"env"}]`, "internal", "invalid request: secrets"},
+		{`"command":"x","secrets":[{"name":"A","as":"file"},{"name":"A","from":"B","as":"file"}]`, "internal", "invalid request: secrets"},
+	}
+	for _, c := range cases {
+		f := &fake{}
+		if typ, msg := refusalOf(t, call(t, f, TransportModel, env("exec", c.extra))); typ != c.typ || msg != c.msg {
+			t.Errorf("%s: %s %q", c.extra, typ, msg)
+		}
+		if len(f.calls) != 0 {
+			t.Errorf("%s reached the backend", c.extra)
+		}
 	}
 }
