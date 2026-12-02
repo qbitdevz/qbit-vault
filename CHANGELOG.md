@@ -4,6 +4,17 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Security
+
+Fixes from the full audit before the stable version (`odd/tasks/audit-2026-12.md`; no blocker found).
+
+- `restore` no longer brings back a previous value that had expired in the snapshot (A1).
+- The dump guard refuses every `/proc/<pid>/environ` form (`*`, `[0-9]*`, `$PPID`) (A3).
+- More names that change how a child starts are refused as injection targets (`GIT_SSH_COMMAND`, `PYTHONPATH`, `NODE_PATH`, `JAVA_TOOL_OPTIONS`, `IFS`, the dynamic-loader `LD_*` variables and more), and the broker now refuses them too, like the CLI (A4).
+- Sync server: a device id can belong to one account only, a device that logged out is reported as revoked, and a plain `http://` public origin for a non-loopback host is refused at startup (A6, A13, A14).
+- `QBV_SERVER_TRUST_PROXY` defaults to 0 in the compose files: set it to 1 only behind a reverse proxy that sets `X-Forwarded-For` (A5). **Upgrading a server behind a proxy: set `QBV_SERVER_TRUST_PROXY=1`.**
+- The server image `:latest` tag moves only on stable releases; base images are pinned by digest, and the image is built on every pull request (A2, A7, A8).
+
 ### Added
 
 - Secrets as files (`odd/tasks/secret-files.md`). `exec --secret-file ENV=NAME` and `as: "file"` on a `secret_exec` / `secret_exec_start` secret hand the command the path of a private temporary file that holds the value, for tools that read a credential from a path (`ssh -i`, `KUBECONFIG`): owner-only under `<home>/run/`, written right before the command starts, overwritten and removed when it ends, a trailing newline added when the value has none. Every exec rule applies (grants, binaries, dump guard, redaction, audit with `as`); reading the file with `cat` and the like is refused. Leftovers of a crash are swept by the next command that opens the vault and shown by `doctor` (`run`). Capability row `secret_files: 1` (additive, same contract major). Details: `docs/CLI.md` § Exec, `docs/STORAGE.md` § Run directory, `docs/THREAT_MODEL.md` R26.
