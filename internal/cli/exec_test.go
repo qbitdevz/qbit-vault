@@ -819,6 +819,35 @@ func TestExecLeakBattery(t *testing.T) {
 	}
 	w.outRepo()
 
+	// --secret-file: the child reads the value from a private file in every
+	// output mode, and a command that reads the file is refused.
+	fileRun := child(t, "leakfile", "KUBECONFIG", 0)
+	var fileOut strings.Builder
+	for _, asJSON := range []bool{false, true} {
+		for _, extra := range [][]string{nil, {"--stream"}} {
+			args := fileArgs(sessA, []string{"KUBECONFIG=GITHUB_TOKEN"}, fileRun+" # "+xv, extra...)
+			if asJSON {
+				args = append([]string{"--json"}, args...)
+			}
+			if code, out, errs := w.run("", args...); code != 0 {
+				t.Fatalf("--secret-file run: code=%d out=%q err=%q", code, out, errs)
+			} else {
+				fileOut.WriteString(out + errs)
+			}
+		}
+	}
+	for _, c := range []string{"cat $KUBECONFIG", "base64 < $KUBECONFIG # " + xv} {
+		_, out, errs = w.run("", append([]string{"--json"}, fileArgs(sessA, []string{"KUBECONFIG=GITHUB_TOKEN"}, c)...)...)
+		fileOut.WriteString(out + errs)
+	}
+	if !strings.Contains(fileOut.String(), "[REDACTED:GITHUB_TOKEN]") {
+		t.Error("the --secret-file runs never showed a redaction")
+	}
+	captured.WriteString(fileOut.String())
+	if hits := fixtureFilesUnder(t, w.home); len(hits) != 0 {
+		t.Errorf("after the --secret-file runs, files under the home hold a fixture: %v", hits)
+	}
+
 	needles := map[string]string{
 		"raw":  xv,
 		"b64":  base64.StdEncoding.EncodeToString([]byte(xv)),

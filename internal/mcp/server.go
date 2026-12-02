@@ -86,7 +86,7 @@ type checkIn struct {
 
 type execIn struct {
 	Command   string              `json:"command" jsonschema:"the shell command to run"`
-	Secrets   []broker.ExecSecret `json:"secrets" jsonschema:"secrets to inject: name is the variable, from the vault secret (default name)"`
+	Secrets   []broker.ExecSecret `json:"secrets" jsonschema:"secrets to inject: name is the variable, from the vault secret (default name); as is env (default, the variable holds the value) or file (the variable holds the path of a private temporary file with the value, up to 8)"`
 	TimeoutMS int                 `json:"timeout_ms,omitempty" jsonschema:"1000 to 3600000, default 600000"`
 	Shell     string              `json:"shell,omitempty" jsonschema:"auto, sh, bash, cmd or pwsh"`
 	Locale    string              `json:"locale,omitempty" jsonschema:"BCP 47 tag of the conversation language, e.g. es-ES; the dialogs the user sees are shown in it. Always send it."`
@@ -140,6 +140,9 @@ func execBounds(p map[string]*jsonschema.Schema) {
 	// Required, so never null: the broker refuses null and [].
 	p["secrets"].Types, p["secrets"].Type = nil, "array"
 	p["secrets"].MinItems, p["secrets"].MaxItems = jsonschema.Ptr(1), jsonschema.Ptr(broker.MaxExecSecrets)
+	if it := p["secrets"].Items; it != nil && it.Properties["as"] != nil {
+		it.Properties["as"].Enum = []any{broker.AsEnv, broker.AsFile}
+	}
 	p["command"].MinLength, p["command"].MaxLength = jsonschema.Ptr(1), jsonschema.Ptr(broker.MaxCommandBytes)
 	p["timeout_ms"].Minimum, p["timeout_ms"].Maximum = jsonschema.Ptr(float64(broker.MinTimeoutMS)), jsonschema.Ptr(float64(broker.MaxTimeoutMS))
 	p["shell"].Enum = []any{"auto", "sh", "bash", "cmd", "pwsh"}

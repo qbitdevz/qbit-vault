@@ -622,6 +622,19 @@ func TestMCPJobLeakBattery(t *testing.T) {
 		req := strings.Replace(envelope(op, w.outside, `"job":"`+xv+`"`), brokerSession, mcpSession, 1)
 		seen.Write(broker.Handle(context.Background(), []byte(req), jobs, broker.TransportModel))
 	}
+	// secret_exec_start with the secret as a file: read by the child, then the
+	// job runs to its end; its output holds redactions only.
+	fileJob, isErr := s.call(300, "secret_exec_start", map[string]any{"command": child(t, "leakfile", "KUBECONFIG", 0), "secrets": []any{map[string]any{"name": "KUBECONFIG", "from": "A", "as": "file"}}})
+	record(fileJob)
+	if fid, _ := fileJob["job"].(string); !isErr && fid != "" {
+		for i, done := 0, false; !done && i < 20; i++ {
+			m := s.jobStatus(301+i, fid, 20000)
+			record(m)
+			done = m["state"] != "running"
+		}
+	} else {
+		t.Fatalf("the file job did not start: %v", fileJob)
+	}
 	out, errs := s.finish()
 	seen.WriteString(out + errs + w.auditText())
 

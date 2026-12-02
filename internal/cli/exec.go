@@ -45,6 +45,9 @@ const (
 	outcomeError    = "error"
 )
 
+// cleanupWarning is printed when a temporary secret file could not be removed.
+const cleanupWarning = "warning: a temporary secret file could not be removed; it is removed by the next command that opens the vault, or run 'qbit-vault doctor'\n"
+
 // runCommand starts the child; tests replace it.
 var runCommand = runner.Run
 
@@ -60,7 +63,11 @@ var builtins = map[string]bool{
 }
 
 // execSecret maps a vault secret to the variable the child sees.
-type execSecret struct{ env, name string }
+type execSecret struct {
+	env, name string
+	// file: the variable holds the path of a private file with the value.
+	file bool
+}
 
 // parseSecretFlag reads NAME or ENV=NAME (docs/CLI.md § Exec).
 func parseSecretFlag(v string) (execSecret, bool) {
@@ -76,6 +83,7 @@ func parseSecretFlag(v string) (execSecret, bool) {
 
 type execFlags struct {
 	secrets []string
+	files   []string
 	timeout time.Duration
 	shell   string
 	cwd     string
@@ -95,7 +103,7 @@ type execPlan struct {
 func newExec(g *globals) *cobra.Command {
 	var f execFlags
 	cmd := &cobra.Command{
-		Use:   "exec [--session <host>:<id>] --secret [ENV=]NAME ... [--timeout 10m] [--shell auto|sh|bash|cmd|pwsh] [--cwd DIR] [--stream] -- <command...>",
+		Use:   "exec [--session <host>:<id>] --secret [ENV=]NAME ... [--secret-file ENV=NAME ...] [--timeout 10m] [--shell auto|sh|bash|cmd|pwsh] [--cwd DIR] [--stream] -- <command...>",
 		Short: "Run a command with granted secrets injected into that child only",
 		Long: `Run a command with granted secrets injected into that child only.
 
@@ -128,6 +136,7 @@ in and the project that applies.`,
 	}
 	fl := cmd.Flags()
 	fl.StringArrayVar(&f.secrets, "secret", nil, "secret to inject, NAME or ENV=NAME (repeatable, at most 16)")
+	fl.StringArrayVar(&f.files, "secret-file", nil, "secret to hand over as the path of a private temporary file, ENV=NAME (repeatable, at most 8; counts toward the 16)")
 	fl.DurationVar(&f.timeout, "timeout", 10*time.Minute, "wall-clock limit, 1s to 1h")
 	fl.StringVar(&f.shell, "shell", "auto", "auto, sh, bash, cmd or pwsh")
 	fl.StringVar(&f.cwd, "cwd", "", "working directory (default: the current one)")
@@ -139,19 +148,44 @@ in and the project that applies.`,
 func (g *globals) planExec(cmd *cobra.Command, args []string, f execFlags) (execPlan, error) {
 	var p execPlan
 	switch n := len(f.secrets); {
-	case n == 0:
+	case n == 0 && len(f.files) == 0:
 		return p, usageError{"at least one --secret is required"}
 	case n > maxExecSecrets:
 		return p, usageError{"at most 16 --secret flags"}
+	case len(f.files) > runner.MaxFiles:
+		return p, usageError{"at most 8 --secret-file flags"}
+	case n+len(f.files) > maxExecSecrets:
+		return p, usageError{"at most 16 --secret and --secret-file flags together"}
 	}
 	seenEnv, seenName := map[string]bool{}, map[string]bool{}
+	type flagged struct {
+		raw  string
+		file bool
+	}
+	var all []flagged
 	for _, raw := range f.secrets {
+		all = append(all, flagged{raw, false})
+	}
+	for _, raw := range f.files {
+		all = append(all, flagged{raw, true})
+	}
+	for _, fl := range all {
+		raw, flag := fl.raw, "--secret"
 		s, ok := parseSecretFlag(raw)
+		if fl.file {
+			flag = "--secret-file"
+			// A file needs its variable named: ENV=NAME.
+			ok = ok && strings.Contains(raw, "=")
+			s.file = true
+		}
 		if !ok {
+			if fl.file {
+				return p, usageError{"invalid --secret-file: use ENV=NAME with valid names"}
+			}
 			return p, usageError{"invalid --secret: use NAME or ENV=NAME with valid names"}
 		}
 		if seenEnv[s.env] {
-			return p, usageError{"duplicate environment variable in --secret"}
+			return p, usageError{"duplicate environment variable in " + flag}
 		}
 		if err := checkStartupEnv(s.env); err != nil {
 			return p, err
@@ -455,6 +489,15 @@ func (g *globals) prepareExec(stderr io.Writer, p execPlan) (x *execRun, err err
 	if refused {
 		return x, refusal.NewDump(refusal.Rule(hit.Class), hit.Segment)
 	}
+	var fileEnvs []string
+	for _, sc := range p.secrets {
+		if sc.file {
+			fileEnvs = append(fileEnvs, sc.env)
+		}
+	}
+	if fileReadRefused(p.command, fileEnvs, foreign) {
+		return x, refusal.NewDump(refusal.ValuePrint, -1)
+	}
 
 	// 4. Binary allowlist: every program the shell may start (L3).
 	programs := dumpguard.Binaries(p.command)
@@ -526,6 +569,23 @@ func (g *globals) prepareExec(stderr io.Writer, p execPlan) (x *execRun, err err
 		Event: audit.EventExec, Names: p.names, Layer: sharedLayer(recs), Cwd: p.dir,
 		Command: truncateUTF8(string(shown), auditCommandLimit), Outcome: outcomeStarted,
 	}
+	asFile, asEnv := map[string]bool{}, map[string]bool{}
+	for _, sc := range p.secrets {
+		if sc.file {
+			asFile[sc.name] = true
+		} else {
+			asEnv[sc.name] = true
+		}
+	}
+	for n := range asFile {
+		if x.rec.As == nil {
+			x.rec.As = map[string]string{}
+		}
+		x.rec.As[n] = audit.AsFile
+		if asEnv[n] {
+			x.rec.As[n] = audit.AsEnv + "," + audit.AsFile
+		}
+	}
 	if hostsWarning {
 		x.rec.Detail = "hosts warning"
 	}
@@ -540,7 +600,17 @@ func (g *globals) prepareExec(stderr io.Writer, p execPlan) (x *execRun, err err
 		Env: map[string]secret.Secret{},
 	}
 	for _, sc := range p.secrets {
+		if sc.file {
+			if x.spec.Files == nil {
+				x.spec.Files = map[string]secret.Secret{}
+			}
+			x.spec.Files[sc.env] = byName[sc.name].Record.Value
+			continue
+		}
 		x.spec.Env[sc.env] = byName[sc.name].Record.Value
+	}
+	if x.spec.Files != nil {
+		x.spec.Home = g.Home()
 	}
 	x.spec.ScrubNames = scrub
 	if stdinOverride != nil {
@@ -564,7 +634,7 @@ func (x *execRun) run(ctx context.Context) (runner.Result, error) {
 
 	fin := audit.Record{
 		Event: audit.EventExec, Names: x.p.names, Layer: x.rec.Layer, Outcome: outcomeFinished,
-		ExitCode: &res.ExitCode, Redactions: res.Redactions,
+		ExitCode: &res.ExitCode, Redactions: res.Redactions, CleanupFailed: res.CleanupFailed,
 	}
 	ms := res.Duration.Milliseconds()
 	fin.DurationMS = &ms
@@ -580,6 +650,9 @@ func (x *execRun) run(ctx context.Context) (runner.Result, error) {
 	}
 	if err := x.g.auditExec(fin); err != nil {
 		_, _ = io.WriteString(x.stderr, auditWriteWarning)
+	}
+	if res.CleanupFailed {
+		_, _ = io.WriteString(x.stderr, cleanupWarning)
 	}
 	return res, runErr
 }

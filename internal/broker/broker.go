@@ -51,6 +51,12 @@ const (
 	// LastUse is the capability row for the optional last_used_at,
 	// last_exit_code and last_ok_at of list (CONTRACT.md § Last use).
 	LastUse = 1
+	// SecretFiles is the capability row for the optional `as` of an exec
+	// secret: "file" hands the secret to the command as the path of a private
+	// temporary file (CONTRACT.md § exec).
+	SecretFiles = 1
+	// MaxSecretFiles is the most secrets of one exec that may be `as: file`.
+	MaxSecretFiles = 8
 	// MaxRequestBytes bounds one request.
 	MaxRequestBytes = 64 << 10
 
@@ -334,6 +340,7 @@ func capabilities(info Info) any {
 		SecretCheck    int      `json:"secret_check"`
 		ValueRevert    int      `json:"value_revert"`
 		LastUse        int      `json:"last_use"`
+		SecretFiles    int      `json:"secret_files"`
 		ExecJobs       int      `json:"exec_jobs,omitempty"`
 	}
 	pb := info.PromptBackends
@@ -341,7 +348,7 @@ func capabilities(info Info) any {
 		pb = []string{}
 	}
 	c := caps{OK: true, Contract: Contract, Capabilities: Capabilities, Ops: ops, Layers: layers,
-		PromptBackends: pb, FieldKinds: FieldKinds, MaxFields: MaxFields, Keychain: info.Keychain, Streaming: info.Streaming, RefusalHints: RefusalHints, DialogLocale: DialogLocale, SecretCheck: SecretCheck, ValueRevert: ValueRevert, LastUse: LastUse}
+		PromptBackends: pb, FieldKinds: FieldKinds, MaxFields: MaxFields, Keychain: info.Keychain, Streaming: info.Streaming, RefusalHints: RefusalHints, DialogLocale: DialogLocale, SecretCheck: SecretCheck, ValueRevert: ValueRevert, LastUse: LastUse, SecretFiles: SecretFiles}
 	if info.ExecJobs {
 		c.ExecJobs = ExecJobs
 	}
@@ -358,7 +365,17 @@ func execRequest(m fields) (ExecRequest, error) {
 		return r, invalid("secrets")
 	}
 	seen := map[string]bool{}
+	files := 0
 	for i, s := range r.Secrets {
+		switch s.As {
+		case "", AsEnv:
+		case AsFile:
+			if files++; files > MaxSecretFiles {
+				return r, invalid("secrets")
+			}
+		default:
+			return r, invalid("secrets")
+		}
 		if s.From == "" {
 			r.Secrets[i].From = s.Name
 		}

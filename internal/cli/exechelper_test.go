@@ -43,6 +43,21 @@ func childMain(mode string) {
 		time.Sleep(120 * time.Millisecond)
 		os.Stdout.WriteString(v[h:] + "\n")
 		fmt.Println("done")
+	case "leakfile": // the content of the file whose path is in env var arg, in the encodings of "leaks"
+		raw, _ := os.ReadFile(os.Getenv(arg))
+		v := strings.TrimSuffix(string(raw), "\n")
+		j, _ := json.Marshal(v)
+		fmt.Println("raw:" + v)
+		fmt.Println("b64:" + base64.StdEncoding.EncodeToString([]byte(v)))
+		fmt.Println("json:" + string(j[1:len(j)-1]))
+		fmt.Fprintln(os.Stderr, "err:"+v)
+		fmt.Println("done")
+	case "filepid-sleep": // arg is pidfile|VAR: writes the pid, prints the content of the file named by env var VAR, waits a minute
+		pidFile, name, _ := strings.Cut(arg, "|")
+		_ = os.WriteFile(pidFile, []byte(strconv.Itoa(os.Getpid())), 0o600)
+		raw, _ := os.ReadFile(os.Getenv(name))
+		fmt.Println("raw:" + strings.TrimSuffix(string(raw), "\n"))
+		time.Sleep(time.Minute)
 	case "utf16": // the value of env var arg as UTF-16LE (PowerShell 5.1 redirection), BOM first
 		out := []byte{0xFF, 0xFE}
 		for _, u := range utf16.Encode([]rune(os.Getenv(arg) + "\n")) {

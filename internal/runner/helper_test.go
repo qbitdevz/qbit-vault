@@ -1,7 +1,9 @@
 package runner
 
 import (
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -47,6 +49,14 @@ func helperMain(mode string) {
 		os.Stdout.WriteString("pre " + v[:h])
 		time.Sleep(150 * time.Millisecond)
 		os.Stdout.WriteString(v[h:] + " post\n")
+	case "filehash": // length and SHA-256 of the file named by env var arg
+		b, err := os.ReadFile(os.Getenv(arg))
+		if err != nil {
+			fmt.Println("read-error")
+			os.Exit(3)
+		}
+		sum := sha256.Sum256(b)
+		fmt.Printf("%d %s\n", len(b), hex.EncodeToString(sum[:]))
 	case "exit":
 		n, _ := strconv.Atoi(arg)
 		os.Exit(n)

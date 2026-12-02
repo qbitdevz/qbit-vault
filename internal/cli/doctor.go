@@ -40,6 +40,8 @@ func (g *globals) runDoctor() doctor.Report {
 		Env:      g.hostEnv(),
 		Registry: hostRegistry(g),
 		Prompt:   func() (string, error) { return describePrompt(g) },
+		// Leftover secret files of a crashed command (docs/STORAGE.md § run/).
+		RunMaxAge: runSweepAge,
 		Open: func() (doctor.Opened, error) {
 			s, err := g.openSessionQuiet()
 			switch {
