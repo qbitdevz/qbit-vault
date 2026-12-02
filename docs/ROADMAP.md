@@ -92,7 +92,7 @@ Dogfood round 1 (real use on Windows with Claude Code and Pi, `odd/tasks/dogfood
 
 `packages/qbit-vault-pi` is built and tested (vitest with a fake binary, a Go test that keeps its `secret-patterns.yaml` equal to `defaults/`, the `pi-extension` CI job). It is distributed as `pi-v*` git tags, not npm; `init` and `sync` print its install command for the Pi host and never run it. Scope decided in `odd/tasks/pi-extension.md` S2; reference in `GENTLE_SHELL_EXTENSION.md`.
 
-Built in v1: `/vault list|set|rm|revoke|audit|doctor` with completions, the footer status, paste interception with the shared pattern file, and the `session_shutdown` revoke. 0.2.0 adds the output and write guard on the built-in tools (`odd/tasks/output-guard.md`).
+Built in v1: `/vault list|set|rm|revoke|audit|doctor` with completions, the footer status, paste interception with the shared pattern file, and the `session_shutdown` revoke. 0.2.1 is the first version with the complete output and write guard on the built-in tools (`odd/tasks/output-guard.md`; 0.2.0 added it, 0.2.1 also checks the name of the file a write targets).
 
 Deferred (nothing here is promised for a date):
 
