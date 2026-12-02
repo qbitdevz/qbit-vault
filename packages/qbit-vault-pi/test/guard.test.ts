@@ -259,6 +259,8 @@ describe("S6 tool_call write guard", () => {
 			["an entry's newText", { path: "a", edits: [{ oldText: "a", newText: 42 }] }],
 			["an entry's newText object", { path: "a", edits: [{ oldText: "a", newText: { x: 1 } }] }],
 			["a top-level newText", { path: "a", oldText: "a", newText: 42 }],
+			["an entry's null newText", { path: "a", edits: [{ oldText: "a", newText: null }] }],
+			["a top-level null newText", { path: "a", oldText: "a", newText: null }],
 		])("fails closed on %s that is not text", async (_name, input) => {
 			useFake(none);
 			const pi = mockPi();
