@@ -55,7 +55,7 @@
 └─────────────────────────────────────────┘   └─────────────────────────────────┘
 ```
 
-Built today: the Go binary, the MCP server, the Claude Code and Codex hooks, the Pi / Gentle Shell extension `qbit-vault-pi` 0.2.3 (installed by the user from a git tag, not npm) and the registration of Claude Code, Codex and Pi / Gentle Shell (Pi through its MCP entry). The output and write guard (`hook post-bash`, `post-read`, `pre-write`) covers all three hosts. Releases are published (archives, SHA-256 `checksums.txt` with its Minisign signature, build provenance, the server image). Not built: the npm launcher, the Homebrew formula, in-terminal capture and a `bash` override in the Pi extension (see `ROADMAP.md`); OpenCode was dropped.
+Built today: the Go binary, the MCP server, the Claude Code and Codex hooks, the Pi / Gentle Shell extension `qbit-vault-pi` 0.2.4 (installed by the user from a git tag, not npm) and the registration of Claude Code, Codex and Pi / Gentle Shell (Pi through its MCP entry). The output and write guard (`hook post-bash`, `post-read`, `pre-write`) covers all three hosts. Releases are published (archives, SHA-256 `checksums.txt` with its Minisign signature, build provenance, the server image). Not built: the npm launcher, the Homebrew formula, in-terminal capture and a `bash` override in the Pi extension (see `ROADMAP.md`); OpenCode was dropped.
 
 With sync enabled, `internal/remote` talks HTTPS to **`qbit-vault-server`** (`cmd/qbit-vault-server`, `internal/server`): a self-hosted, zero-knowledge store of sealed vault versions, key envelopes, device public keys and audit anchors (`REMOTE_SYNC.md`). It is a separate deployment; the client stays daemon-free.
 

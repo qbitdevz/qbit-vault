@@ -218,6 +218,59 @@ describe("S6 tool_call write guard", () => {
 		expect(call!.stdin).not.toContain("OLD_");
 	});
 
+	describe("every edit input form Pi accepts is checked", () => {
+		const forms: Record<string, (t: string) => object> = {
+			"edits as a JSON array string": (t) => ({ path: "a", edits: JSON.stringify([{ oldText: "o", newText: t }]) }),
+			"edits as a JSON object string": (t) => ({ path: "a", edits: JSON.stringify({ oldText: "o", newText: t }) }),
+			"edits as a single object": (t) => ({ path: "a", edits: { oldText: "o", newText: t } }),
+			"top-level newText": (t) => ({ path: "a", oldText: "o", newText: t }),
+			"top-level newText next to edits": (t) => ({ path: "a", edits: [{ oldText: "x", newText: "fine" }], newText: t }),
+			"an unparseable edits string": (t) => ({ path: "a", edits: `not json ${t}` }),
+		};
+		it.each(Object.keys(forms))("blocks %s", async (name) => {
+			useFake(REDACT);
+			const pi = mockPi();
+			const { ctx } = mockCtx();
+			const result = await pi.emit("tool_call", callEvent("edit", forms[name]!(`x ${FIXTURE}`)), ctx);
+			expect(result).toEqual({ block: true, reason: DENY });
+			expect(JSON.stringify(result)).not.toContain(FIXTURE);
+		});
+
+		it("allows the clean versions of those forms", async () => {
+			const fake = useFake(none);
+			const pi = mockPi();
+			const { ctx } = mockCtx();
+			for (const name of Object.keys(forms)) {
+				expect(await pi.emit("tool_call", callEvent("edit", forms[name]!("fine")), ctx)).toBeUndefined();
+			}
+			expect(fake.calls().length).toBe(Object.keys(forms).length);
+		});
+
+		it.each([42, true, null])("fails closed on edits of the wrong shape (%s)", async (bad) => {
+			useFake(none);
+			const pi = mockPi();
+			const { ctx } = mockCtx();
+			const result = await pi.emit("tool_call", callEvent("edit", { path: "a", edits: bad }), ctx);
+			expect(result).toMatchObject({ block: true });
+			expect(result.reason).toContain("could not check this edit for secrets");
+		});
+
+		it.each([
+			["an entry's newText", { path: "a", edits: [{ oldText: "a", newText: 42 }] }],
+			["an entry's newText object", { path: "a", edits: [{ oldText: "a", newText: { x: 1 } }] }],
+			["a top-level newText", { path: "a", oldText: "a", newText: 42 }],
+			["an entry's null newText", { path: "a", edits: [{ oldText: "a", newText: null }] }],
+			["a top-level null newText", { path: "a", oldText: "a", newText: null }],
+		])("fails closed on %s that is not text", async (_name, input) => {
+			useFake(none);
+			const pi = mockPi();
+			const { ctx } = mockCtx();
+			const result = await pi.emit("tool_call", callEvent("edit", input), ctx);
+			expect(result).toMatchObject({ block: true });
+			expect(result.reason).toContain("could not check this edit for secrets");
+		});
+	});
+
 	it("allows a clean write and edit", async () => {
 		useFake(none);
 		const pi = mockPi();

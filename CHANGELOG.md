@@ -4,6 +4,10 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Security
+
+- `qbit-vault-pi` 0.2.4 (`pi-v0.2.4`; `odd/tasks/audit-2026-12.md`): the paste interception also guards input from another Pi frontend (`source: "rpc"`, typed by the user in an IDE or desktop app); only text injected by other extensions stays unguarded. The write guard now checks every form of edit input Pi's edit tool accepts: `edits` as an array, as one object or as a JSON string (an unparseable string is checked as written text), and top-level `newText`; an unsupported shape blocks the edit as unchecked.
+
 ## [1.8.0] - 2026-12-02
 
 The stable version after a full audit (`odd/tasks/audit-2026-12.md`): secrets handed to a command as a private file, a notice for secrets not used any more, and every audit finding fixed. **Upgrading a sync server behind a reverse proxy: set `QBV_SERVER_TRUST_PROXY=1`** (the compose files now default to 0).

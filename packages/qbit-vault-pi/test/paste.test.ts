@@ -65,11 +65,18 @@ describe("paste interception: pass through", () => {
 		expect(s.fake.calls()).toEqual([]);
 	});
 
-	it.each(["rpc", "extension"])("a %s input is never scanned", async (source) => {
+	it("an extension input is never scanned", async () => {
 		const s = setup();
-		expect(await s.input(`token ${TOKEN}`, source)).toEqual({ action: "continue" });
+		expect(await s.input(`token ${TOKEN}`, "extension")).toEqual({ action: "continue" });
 		expect(s.ui.select).not.toHaveBeenCalled();
 		expect(s.fake.calls()).toEqual([]);
+	});
+
+	it("an rpc input (typed in another frontend) is scanned like an interactive one", async () => {
+		const s = setup();
+		s.ui.select.mockResolvedValueOnce("Don't store, drop the message");
+		expect(await s.input(`token ${TOKEN}`, "rpc")).toEqual({ action: "handled" });
+		expect(s.ui.select).toHaveBeenCalledTimes(1);
 	});
 });
 
