@@ -348,3 +348,38 @@ func TestRunReportsCleanupFailure(t *testing.T) {
 		t.Fatalf("clean run: res=%+v err=%v", res, err)
 	}
 }
+
+// A write that fails partway is cleaned up; when that cleanup fails too, the
+// Result says so (the sweep removes the leftover later).
+func TestRunReportsCleanupFailureAfterAFailedWrite(t *testing.T) {
+	home := t.TempDir()
+	helper(t, "env", "")
+	oldW, oldR := writeFile, removePath
+	t.Cleanup(func() { writeFile, removePath = oldW, oldR })
+	n := 0
+	writeFile = func(p string, v secret.Secret) error {
+		if n++; n == 2 {
+			return errors.New("disk full")
+		}
+		return oldW(p, v)
+	}
+	two := map[string]secret.Secret{"A_FILE": secret.New("A", []byte(fileFixture)), "B_FILE": secret.New("B", []byte(fileFixture))}
+
+	removePath = func(string) error { return errors.New("denied") }
+	res, err := Run(context.Background(), fileSpec(t, home, two))
+	if !errors.Is(err, ErrRunDir) || res.Started || !res.CleanupFailed {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+	removePath = oldR
+	if _, err := SweepRunDirs(home, 0, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	assertGone(t, home)
+
+	n = 0
+	res, err = Run(context.Background(), fileSpec(t, home, two))
+	if !errors.Is(err, ErrRunDir) || res.CleanupFailed {
+		t.Fatalf("cleanup worked: res=%+v err=%v", res, err)
+	}
+	assertGone(t, home)
+}

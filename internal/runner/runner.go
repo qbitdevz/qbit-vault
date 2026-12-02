@@ -200,8 +200,9 @@ func run(ctx context.Context, s Spec, cleanupFailed *bool) (Result, error) {
 	prepare(cmd, path, args)
 
 	if len(s.Files) > 0 {
-		rf, err := writeRunFiles(s.Home, s.Files)
+		rf, left, err := writeRunFiles(s.Home, s.Files)
 		if err != nil {
+			*cleanupFailed = left
 			return Result{}, err
 		}
 		// Runs after the tree is gone on every path below.
