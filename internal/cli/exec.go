@@ -876,8 +876,9 @@ var startupEnv = map[string]bool{
 	"LD_ELF_HWCAP_MASK": true,
 }
 
-// startupEnvPrefixes are whole families of such names: the dynamic loader
-// macOS's loader (DYLD_) and exported bash functions (BASH_FUNC_).
+// startupEnvPrefixes are whole families of such names: macOS's loader
+// variables (DYLD_) and exported bash functions (BASH_FUNC_). The Linux
+// loader's LD_ variables are not a prefix here; startupEnv lists them one by one.
 var startupEnvPrefixes = []string{"DYLD_", "BASH_FUNC_"}
 
 // checkStartupEnv refuses an environment name that changes how a child starts

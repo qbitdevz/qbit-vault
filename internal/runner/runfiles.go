@@ -66,9 +66,8 @@ type runFiles struct {
 }
 
 // writeRunFiles creates <home>/run/<random>/ owner-only and one owner-only
-// file per entry, named by a counter. On failure it removes what it made.
-// writeRunFiles writes files under a new private run dir. On failure it wipes
-// and removes what it wrote; left reports that this cleanup failed too, so the
+// file per entry, named by a counter. On failure it wipes and removes what it
+// made; left reports that this cleanup failed too, so the
 // caller can say so (the sweep removes it later).
 func writeRunFiles(home string, files map[string]secret.Secret) (rf *runFiles, left bool, err error) {
 	var id [16]byte

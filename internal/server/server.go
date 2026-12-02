@@ -68,6 +68,8 @@ type Server struct {
 	locks map[string]*sync.Mutex
 	// inviteMu makes claiming an invite exclusive.
 	inviteMu sync.Mutex
+	// proxyWarn limits the missing-trust-proxy warning to one line.
+	proxyWarn sync.Once
 
 	nonces    map[string]nonceRec
 	tokens    map[string]tokenRec
@@ -179,12 +181,25 @@ func (s *Server) logged(h http.Handler) http.Handler {
 		sw := &statusWriter{ResponseWriter: w, code: 200}
 		r.Body = http.MaxBytesReader(w, r.Body, bodyCap(r))
 		s.sweep(start)
+		s.warnProxy(r)
 		h.ServeHTTP(sw, r)
 		pattern := r.Pattern
 		if pattern == "" {
 			pattern = r.Method + " (unrouted)"
 		}
 		fmt.Fprintf(s.cfg.Log, "%s %s %d %dms\n", start.UTC().Format(time.RFC3339), pattern, sw.code, s.cfg.Now().Sub(start).Milliseconds())
+	})
+}
+
+// warnProxy logs once per process that requests carry X-Forwarded-For while
+// no proxy is trusted: every client would share the proxy's address for the
+// rate limits. The line holds no address, header value or path.
+func (s *Server) warnProxy(r *http.Request) {
+	if s.cfg.TrustProxy != 0 || len(r.Header.Values("X-Forwarded-For")) == 0 {
+		return
+	}
+	s.proxyWarn.Do(func() {
+		fmt.Fprintln(s.cfg.Log, "warning: requests carry X-Forwarded-For, so the server sits behind a proxy; set QBV_SERVER_TRUST_PROXY=1 so rate limits see each client's own address")
 	})
 }
 
@@ -425,12 +440,17 @@ func (s *Server) createAccount(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "internal", "store failed")
 		return
 	}
-	if err := s.st.saveAccount(a); err != nil ||
-		writeFile(s.st.path("recovery", hash(in.Recovery.LookupID)), []byte(a.ID)) != nil {
+	if err := s.st.saveAccount(a); err != nil {
 		fail(w, 500, "internal", "store failed")
 		return
 	}
+	// The account lists the device now: the claim is no longer ours to undo.
 	claimedDevice = false
+	s.st.settleDevice(in.Device.ID)
+	if writeFile(s.st.path("recovery", hash(in.Recovery.LookupID)), []byte(a.ID)) != nil {
+		fail(w, 500, "internal", "store failed")
+		return
+	}
 	spent = true // single use
 	_ = os.Remove(claimed)
 	reply(w, 200, map[string]any{"account_id": a.ID, "version": 1})

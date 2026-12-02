@@ -23,6 +23,8 @@ type dialogState struct {
 	release               chan struct{} // closed: the user types the value
 	ended                 chan struct{} // closed when a bound context ended a dialog
 	endedOnce             sync.Once
+	returned              chan struct{} // closed when the first Secret call has returned to its caller
+	returnedOnce          sync.Once
 	answerDespiteCancel   bool // the user answers in the same instant the call is cancelled
 	boundContextsReceived int
 }
@@ -35,7 +37,7 @@ type blockingBackend struct {
 }
 
 func newBlocking() blockingBackend {
-	return blockingBackend{st: &dialogState{opened: make(chan string, 16), release: make(chan struct{}), ended: make(chan struct{})}}
+	return blockingBackend{st: &dialogState{opened: make(chan string, 16), release: make(chan struct{}), ended: make(chan struct{}), returned: make(chan struct{})}}
 }
 
 func (blockingBackend) Name() string { return "fake" }
@@ -54,7 +56,12 @@ func (b blockingBackend) Secret(req prompt.SecretRequest) (secret.Secret, error)
 	st.active++
 	st.maxActive = max(st.maxActive, st.active)
 	st.mu.Unlock()
-	defer func() { st.mu.Lock(); st.active--; st.mu.Unlock() }()
+	defer func() {
+		st.mu.Lock()
+		st.active--
+		st.mu.Unlock()
+		st.returnedOnce.Do(func() { close(st.returned) })
+	}()
 	st.opened <- req.Name
 	ctx := b.ctx
 	if ctx == nil {
@@ -202,8 +209,12 @@ func TestMCPCancelClosesTheDialogAndStoresNothing(t *testing.T) {
 			}
 			s.send(cancelCall(10))
 			waitChan(t, b.st.ended, "the dialog ending with the call")
-			// finish waits for the server to stop, which is when a wrong
-			// handler would have finished storing: no fixed sleep needed.
+			// finish() only waits for the server loop to stop, not for an
+			// in-flight handler. So wait for the dialog call to return to the
+			// handler, then for a ping answered after it, before asserting
+			// that nothing was stored.
+			waitChan(t, b.st.returned, "the dialog call returning")
+			s.barrier(11)
 			out, errs := s.finish()
 
 			if w.snapshot() != before {

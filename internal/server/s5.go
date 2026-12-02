@@ -197,6 +197,7 @@ func (s *Server) approvePairing(w http.ResponseWriter, r *http.Request, c caller
 		fail(w, 500, "internal", "store failed")
 		return
 	}
+	s.st.settleDevice(p.DeviceID)
 	p.Status, p.AccountID, p.Envelope, p.Issuer, p.IssuerSignPub = "approved", a.ID, in.Envelope, c.device, a.Devices[c.device].SignPub
 	if err := writeJSON(s.pairingPath(code), p); err != nil {
 		fail(w, 500, "internal", "store failed")
@@ -303,6 +304,7 @@ func (s *Server) recoveryDevice(w http.ResponseWriter, r *http.Request, c caller
 		fail(w, 500, "internal", "store failed")
 		return
 	}
+	s.st.settleDevice(in.Device.ID)
 	s.mu.Lock()
 	delete(s.tokens, c.token) // one device per recovery token
 	s.mu.Unlock()
