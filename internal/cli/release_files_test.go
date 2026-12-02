@@ -108,13 +108,20 @@ func TestReleaseWorkflowPublishesTheServerImage(t *testing.T) {
 		"platforms: linux/amd64,linux/arm64",
 		"file: deploy/Dockerfile",
 		"push: true",
-		"ghcr.io/qbitdevz/qbit-vault-server:${{ github.ref_name }}",
-		"ghcr.io/qbitdevz/qbit-vault-server:latest",
+		"ghcr.io/qbitdevz/qbit-vault-server:${GITHUB_REF_NAME}",
+		"tags: ${{ steps.tags.outputs.list }}",
 		"VERSION=${{ github.ref_name }}",
 	} {
 		if !strings.Contains(job, want) {
 			t.Errorf("server-image job lacks %q", want)
 		}
+	}
+	// A2: :latest only for a final release; a pre-release tag has a '-'.
+	if strings.Count(job, "qbit-vault-server:latest") != 1 {
+		t.Error("server-image must name :latest exactly once")
+	}
+	if !regexp.MustCompile(`(?s)case "\$\{GITHUB_REF_NAME\}" in\s+\*-\*\) ;;\s+\*\) echo "ghcr\.io/qbitdevz/qbit-vault-server:latest" ;;`).MatchString(job) {
+		t.Error("server-image must add :latest only for tags without '-'")
 	}
 	// Only the two permissions the job needs; nothing that can write code or
 	// sign attestations.
@@ -388,6 +395,28 @@ func TestReleaseWorkflowTriggersOnlyOnVersionTags(t *testing.T) {
 	for _, bad := range []string{"workflow_dispatch", "pull_request", "branches:"} {
 		if strings.Contains(w, bad) {
 			t.Errorf("release.yml contains %q", bad)
+		}
+	}
+}
+
+// A7: the Dockerfile is built on pull requests; A8: base images by digest;
+// A5: the compose files do not trust a proxy unless told to; A12: internal/cli
+// has its own, longer timeout.
+func TestAuditHardeningPins(t *testing.T) {
+	ci := repoFile(t, ".github", "workflows", "ci.yml")
+	if !strings.Contains(ci, "file: deploy/Dockerfile") || !strings.Contains(ci, "push: false") || !strings.Contains(ci, "github.event_name == 'pull_request'") {
+		t.Error("ci.yml must build deploy/Dockerfile without pushing on pull requests")
+	}
+	if !strings.Contains(ci, "-timeout 60m") || !strings.Contains(ci, "grep -v '/internal/cli$'") {
+		t.Error("ci.yml must run internal/cli apart with -timeout 60m")
+	}
+	from := regexp.MustCompile(`(?m)^FROM \S+@sha256:[0-9a-f]{64}`)
+	if n := len(from.FindAllString(repoFile(t, "deploy", "Dockerfile"), -1)); n != 2 {
+		t.Errorf("Dockerfile pins %d base images by digest, want 2", n)
+	}
+	for _, f := range []string{"compose.yaml", "compose.image.yaml"} {
+		if !strings.Contains(repoFile(t, "deploy", f), "QBV_SERVER_TRUST_PROXY: ${QBV_SERVER_TRUST_PROXY:-0}") {
+			t.Errorf("%s must default QBV_SERVER_TRUST_PROXY to 0", f)
 		}
 	}
 }

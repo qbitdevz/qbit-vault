@@ -135,6 +135,20 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - name: image tags
+        id: tags
+        # :latest only for a final release; a pre-release (tag with '-') gets
+        # just its own version tag.
+        run: |
+          {
+            echo "list<<EOF"
+            echo "ghcr.io/qbitdevz/qbit-vault-server:${GITHUB_REF_NAME}"
+            case "${GITHUB_REF_NAME}" in
+              *-*) ;;
+              *) echo "ghcr.io/qbitdevz/qbit-vault-server:latest" ;;
+            esac
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -143,6 +157,4 @@ jobs:
           push: true
           build-args: |
             VERSION=${{ github.ref_name }}
-          tags: |
-            ghcr.io/qbitdevz/qbit-vault-server:${{ github.ref_name }}
-            ghcr.io/qbitdevz/qbit-vault-server:latest
+          tags: ${{ steps.tags.outputs.list }}
