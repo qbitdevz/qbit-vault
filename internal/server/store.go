@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // The store is files under the data directory (REMOTE_SYNC.md § 10): every
@@ -43,7 +44,16 @@ type account struct {
 	Devices    map[string]deviceRec `json:"devices"`
 }
 
-type store struct{ dir string }
+type store struct {
+	dir string
+	// devMu makes "is this device id free" and "index it" one step, so two
+	// requests carrying one device id (under different account locks) cannot
+	// both pass the check.
+	devMu sync.Mutex
+	// pendingDev holds device ids claimed by a request that has not saved its
+	// account yet, so a concurrent claim does not mistake them for stale.
+	pendingDev map[string]bool
+}
 
 func (s *store) path(parts ...string) string {
 	return filepath.Join(append([]string{s.dir}, parts...)...)
@@ -122,12 +132,47 @@ func (s *store) accountOfDevice(device string) (string, error) {
 	return strings.TrimSpace(string(b)), nil
 }
 
+// claimDevice indexes device under accountID when no account holds it yet;
+// false means it is taken (or the index cannot be written). An index entry
+// whose account record does not exist (a crash between claim and save) is
+// free and is taken over, unless a request in this process still holds it.
+// The caller ends the claim: settleDevice once its account is saved, or
+// unindexDevice when a step before the save fails.
+func (s *store) claimDevice(device, accountID string) bool {
+	s.devMu.Lock()
+	defer s.devMu.Unlock()
+	if s.pendingDev[device] {
+		return false
+	}
+	if holder, err := s.accountOfDevice(device); err == nil && holder != "" {
+		if _, serr := os.Stat(s.path("accounts", holder, "account.json")); serr == nil {
+			return false
+		}
+	}
+	if s.indexDevice(device, accountID) != nil {
+		return false
+	}
+	if s.pendingDev == nil {
+		s.pendingDev = map[string]bool{}
+	}
+	s.pendingDev[device] = true
+	return true
+}
+
+// settleDevice ends a claim whose account was saved: the index entry stays.
+func (s *store) settleDevice(device string) {
+	s.devMu.Lock()
+	delete(s.pendingDev, device)
+	s.devMu.Unlock()
+}
+
 func (s *store) indexDevice(device, accountID string) error {
 	return writeFile(s.path("devices", device), []byte(accountID))
 }
 
 func (s *store) unindexDevice(device string) {
 	_ = os.Remove(s.path("devices", device))
+	s.settleDevice(device)
 }
 
 // markRevoked remembers that a device was revoked, by the hash of its id,
@@ -141,6 +186,10 @@ func (s *store) isRevoked(device string) bool {
 	return err == nil
 }
 
+// putVersion writes one version file; it overwrites a file of the same
+// version. When saveAccount fails after putVersion, that file stays orphaned
+// (the account still points at the older version) and the client's retry,
+// which targets the same version number, overwrites it.
 func (s *store) putVersion(id string, version int64, blob string) error {
 	if err := writeFile(s.path("accounts", id, "vault", fmt.Sprintf("%020d.json", version)), []byte(blob)); err != nil {
 		return err

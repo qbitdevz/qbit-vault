@@ -121,8 +121,18 @@ type Record struct {
 // now is the clock; tests pin it.
 var now = time.Now
 
-// lockOpts bounds the wait for audit.lock.
-var lockOpts = lockfile.Options{}
+// lockOpts bounds the wait for audit.lock. The wait is longer than the
+// lockfile default so that a slow or loaded machine (a Windows CI runner with
+// several processes appending) does not turn contention into a lost record;
+// it stays under the stale age, so a live holder is never broken.
+var lockOpts = lockfile.Options{Timeout: 20 * time.Second}
+
+// lockError is the failure to take audit.lock. Its text is fixed; Unwrap
+// gives the class (lockfile.ErrBusy for a wait that ran out).
+type lockError struct{ cause error }
+
+func (lockError) Error() string   { return "audit: cannot take the audit lock" }
+func (e lockError) Unwrap() error { return e.cause }
 
 func sum(b []byte) string {
 	h := sha256.Sum256(b)
@@ -180,7 +190,7 @@ func Append(home string, r Record) error {
 		if errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("audit: %w", os.ErrNotExist)
 		}
-		return errors.New("audit: cannot take the audit lock")
+		return lockError{cause: err}
 	}
 	defer release()
 

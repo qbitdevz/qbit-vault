@@ -19,6 +19,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"os"
 	"regexp"
 	"strconv"
@@ -67,6 +68,8 @@ type Server struct {
 	locks map[string]*sync.Mutex
 	// inviteMu makes claiming an invite exclusive.
 	inviteMu sync.Mutex
+	// proxyWarn limits the missing-trust-proxy warning to one line.
+	proxyWarn sync.Once
 
 	nonces    map[string]nonceRec
 	tokens    map[string]tokenRec
@@ -97,6 +100,11 @@ func New(cfg Config) (*Server, error) {
 	origin, err := remote.NormalizeOrigin(cfg.PublicURL)
 	if err != nil {
 		return nil, errors.New("server: the public URL must be http(s)://host")
+	}
+	if u, perr := url.Parse(origin); perr == nil && u.Scheme == "http" {
+		if h := u.Hostname(); h != "localhost" && h != "127.0.0.1" && h != "::1" {
+			return nil, errors.New("server: a plain http:// public URL is only allowed for localhost; clients refuse it, use the https:// origin of the proxy")
+		}
 	}
 	cfg.PublicURL = origin
 	if err := os.MkdirAll(cfg.Data, 0o700); err != nil {
@@ -173,12 +181,25 @@ func (s *Server) logged(h http.Handler) http.Handler {
 		sw := &statusWriter{ResponseWriter: w, code: 200}
 		r.Body = http.MaxBytesReader(w, r.Body, bodyCap(r))
 		s.sweep(start)
+		s.warnProxy(r)
 		h.ServeHTTP(sw, r)
 		pattern := r.Pattern
 		if pattern == "" {
 			pattern = r.Method + " (unrouted)"
 		}
 		fmt.Fprintf(s.cfg.Log, "%s %s %d %dms\n", start.UTC().Format(time.RFC3339), pattern, sw.code, s.cfg.Now().Sub(start).Milliseconds())
+	})
+}
+
+// warnProxy logs once per process that requests carry X-Forwarded-For while
+// no proxy is trusted: every client would share the proxy's address for the
+// rate limits. The line holds no address, header value or path.
+func (s *Server) warnProxy(r *http.Request) {
+	if s.cfg.TrustProxy != 0 || len(r.Header.Values("X-Forwarded-For")) == 0 {
+		return
+	}
+	s.proxyWarn.Do(func() {
+		fmt.Fprintln(s.cfg.Log, "warning: requests carry X-Forwarded-For, so the server sits behind a proxy; set QBV_SERVER_TRUST_PROXY=1 so rate limits see each client's own address")
 	})
 }
 
@@ -397,14 +418,20 @@ func (s *Server) createAccount(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, "conflict", "account exists")
 		return
 	}
-	if _, err := s.st.accountOfDevice(in.Device.ID); err == nil {
-		fail(w, 409, "conflict", "device exists")
-		return
-	}
 	if s.lookupTaken(in.Recovery.LookupID, in.AccountID) {
 		fail(w, 409, "conflict", "recovery key not usable")
 		return
 	}
+	if !s.st.claimDevice(in.Device.ID, in.AccountID) {
+		fail(w, 409, "conflict", "device exists")
+		return
+	}
+	claimedDevice := true
+	defer func() {
+		if claimedDevice {
+			s.st.unindexDevice(in.Device.ID)
+		}
+	}()
 	now := s.cfg.Now().UTC().Format(time.RFC3339)
 	a := &account{ID: in.AccountID, CreatedAt: now, Version: 1, Generation: 1,
 		Recovery: recoveryRec{LookupID: in.Recovery.LookupID, AuthHash: hash(in.Recovery.Auth), Envelope: in.Recovery.Envelope},
@@ -413,8 +440,14 @@ func (s *Server) createAccount(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "internal", "store failed")
 		return
 	}
-	if err := s.st.saveAccount(a); err != nil || s.st.indexDevice(in.Device.ID, a.ID) != nil ||
-		writeFile(s.st.path("recovery", hash(in.Recovery.LookupID)), []byte(a.ID)) != nil {
+	if err := s.st.saveAccount(a); err != nil {
+		fail(w, 500, "internal", "store failed")
+		return
+	}
+	// The account lists the device now: the claim is no longer ours to undo.
+	claimedDevice = false
+	s.st.settleDevice(in.Device.ID)
+	if writeFile(s.st.path("recovery", hash(in.Recovery.LookupID)), []byte(a.ID)) != nil {
 		fail(w, 500, "internal", "store failed")
 		return
 	}
@@ -617,6 +650,7 @@ func (s *Server) deleteSelf(w http.ResponseWriter, _ *http.Request, c caller) {
 		return
 	}
 	s.st.unindexDevice(c.device)
+	_ = s.st.markRevoked(c.device) // like rekey: its next login is told device_revoked
 	s.dropTokens(c.device)
 	reply(w, 200, map[string]any{"deleted": true})
 }

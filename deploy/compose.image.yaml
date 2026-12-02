@@ -13,12 +13,16 @@ services:
     pull_policy: always
     environment:
       QBV_SERVER_PUBLIC_URL: ${QBV_SERVER_PUBLIC_URL:?set the https:// origin clients use}
+      # Default 0: the connection's address only, safe when the server is
+      # reached directly. Set 1 when it sits behind a reverse proxy that sets
+      # X-Forwarded-For (Dokploy/Traefik, Caddy, nginx); with 0 behind a proxy
+      # every client shares the proxy's rate-limit bucket.
       # How many proxies are in front of the server (the client IP for rate
       # limits is the Nth X-Forwarded-For entry from the right). 1: one proxy,
       # or Cloudflare + Traefik where Traefik does not trust Cloudflare. 2:
       # Cloudflare + Traefik with Cloudflare's ranges in Traefik's
       # forwardedHeaders.trustedIPs. 0: reached directly.
-      QBV_SERVER_TRUST_PROXY: ${QBV_SERVER_TRUST_PROXY:-1}
+      QBV_SERVER_TRUST_PROXY: ${QBV_SERVER_TRUST_PROXY:-0}
       # Optional first invite for a server with no account yet (at least 24
       # characters, 12 of them different; ignored once an account exists; never
       # logged). Remove it after registering.

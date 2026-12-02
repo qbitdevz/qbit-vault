@@ -44,13 +44,22 @@ jobs:
         run: go vet ./...
       - name: build
         run: go build ./...
-      - name: test
+      - name: test (all but internal/cli)
         run: |
           mkdir -p ci-logs
           flags=""
           if [ "${{ matrix.os }}" = "ubuntu-latest" ]; then flags="-race"; fi
           set -o pipefail
-          go test -v -count=1 -timeout 30m $flags ./... 2>&1 | tee ci-logs/go-test.log
+          go test -v -count=1 -timeout 30m $flags $(go list ./... | grep -v '/internal/cli$') 2>&1 | tee ci-logs/go-test.log
+      # internal/cli alone takes about 17 minutes, so it has its own, larger
+      # timeout instead of sharing the 30 minutes of the rest.
+      - name: test (internal/cli)
+        run: |
+          mkdir -p ci-logs
+          flags=""
+          if [ "${{ matrix.os }}" = "ubuntu-latest" ]; then flags="-race"; fi
+          set -o pipefail
+          go test -v -count=1 -timeout 60m $flags ./internal/cli 2>&1 | tee ci-logs/go-test-cli.log
       - name: leak grep
         if: always()
         run: go run ./tools/leakgrep ci-logs
@@ -76,14 +85,33 @@ jobs:
           go-version: stable
       - name: vet
         run: go vet ./...
-      - name: test
+      - name: test (all but internal/cli)
         run: |
           mkdir -p ci-logs
           set -o pipefail
-          go test -count=1 -timeout 30m ./... 2>&1 | tee ci-logs/go-test.log
+          go test -count=1 -timeout 30m $(go list ./... | grep -v '/internal/cli$') 2>&1 | tee ci-logs/go-test.log
+      - name: test (internal/cli)
+        run: |
+          mkdir -p ci-logs
+          set -o pipefail
+          go test -count=1 -timeout 60m ./internal/cli 2>&1 | tee ci-logs/go-test-cli.log
       - name: leak grep
         if: always()
         run: go run ./tools/leakgrep ci-logs
+
+  # The sync server image (deploy/Dockerfile) is built on every pull request,
+  # without pushing, so a broken Dockerfile shows up before a release tag.
+  server-image:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: deploy/Dockerfile
+          push: false
 
   # The Pi / Gentle Shell extension (packages/qbit-vault-pi): typecheck, build
   # and test with its own Node toolchain. The package holds no Go code, so the

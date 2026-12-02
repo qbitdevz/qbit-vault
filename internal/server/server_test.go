@@ -247,7 +247,7 @@ func TestDevicesAndLogout(t *testing.T) {
 	if code, m := c.do("GET", "/v1/vault", nil); code != 401 {
 		t.Fatalf("token after logout: %d %v", code, m)
 	}
-	if code, _ := c.do("POST", "/v1/auth/challenge", map[string]any{"device_id": d.id}); code != 401 {
+	if code, _ := c.do("POST", "/v1/auth/challenge", map[string]any{"device_id": d.id}); code != 403 {
 		t.Fatalf("deleted device can still log in: %d", code)
 	}
 }

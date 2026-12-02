@@ -186,16 +186,18 @@ func (s *Server) approvePairing(w http.ResponseWriter, r *http.Request, c caller
 		fail(w, 409, "conflict", "device limit reached")
 		return
 	}
-	if _, err := s.st.accountOfDevice(p.DeviceID); err == nil {
+	if !s.st.claimDevice(p.DeviceID, a.ID) {
 		fail(w, 409, "conflict", "device exists")
 		return
 	}
 	now := s.cfg.Now().UTC().Format(time.RFC3339)
 	a.Devices[p.DeviceID] = deviceRec{SignPub: p.SignPub, BoxPub: p.BoxPub, CreatedAt: now, KeyEnvelope: in.Envelope, Generation: a.Generation}
-	if s.st.saveAccount(a) != nil || s.st.indexDevice(p.DeviceID, a.ID) != nil {
+	if s.st.saveAccount(a) != nil {
+		s.st.unindexDevice(p.DeviceID)
 		fail(w, 500, "internal", "store failed")
 		return
 	}
+	s.st.settleDevice(p.DeviceID)
 	p.Status, p.AccountID, p.Envelope, p.Issuer, p.IssuerSignPub = "approved", a.ID, in.Envelope, c.device, a.Devices[c.device].SignPub
 	if err := writeJSON(s.pairingPath(code), p); err != nil {
 		fail(w, 500, "internal", "store failed")
@@ -291,16 +293,18 @@ func (s *Server) recoveryDevice(w http.ResponseWriter, r *http.Request, c caller
 		fail(w, 404, "not_found", "no account")
 		return
 	}
-	if _, err := s.st.accountOfDevice(in.Device.ID); err == nil || len(a.Devices) >= maxDevices {
+	if len(a.Devices) >= maxDevices || !s.st.claimDevice(in.Device.ID, a.ID) {
 		fail(w, 409, "conflict", "device exists or limit reached")
 		return
 	}
 	a.Devices[in.Device.ID] = deviceRec{SignPub: in.Device.SignPub, BoxPub: in.Device.BoxPub,
 		CreatedAt: s.cfg.Now().UTC().Format(time.RFC3339), KeyEnvelope: in.KeyEnvelope, Generation: a.Generation}
-	if s.st.saveAccount(a) != nil || s.st.indexDevice(in.Device.ID, a.ID) != nil {
+	if s.st.saveAccount(a) != nil {
+		s.st.unindexDevice(in.Device.ID)
 		fail(w, 500, "internal", "store failed")
 		return
 	}
+	s.st.settleDevice(in.Device.ID)
 	s.mu.Lock()
 	delete(s.tokens, c.token) // one device per recovery token
 	s.mu.Unlock()

@@ -136,7 +136,7 @@ Every command, flag and exit code: [docs/CLI.md](docs/CLI.md). Most commands tak
 
 ## Supported agents
 
-Every agent gets the MCP server and the `qbit-vault` skill; Claude Code and Codex also get hooks (the output and write guard), and only Claude Code gets deny rules; Pi gets the same guard from its extension. The skill is kept current by `qbit-vault sync`, which the install scripts run after every upgrade.
+Every agent gets the MCP server and the `qbit-vault` skill; Claude Code and Codex also get hooks (the output and write guard; Codex runs its hooks only after you trust them in `/hooks`), and only Claude Code gets deny rules; Pi gets the same guard from its extension. The skill is kept current by `qbit-vault sync`, which the install scripts run after every upgrade.
 
 | Agent | MCP tools | Skill | Hooks | Deny rules | Notes |
 | --- | --- | --- | --- | --- | --- |

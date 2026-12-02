@@ -23,6 +23,8 @@ type dialogState struct {
 	release               chan struct{} // closed: the user types the value
 	ended                 chan struct{} // closed when a bound context ended a dialog
 	endedOnce             sync.Once
+	returned              chan struct{} // closed when the first Secret call has returned to its caller
+	returnedOnce          sync.Once
 	answerDespiteCancel   bool // the user answers in the same instant the call is cancelled
 	boundContextsReceived int
 }
@@ -35,7 +37,7 @@ type blockingBackend struct {
 }
 
 func newBlocking() blockingBackend {
-	return blockingBackend{st: &dialogState{opened: make(chan string, 16), release: make(chan struct{}), ended: make(chan struct{})}}
+	return blockingBackend{st: &dialogState{opened: make(chan string, 16), release: make(chan struct{}), ended: make(chan struct{}), returned: make(chan struct{})}}
 }
 
 func (blockingBackend) Name() string { return "fake" }
@@ -54,7 +56,12 @@ func (b blockingBackend) Secret(req prompt.SecretRequest) (secret.Secret, error)
 	st.active++
 	st.maxActive = max(st.maxActive, st.active)
 	st.mu.Unlock()
-	defer func() { st.mu.Lock(); st.active--; st.mu.Unlock() }()
+	defer func() {
+		st.mu.Lock()
+		st.active--
+		st.mu.Unlock()
+		st.returnedOnce.Do(func() { close(st.returned) })
+	}()
 	st.opened <- req.Name
 	ctx := b.ctx
 	if ctx == nil {
@@ -91,6 +98,8 @@ type mcpConn struct {
 	out  *syncBuf
 	errb *syncBuf
 	done chan int
+
+	polledRedactions int // redactions reported by pollJob's status calls
 }
 
 func (w *world) startMCP() *mcpConn {
@@ -123,6 +132,15 @@ func (s *mcpConn) waitFor(sub string) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+}
+
+// barrier sends a request that needs no tool and waits for its answer, so
+// everything sent before it has been read by the server. It replaces a fixed
+// sleep before an assertion that something did not happen.
+func (s *mcpConn) barrier(id int) {
+	s.t.Helper()
+	s.send(`{"jsonrpc":"2.0","id":` + itoa(id) + `,"method":"ping"}`)
+	s.waitFor(`"id":` + itoa(id) + `,`)
 }
 
 // finish closes the stream as a host does and returns what the server wrote.
@@ -191,7 +209,12 @@ func TestMCPCancelClosesTheDialogAndStoresNothing(t *testing.T) {
 			}
 			s.send(cancelCall(10))
 			waitChan(t, b.st.ended, "the dialog ending with the call")
-			time.Sleep(300 * time.Millisecond) // let a wrong handler finish storing
+			// finish() only waits for the server loop to stop, not for an
+			// in-flight handler. So wait for the dialog call to return to the
+			// handler, then for a ping answered after it, before asserting
+			// that nothing was stored.
+			waitChan(t, b.st.returned, "the dialog call returning")
+			s.barrier(11)
 			out, errs := s.finish()
 
 			if w.snapshot() != before {
@@ -225,7 +248,7 @@ func TestMCPOneDialogAtATime(t *testing.T) {
 
 	s.send(requestCall(10, "A", ""), requestCall(11, "B", ""), requestCall(12, "C", ""))
 	first := waitChan(t, b.st.opened, "the first dialog")
-	time.Sleep(300 * time.Millisecond)
+	s.barrier(90) // the server has taken the three calls: a wrong second dialog would be open by now
 	if n := len(b.st.opened); n != 0 {
 		t.Fatalf("%d more dialogs opened while the first was open", n)
 	}
@@ -239,7 +262,7 @@ func TestMCPOneDialogAtATime(t *testing.T) {
 		}
 	}
 	s.send(cancelCall(waiting[cancelled]))
-	time.Sleep(100 * time.Millisecond)
+	s.barrier(91)       // the cancellation was read before the user answers
 	close(b.st.release) // the user answers whatever is open
 	var opened []string
 	opened = append(opened, first)
@@ -303,7 +326,6 @@ func TestMCPProgressWhileTheDialogIsOpen(t *testing.T) {
 
 	s.send(requestCall(11, "B", ""))
 	waitChan(t, b.st.opened, "the second dialog")
-	time.Sleep(200 * time.Millisecond)
 	s.waitFor(`"id":11,`)
 	out, errs := s.finish()
 	if strings.Contains(out, `"progressToken":"tok-B"`) || strings.Count(out, "notifications/progress") == 0 {

@@ -106,9 +106,18 @@ func Restore(home, id string, key secret.Secret) error {
 			return err
 		}
 		defer clear(pt)
-		if _, err := decodeBody(pt, ""); err != nil {
+		b, err := decodeBody(pt, "")
+		if err != nil {
 			return err
 		}
+		// decodeBody pruned the expired previous values in memory: seal that
+		// body, not the snapshot's raw plaintext (STORAGE.md § Previous value).
+		// The index of the decoded body as "before" keeps every stamp as it is.
+		clean, err := encodeBody(b, b.index())
+		if err != nil {
+			return corrupt("cannot re-encode the backup")
+		}
+		defer clear(clean)
 		st, err := loadState(home)
 		if err != nil {
 			if st, err = loadState(snap); err != nil {
@@ -125,7 +134,7 @@ func Restore(home, id string, key secret.Secret) error {
 		if created == "" {
 			created = time.Now().UTC().Format(time.RFC3339)
 		}
-		return v.st.sealNext(st, created, floor, pt)
+		return v.st.sealNext(st, created, floor, clean)
 	})
 }
 

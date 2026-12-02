@@ -348,3 +348,39 @@ func TestBackupRestoreAndRekeyKeepThePreviousValue(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A1 (audit-2026-12): Restore seals the pruned body, so an expired previous
+// value does not come back to disk (STORAGE.md § Previous value).
+func TestRestoreDoesNotBringBackAnExpiredPreviousValue(t *testing.T) {
+	clk := pinClock(t, t0)
+	v, home := newVault(t)
+	mustPut(t, v, Global(), "OLD_KEY", rec("TESTSECRET_old1"))
+	mustPut(t, v, Global(), "OLD_KEY", rec("TESTSECRET_old2")) // previous: old1 at t0
+	*clk = t0.Add(PreviousRetention - time.Hour)
+	mustPut(t, v, Global(), "NEW_KEY", rec("TESTSECRET_new1"))
+	mustPut(t, v, Global(), "NEW_KEY", rec("TESTSECRET_new2")) // previous: new1, unexpired later
+	mustPut(t, v, Global(), "Z_KEY", rec("TESTSECRET_z"))      // snapshot holds both previous values
+	ids := backupsOf(t, home)
+	*clk = t0.Add(PreviousRetention + time.Hour) // OLD's previous expired, NEW's still live
+
+	if err := Restore(home, ids[len(ids)-1], testKey(1)); err != nil {
+		t.Fatal(err)
+	}
+	v2, err := Open(home, testKey(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := plainBody(t, v2)
+	if strings.Contains(body, "TESTSECRET_old1") {
+		t.Fatal("the expired previous value was sealed back into the vault")
+	}
+	if !strings.Contains(body, "TESTSECRET_new1") {
+		t.Fatal("the unexpired previous value was lost")
+	}
+	if _, _, ok := previousOf(t, v2, "OLD_KEY"); ok {
+		t.Fatal("expired previous is listed")
+	}
+	if val, _, ok := previousOf(t, v2, "NEW_KEY"); !ok || val != "TESTSECRET_new1" {
+		t.Fatalf("unexpired previous = %q ok=%v", val, ok)
+	}
+}

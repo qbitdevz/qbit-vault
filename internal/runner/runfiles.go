@@ -66,30 +66,31 @@ type runFiles struct {
 }
 
 // writeRunFiles creates <home>/run/<random>/ owner-only and one owner-only
-// file per entry, named by a counter. On failure it removes what it made.
-func writeRunFiles(home string, files map[string]secret.Secret) (*runFiles, error) {
+// file per entry, named by a counter. On failure it wipes and removes what it
+// made; left reports that this cleanup failed too, so the
+// caller can say so (the sweep removes it later).
+func writeRunFiles(home string, files map[string]secret.Secret) (rf *runFiles, left bool, err error) {
 	var id [16]byte
 	if _, err := rand.Read(id[:]); err != nil {
-		return nil, ErrRunDir
+		return nil, false, ErrRunDir
 	}
 	base := filepath.Join(home, RunSubdir)
 	if err := os.MkdirAll(base, 0o700); err != nil {
-		return nil, ErrRunDir
+		return nil, false, ErrRunDir
 	}
 	if err := perm.EnsureDir(base); err != nil {
-		return nil, ErrRunDir
+		return nil, false, ErrRunDir
 	}
 	dir, err := filepath.Abs(filepath.Join(base, hex.EncodeToString(id[:])))
 	if err != nil {
-		return nil, ErrRunDir
+		return nil, false, ErrRunDir
 	}
 	if err := os.Mkdir(dir, 0o700); err != nil {
-		return nil, ErrRunDir
+		return nil, false, ErrRunDir
 	}
-	rf := &runFiles{dir: dir}
+	rf = &runFiles{dir: dir}
 	if err := perm.EnsureDir(dir); err != nil {
-		rf.cleanup()
-		return nil, ErrRunDir
+		return nil, !rf.cleanup(), ErrRunDir
 	}
 	names := make([]string, 0, len(files))
 	for n := range files {
@@ -100,13 +101,15 @@ func writeRunFiles(home string, files map[string]secret.Secret) (*runFiles, erro
 		p := filepath.Join(dir, strconv.Itoa(i))
 		rf.paths = append(rf.paths, p)
 		rf.env = append(rf.env, n+"="+p)
-		if err := writeOne(p, files[n]); err != nil {
-			rf.cleanup()
-			return nil, ErrRunDir
+		if err := writeFile(p, files[n]); err != nil {
+			return nil, !rf.cleanup(), ErrRunDir
 		}
 	}
-	return rf, nil
+	return rf, false, nil
 }
+
+// writeFile is writeOne; tests replace it to make a write fail.
+var writeFile = writeOne
 
 // writeOne creates the file empty, makes it owner-only, and only then writes.
 func writeOne(path string, v secret.Secret) error {

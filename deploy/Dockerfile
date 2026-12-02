@@ -2,7 +2,7 @@
 # qbit-vault-server: zero-knowledge sync server (docs/REMOTE_SYNC.md § 10).
 # Build from the repository root: docker build -f deploy/Dockerfile .
 
-FROM golang:1.26-bookworm AS build
+FROM golang:1.26-bookworm@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52 AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
@@ -13,7 +13,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 RUN mkdir -p /out/data && chmod 0700 /out/data
 
 # Static binary on distroless: no shell, no package manager, non-root (65532).
-FROM gcr.io/distroless/static-debian12:nonroot
+FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
 # Links the published image to its repository on GitHub (ghcr shows it under
 # the repository and takes its description and license from these labels).
 LABEL org.opencontainers.image.source="https://github.com/qbitdevz/qbit-vault" \

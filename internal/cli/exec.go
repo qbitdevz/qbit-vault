@@ -431,6 +431,13 @@ type execRun struct {
 // releases what it took (nothing is claimed after a failure) and the error is
 // the refusal. With a nil error the caller owns the result.
 func (g *globals) prepareExec(stderr io.Writer, p execPlan) (x *execRun, err error) {
+	// The CLI and the broker both come through here: neither may inject a
+	// name that changes how the child starts (A4).
+	for _, sc := range p.secrets {
+		if err := checkStartupEnv(sc.env); err != nil {
+			return nil, err
+		}
+	}
 	s, err := g.openSession()
 	if err != nil {
 		return nil, err
@@ -853,13 +860,36 @@ var startupEnv = map[string]bool{
 	"LD_PRELOAD": true, "LD_LIBRARY_PATH": true, "LD_AUDIT": true, "BASH_ENV": true, "ENV": true,
 	"PATH": true, "PATHEXT": true, "PYTHONSTARTUP": true, "NODE_OPTIONS": true, "PERL5OPT": true,
 	"RUBYOPT": true, "COMSPEC": true, "PROMPT_COMMAND": true,
+	// Tool and shell configuration that steers a child (audit A4).
+	"GIT_SSH_COMMAND": true, "GIT_SSH": true, "GIT_EXEC_PATH": true,
+	"GIT_CONFIG_GLOBAL": true, "GIT_CONFIG_SYSTEM": true,
+	"SHELLOPTS": true, "BASHOPTS": true, "IFS": true, "CDPATH": true,
+	"PYTHONPATH": true, "PYTHONHOME": true, "NODE_PATH": true,
+	"PERL5LIB": true, "RUBYLIB": true,
+	"JAVA_TOOL_OPTIONS": true, "_JAVA_OPTIONS": true, "GCONV_PATH": true,
+	// The dynamic loader's variables, by name: the LD_ prefix as a whole is
+	// not refused, because names like LD_TOKEN are legitimate.
+	"LD_BIND_NOW": true, "LD_BIND_NOT": true, "LD_DEBUG": true, "LD_DEBUG_OUTPUT": true,
+	"LD_PROFILE": true, "LD_PROFILE_OUTPUT": true, "LD_ORIGIN_PATH": true,
+	"LD_ASSUME_KERNEL": true, "LD_DYNAMIC_WEAK": true, "LD_HWCAP_MASK": true,
+	"LD_SHOW_AUXV": true, "LD_USE_LOAD_BIAS": true, "LD_POINTER_GUARD": true,
+	"LD_ELF_HWCAP_MASK": true,
 }
+
+// startupEnvPrefixes are whole families of such names: macOS's loader
+// variables (DYLD_) and exported bash functions (BASH_FUNC_). The Linux
+// loader's LD_ variables are not a prefix here; startupEnv lists them one by one.
+var startupEnvPrefixes = []string{"DYLD_", "BASH_FUNC_"}
 
 // checkStartupEnv refuses an environment name that changes how a child starts
 // (A-F10). The name is a validated variable name, never a value.
 func checkStartupEnv(name string) error {
 	up := strings.ToUpper(name)
-	if startupEnv[up] || strings.HasPrefix(up, "DYLD_") {
+	refused := startupEnv[up]
+	for _, p := range startupEnvPrefixes {
+		refused = refused || strings.HasPrefix(up, p)
+	}
+	if refused {
 		return usageError{name + " cannot be used as a secret or variable name: it changes how a command starts"}
 	}
 	return nil

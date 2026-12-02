@@ -26,7 +26,7 @@ var defaultClass = map[string]Class{
 	`^export\s+-p$`:   EnvironmentDump,
 	`^declare\s+-x`:   EnvironmentDump,
 	`^typeset\s+-x`:   EnvironmentDump,
-	`^(cat|less|more|head|tail|strings|xxd|od)\s+(/proc/(self|\d+)/environ)`: EnvironmentDump,
+	`^(cat|less|more|head|tail|strings|xxd|od)\s+(/proc/[^/\s]+/[\x22\x27]?environ)`: EnvironmentDump,
 	// A descriptor can carry a secret handed to a tool by pipe.
 	`^(cat|less|more|head|tail)\s+/dev/fd/`:                                   ValuePrint,
 	`(?i)^(gci|get-childitem|ls|dir)\s+env:`:                                  EnvironmentDump,
@@ -44,10 +44,10 @@ var defaultClass = map[string]Class{
 	`^(declare|typeset)$`:        EnvironmentDump,
 	`^(declare|typeset)\s+-\S*p`: EnvironmentDump,
 	// declare -x NAME prints NAME=value.
-	`^(declare|typeset)\s+(-\S+\s+)*{NAME}`:                                 ValuePrint,
-	`^compgen\s+(-\S*[ev]|-A\s+(variable|export))`:                          EnvironmentDump,
-	`/proc/(self|thread-self|\d+|\$\$|\$\{?BASHPID\}?)(/task/\d+)?/environ`: EnvironmentDump,
-	`^find\s+.*-(exec|execdir|ok|okdir)\s+(\S*/)?(env|printenv)(\s|;|$)`:    EnvironmentDump,
+	`^(declare|typeset)\s+(-\S+\s+)*{NAME}`:                              ValuePrint,
+	`^compgen\s+(-\S*[ev]|-A\s+(variable|export))`:                       EnvironmentDump,
+	`/proc/[^/\s]+(/task/[^/\s]+)?/[\x22\x27]?environ`:                   EnvironmentDump,
+	`^find\s+.*-(exec|execdir|ok|okdir)\s+(\S*/)?(env|printenv)(\s|;|$)`: EnvironmentDump,
 	// ${!X} reads whichever variable X names, the environment included.
 	`\$\{!`:                             EnvironmentDump,
 	`<<.*\$\{?{NAME}`:                   ValuePrint,
