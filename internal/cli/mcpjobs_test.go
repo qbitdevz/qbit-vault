@@ -89,6 +89,31 @@ func (s *mcpConn) jobStatus(id int, job string, waitMS int) map[string]any {
 	return m
 }
 
+// pollJob reads job status (no long poll) until the output gathered so far
+// satisfies done, with a deadline, and returns what it gathered. It replaces a
+// fixed sleep that waited for a child to have written something. id is the
+// first request id it may use (it uses up to 200 above it).
+func (s *mcpConn) pollJob(id int, job string, done func(stdout, stderr string) bool) (string, string, map[string]any) {
+	s.t.Helper()
+	var so, se strings.Builder
+	deadline := time.Now().Add(20 * time.Second)
+	for n := 0; n < 200; n++ {
+		m := s.jobStatus(id+n, job, 0)
+		so.WriteString(m["stdout"].(string))
+		s.polledRedactions += int(m["redactions"].(float64))
+		se.WriteString(m["stderr"].(string))
+		if done(so.String(), se.String()) {
+			return so.String(), se.String(), m
+		}
+		if time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	s.t.Fatalf("job output never reached the expected state: stdout=%q", so.String())
+	return "", "", nil
+}
+
 func waitForPath(t *testing.T, path string) {
 	t.Helper()
 	deadline := time.Now().Add(20 * time.Second)
@@ -402,9 +427,9 @@ func TestMCPCancelledStatusCallsDoNotKillTheJob(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		raw, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 100 + i, "method": "tools/call", "params": map[string]any{"name": "secret_exec_status", "arguments": map[string]any{"job": job, "wait_ms": 50000}}})
 		s.send(string(raw))
-		time.Sleep(200 * time.Millisecond)
+		s.barrier(200 + i) // the long status call has been read, so it is in flight
 		s.send(cancelCall(100 + i))
-		time.Sleep(200 * time.Millisecond)
+		s.barrier(300 + i) // and so has its cancellation
 		m := s.jobStatus(n, job, 0)
 		n++
 		seen.WriteString(m["stdout"].(string))
@@ -441,15 +466,18 @@ func TestMCPJobOutputIsRedactedAcrossChunksAndStatusCalls(t *testing.T) {
 		return m
 	}
 	waitForPath(t, filepath.Join(dir, "ready1"))
-	time.Sleep(150 * time.Millisecond)
-	first := take(11, 0)
-	if strings.Contains(first["stdout"].(string), "TESTSECRET") || strings.Contains(first["stdout"].(string), xv[:10]) {
-		t.Fatalf("the first half of the value left in the first call: %q", first["stdout"])
+	// ready1 is written after the first half; wait until the server has read
+	// it (the "raw:" prefix is released), then check what the call returned.
+	first, _, _ := s.pollJob(400, job, func(so, _ string) bool { return strings.Contains(so, "raw:") })
+	stdout.WriteString(first)
+	if strings.Contains(first, "TESTSECRET") || strings.Contains(first, xv[:10]) {
+		t.Fatalf("the first half of the value left in the first call: %q", first)
 	}
 	touch(filepath.Join(dir, "go1"))
 	waitForPath(t, filepath.Join(dir, "ready2"))
-	time.Sleep(150 * time.Millisecond)
-	take(12, 0)
+	out2, b64part, _ := s.pollJob(600, job, func(_, se string) bool { return strings.Contains(se, "b64:") })
+	stdout.WriteString(out2)
+	stderr.WriteString(b64part)
 	touch(filepath.Join(dir, "go2"))
 	last := take(13, 20000)
 	if last["state"] != "exited" {
@@ -461,8 +489,9 @@ func TestMCPJobOutputIsRedactedAcrossChunksAndStatusCalls(t *testing.T) {
 	if strings.Count(stderr.String(), "[REDACTED:A]") != 1 || !strings.Contains(stderr.String(), "b64:") {
 		t.Fatalf("stderr = %q", stderr.String())
 	}
+	redactions += s.polledRedactions
 	if redactions != 2 {
-		t.Fatalf("redactions summed over the calls = %d, want 2", redactions)
+		t.Fatalf("redactions including the polled calls = %d, want 2", redactions)
 	}
 	out, errs := s.finish()
 	b64 := base64.StdEncoding.EncodeToString([]byte(xv))
@@ -701,9 +730,11 @@ func TestMCPCutValueIsRedactedWhenAJobEnds(t *testing.T) {
 	cmd := child(t, "cut-sleep", "A", 0)
 
 	job := s.startJob(10, cmd, nil)
-	time.Sleep(700 * time.Millisecond)
+	// The child writes its cut value at once: wait until the server has
+	// read it instead of sleeping, then stop the job.
+	got, _, _ := s.pollJob(500, job, func(so, _ string) bool { return strings.Contains(so, "p:") })
 	m, _ := s.call(11, "secret_exec_stop", map[string]any{"job": job})
-	if m["state"] != "stopped" || m["stdout"] != "p:[REDACTED:A]" || m["redactions"] != float64(1) {
+	if m["state"] != "stopped" || got+m["stdout"].(string) != "p:[REDACTED:A]" || m["redactions"] != float64(1) {
 		t.Fatalf("stop = %v", m)
 	}
 

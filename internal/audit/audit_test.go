@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/qbitdevz/qbit-vault/internal/lockfile"
 	"github.com/qbitdevz/qbit-vault/internal/perm"
 )
 
@@ -505,7 +506,12 @@ func TestHelperAppend(t *testing.T) {
 	tag := os.Getenv(helperEnv + "_TAG")
 	for i := range 15 {
 		if err := Append(home, capture(fmt.Sprintf("%s_%d", tag, i))); err != nil {
-			t.Fatalf("child append: %v", err)
+			// Only a fixed class: the error text stays out of the output.
+			class := "other"
+			if errors.Is(err, lockfile.ErrBusy) {
+				class = "lock timeout"
+			}
+			t.Fatalf("child append failed: %s", class)
 		}
 	}
 }
@@ -529,7 +535,11 @@ func TestTwoProcessesKeepOneChain(t *testing.T) {
 	}
 	for i, c := range cmds {
 		if err := c.Wait(); err != nil {
-			t.Fatalf("child %d failed (%d output bytes)", i, outs[i].Len())
+			class := "other"
+			if bytes.Contains(outs[i].Bytes(), []byte("lock timeout")) {
+				class = "lock timeout"
+			}
+			t.Fatalf("child %d failed: %s (%d output bytes)", i, class, outs[i].Len())
 		}
 	}
 	checkChain(t, home, 30)
