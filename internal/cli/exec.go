@@ -45,6 +45,9 @@ const (
 	outcomeError    = "error"
 )
 
+// cleanupWarning is printed when a temporary secret file could not be removed.
+const cleanupWarning = "warning: a temporary secret file could not be removed; it is removed by the next command that opens the vault, or run 'qbit-vault doctor'\n"
+
 // runCommand starts the child; tests replace it.
 var runCommand = runner.Run
 
@@ -566,12 +569,21 @@ func (g *globals) prepareExec(stderr io.Writer, p execPlan) (x *execRun, err err
 		Event: audit.EventExec, Names: p.names, Layer: sharedLayer(recs), Cwd: p.dir,
 		Command: truncateUTF8(string(shown), auditCommandLimit), Outcome: outcomeStarted,
 	}
+	asFile, asEnv := map[string]bool{}, map[string]bool{}
 	for _, sc := range p.secrets {
 		if sc.file {
-			if x.rec.As == nil {
-				x.rec.As = map[string]string{}
-			}
-			x.rec.As[sc.name] = "file"
+			asFile[sc.name] = true
+		} else {
+			asEnv[sc.name] = true
+		}
+	}
+	for n := range asFile {
+		if x.rec.As == nil {
+			x.rec.As = map[string]string{}
+		}
+		x.rec.As[n] = audit.AsFile
+		if asEnv[n] {
+			x.rec.As[n] = audit.AsEnv + "," + audit.AsFile
 		}
 	}
 	if hostsWarning {
@@ -622,7 +634,7 @@ func (x *execRun) run(ctx context.Context) (runner.Result, error) {
 
 	fin := audit.Record{
 		Event: audit.EventExec, Names: x.p.names, Layer: x.rec.Layer, Outcome: outcomeFinished,
-		ExitCode: &res.ExitCode, Redactions: res.Redactions,
+		ExitCode: &res.ExitCode, Redactions: res.Redactions, CleanupFailed: res.CleanupFailed,
 	}
 	ms := res.Duration.Milliseconds()
 	fin.DurationMS = &ms
@@ -638,6 +650,9 @@ func (x *execRun) run(ctx context.Context) (runner.Result, error) {
 	}
 	if err := x.g.auditExec(fin); err != nil {
 		_, _ = io.WriteString(x.stderr, auditWriteWarning)
+	}
+	if res.CleanupFailed {
+		_, _ = io.WriteString(x.stderr, cleanupWarning)
 	}
 	return res, runErr
 }

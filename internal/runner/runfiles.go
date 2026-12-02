@@ -137,33 +137,47 @@ func writeOne(path string, v secret.Secret) error {
 	return f.Close()
 }
 
-// cleanup wipes and removes the files and the directory. Failures are retried
-// once and then left for the sweep; they are never reported.
-func (rf *runFiles) cleanup() {
+// removePath removes a file or an empty directory; tests replace it to
+// simulate a removal that keeps failing.
+var removePath = os.Remove
+
+// cleanup wipes and removes the files and the directory. A removal that still
+// fails after one retry is left for the sweep; cleanup reports it as false.
+func (rf *runFiles) cleanup() bool {
 	if rf == nil {
-		return
+		return true
 	}
-	wipeDir(rf.dir)
+	return wipeDir(rf.dir)
 }
 
 // wipeDir overwrites every regular file in dir with zeros, syncs, removes it,
-// then removes dir, retrying the removal once.
-func wipeDir(dir string) {
+// then removes dir, retrying each removal once. It reports whether everything
+// was removed.
+func wipeDir(dir string) bool {
+	ok := true
 	entries, _ := os.ReadDir(dir)
 	for _, e := range entries {
 		p := filepath.Join(dir, e.Name())
 		if fi, err := os.Lstat(p); err == nil && fi.Mode().IsRegular() {
 			wipeFile(p, fi.Size())
 		}
-		if os.Remove(p) != nil {
-			time.Sleep(20 * time.Millisecond)
-			_ = os.Remove(p)
+		if !removeRetry(p) {
+			ok = false
 		}
 	}
-	if os.Remove(dir) != nil {
-		time.Sleep(20 * time.Millisecond)
-		_ = os.Remove(dir)
+	if !removeRetry(dir) {
+		ok = false
 	}
+	return ok
+}
+
+func removeRetry(p string) bool {
+	if removePath(p) == nil {
+		return true
+	}
+	time.Sleep(20 * time.Millisecond)
+	err := removePath(p)
+	return err == nil || os.IsNotExist(err)
 }
 
 func wipeFile(path string, size int64) {
@@ -186,29 +200,51 @@ func wipeFile(path string, size int64) {
 	_ = f.Close()
 }
 
-// SweepRunDirs removes the run directories under <home>/run whose last change
-// is older than maxAge at now, wiping their files first. It returns how many
-// directories it removed. Entries that are not directories, and symlinks, are
-// left alone.
-func SweepRunDirs(home string, maxAge time.Duration, now time.Time) (int, error) {
+// staleRunDirs lists the run directories under <home>/run older than maxAge at
+// now and counts the younger ones (a command may still be running there).
+// Entries that are not directories, and symlinks, are ignored. A missing run
+// directory is none.
+func staleRunDirs(home string, maxAge time.Duration, now time.Time) (stale []string, fresh int, err error) {
 	base := filepath.Join(home, RunSubdir)
 	entries, err := os.ReadDir(base)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return 0, nil
+			return nil, 0, nil
 		}
-		return 0, errors.New("runner: cannot read the run directory")
+		return nil, 0, errors.New("runner: cannot read the run directory")
 	}
-	removed := 0
 	for _, e := range entries {
 		p := filepath.Join(base, e.Name())
 		fi, err := os.Lstat(p)
 		if err != nil || !fi.IsDir() {
 			continue
 		}
-		if now.Sub(fi.ModTime()) <= maxAge {
-			continue
+		if now.Sub(fi.ModTime()) > maxAge {
+			stale = append(stale, p)
+		} else {
+			fresh++
 		}
+	}
+	return stale, fresh, nil
+}
+
+// RunDirs counts the run directories under <home>/run: stale ones, whose last
+// change is older than maxAge at now (left over by a command that did not
+// finish), and fresh ones (possibly in use). It removes nothing.
+func RunDirs(home string, maxAge time.Duration, now time.Time) (stale, fresh int, err error) {
+	dirs, fresh, err := staleRunDirs(home, maxAge, now)
+	return len(dirs), fresh, err
+}
+
+// SweepRunDirs removes the stale run directories (see RunDirs), wiping their
+// files first. It returns how many directories it removed.
+func SweepRunDirs(home string, maxAge time.Duration, now time.Time) (int, error) {
+	dirs, _, err := staleRunDirs(home, maxAge, now)
+	if err != nil {
+		return 0, err
+	}
+	removed := 0
+	for _, p := range dirs {
 		wipeDir(p)
 		if _, err := os.Lstat(p); os.IsNotExist(err) {
 			removed++

@@ -79,6 +79,12 @@ type Host struct {
 	Version string `json:"version"`
 }
 
+// Values of Record.As.
+const (
+	AsEnv  = "env"
+	AsFile = "file"
+)
+
 // Record is one audit line. The field order is the wire order and is part of
 // the hash; do not reorder. Append fills TS, Seq, Prev and Hash.
 type Record struct {
@@ -102,10 +108,14 @@ type Record struct {
 	Redactions int      `json:"redactions,omitempty"`
 	Outcome    string   `json:"outcome,omitempty"`
 	Detail     string   `json:"detail,omitempty"`
-	// As says how a secret reached the command when it was not as an
-	// environment value: vault name -> "file". Names only, never a path.
-	As   map[string]string `json:"as,omitempty"`
-	Hash string            `json:"hash"`
+	// As says how a secret reached the command when it was not only an
+	// environment value: vault name -> AsFile, or AsEnv+","+AsFile when the
+	// same secret was injected both ways. Names only, never a path.
+	As map[string]string `json:"as,omitempty"`
+	// CleanupFailed marks an exec whose temporary secret file could not be
+	// removed after the command; the next sweep removes it.
+	CleanupFailed bool   `json:"cleanup_failed,omitempty"`
+	Hash          string `json:"hash"`
 }
 
 // now is the clock; tests pin it.

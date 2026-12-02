@@ -293,3 +293,58 @@ func TestSweepRunDirs(t *testing.T) {
 	}
 	assertGone(t, home)
 }
+
+func TestRunDirsCountsStaleAndFresh(t *testing.T) {
+	home := t.TempDir()
+	mk := func(name string, age time.Duration) {
+		d := filepath.Join(home, "run", name)
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		old := time.Now().Add(-age)
+		if err := os.Chtimes(d, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mk("a", 3*time.Hour)
+	mk("b", 4*time.Hour)
+	mk("c", time.Minute)
+	if err := os.WriteFile(filepath.Join(home, "run", "file"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stale, fresh, err := RunDirs(home, time.Hour, time.Now())
+	if err != nil || stale != 2 || fresh != 1 {
+		t.Fatalf("stale=%d fresh=%d err=%v", stale, fresh, err)
+	}
+	if s, f, err := RunDirs(t.TempDir(), time.Hour, time.Now()); err != nil || s != 0 || f != 0 {
+		t.Fatalf("no run dir: %d %d %v", s, f, err)
+	}
+}
+
+func TestRunReportsCleanupFailure(t *testing.T) {
+	home := t.TempDir()
+	helper(t, "env", "")
+	old := removePath
+	removePath = func(string) error { return errors.New("denied") }
+	res, err := Run(context.Background(), fileSpec(t, home, map[string]secret.Secret{"KUBECONFIG": secret.New("F", []byte(fileFixture))}))
+	removePath = old
+	if err != nil || !res.Started {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+	if !res.CleanupFailed {
+		t.Fatal("CleanupFailed not set")
+	}
+	if strings.Contains(res.Stdout+res.Stderr, fileFixture) {
+		t.Fatal("fixture in output")
+	}
+	// The failure is left for the sweep, which removes it.
+	if _, err := SweepRunDirs(home, 0, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	assertGone(t, home)
+
+	res, err = Run(context.Background(), fileSpec(t, home, map[string]secret.Secret{"KUBECONFIG": secret.New("F", []byte(fileFixture))}))
+	if err != nil || res.CleanupFailed {
+		t.Fatalf("clean run: res=%+v err=%v", res, err)
+	}
+}

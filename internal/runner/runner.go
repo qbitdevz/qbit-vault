@@ -112,6 +112,9 @@ type Result struct {
 	Stderr     string
 	Truncated  bool
 	TimedOut   bool
+	// CleanupFailed: a temporary secret file or its directory could not be
+	// removed after the run (it is wiped, and the next sweep removes it).
+	CleanupFailed bool
 }
 
 // tail keeps the last limit bytes written to it.
@@ -136,6 +139,13 @@ func (t *tail) Write(p []byte) (int, error) {
 // cancelled ctx kills the tree and returns the partial Result with ctx's
 // error.
 func Run(ctx context.Context, s Spec) (Result, error) {
+	var cleanupFailed bool
+	res, err := run(ctx, s, &cleanupFailed)
+	res.CleanupFailed = cleanupFailed
+	return res, err
+}
+
+func run(ctx context.Context, s Spec, cleanupFailed *bool) (Result, error) {
 	if s.Redactor == nil {
 		return Result{}, ErrNoRedactor
 	}
@@ -195,7 +205,7 @@ func Run(ctx context.Context, s Spec) (Result, error) {
 			return Result{}, err
 		}
 		// Runs after the tree is gone on every path below.
-		defer rf.cleanup()
+		defer func() { *cleanupFailed = !rf.cleanup() }()
 		cmd.Env = append(cmd.Env, rf.env...)
 	}
 

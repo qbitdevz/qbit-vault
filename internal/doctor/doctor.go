@@ -17,6 +17,7 @@ import (
 	"github.com/qbitdevz/qbit-vault/internal/audit"
 	"github.com/qbitdevz/qbit-vault/internal/hosts"
 	"github.com/qbitdevz/qbit-vault/internal/perm"
+	"github.com/qbitdevz/qbit-vault/internal/runner"
 	"github.com/qbitdevz/qbit-vault/internal/vault"
 )
 
@@ -159,21 +160,9 @@ func runCheck(in Inputs) Check {
 	if in.Now != nil {
 		now = in.Now()
 	}
-	entries, err := os.ReadDir(filepath.Join(in.Home, "run"))
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	stale, fresh, err := runner.RunDirs(in.Home, in.RunMaxAge, now)
+	if err != nil {
 		return Check{"run", Warn, "the run directory cannot be read"}
-	}
-	fresh, stale := 0, 0
-	for _, e := range entries {
-		fi, err := os.Lstat(filepath.Join(in.Home, "run", e.Name()))
-		if err != nil || !fi.IsDir() {
-			continue
-		}
-		if now.Sub(fi.ModTime()) > in.RunMaxAge {
-			stale++
-		} else {
-			fresh++
-		}
 	}
 	switch {
 	case stale > 0:

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"github.com/qbitdevz/qbit-vault/internal/audit"
 	"github.com/qbitdevz/qbit-vault/internal/conformance"
 	"github.com/qbitdevz/qbit-vault/internal/refusal"
+	"github.com/qbitdevz/qbit-vault/internal/runner"
 )
 
 // fileArgs is execArgs with --secret-file entries before the extras.
@@ -27,7 +29,7 @@ func fileArgs(session string, files []string, command string, extra ...string) [
 	return append(args, "--", command)
 }
 
-// filesLeft lists every regular file under dir whose bytes hold a fixture.
+// fixtureFilesUnder lists every regular file under dir whose bytes hold a fixture.
 func fixtureFilesUnder(t *testing.T, dir string) []string {
 	t.Helper()
 	var hits []string
@@ -68,7 +70,7 @@ func TestExecSecretFileHandsAPathAndRedacts(t *testing.T) {
 			started = &r
 		}
 	}
-	if started == nil || started.As["KUBE_CFG"] != "file" {
+	if started == nil || started.As["KUBE_CFG"] != audit.AsFile {
 		t.Fatalf("audit start record = %+v", started)
 	}
 	raw, _ := os.ReadFile(w.auditFile())
@@ -301,5 +303,56 @@ func TestMCPJobSecretFileStoppedMidRun(t *testing.T) {
 	}
 	if ents, _ := os.ReadDir(filepath.Join(w.home, "run")); len(ents) != 0 {
 		t.Fatalf("run dir has %d leftovers", len(ents))
+	}
+}
+
+func TestExecSecretFileAuditSaysBothWhenSameSecretIsEnvAndFile(t *testing.T) {
+	w := newExecWorld(t)
+	w.setSecret("KUBE_CFG", xv, "--global")
+	w.grantTo(sessA, "KUBE_CFG", "session")
+	run := child(t, "env", "KUBECONFIG,KUBE_VAL", 0)
+	code, out, errs := w.run("", fileArgs(sessA, []string{"KUBECONFIG=KUBE_CFG"}, run, "--secret", "KUBE_VAL=KUBE_CFG")...)
+	if code != 0 {
+		t.Fatalf("code=%d out=%q err=%q", code, out, errs)
+	}
+	for _, r := range w.auditEvents(audit.EventExec) {
+		if r.Outcome == "started" {
+			if got := r.As["KUBE_CFG"]; got != audit.AsEnv+","+audit.AsFile {
+				t.Fatalf("as = %q, want env,file", got)
+			}
+			return
+		}
+	}
+	t.Fatal("no started record")
+}
+
+func TestExecCleanupFailureWarnsAndAudits(t *testing.T) {
+	w := newExecWorld(t)
+	w.setSecret("KUBE_CFG", xv, "--global")
+	w.grantTo(sessA, "KUBE_CFG", "session")
+	old := runCommand
+	runCommand = func(ctx context.Context, sp runner.Spec) (runner.Result, error) {
+		res, err := old(ctx, sp)
+		res.CleanupFailed = true
+		return res, err
+	}
+	t.Cleanup(func() { runCommand = old })
+	run := child(t, "leakfile", "KUBECONFIG", 0)
+	code, out, errs := w.run("", fileArgs(sessA, []string{"KUBECONFIG=KUBE_CFG"}, run)...)
+	if code != 0 {
+		t.Fatalf("code=%d out=%q err=%q", code, out, errs)
+	}
+	if strings.Count(errs, "warning: a temporary secret file could not be removed; it is removed by the next command that opens the vault, or run 'qbit-vault doctor'") != 1 {
+		t.Fatalf("stderr = %q", errs)
+	}
+	noFixtures(t, "exec output", out+errs)
+	found := false
+	for _, r := range w.auditEvents(audit.EventExec) {
+		if r.Outcome == "finished" && r.CleanupFailed {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("finished record lacks cleanup_failed")
 	}
 }

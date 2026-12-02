@@ -215,7 +215,7 @@ Events: `init`, `capture`, `grant`, `exec`, `manage`, `refusal`, `revoke`, `rm`,
 
 The command text is passed through the redactor before being logged (a command that embeds a literal value, which should not happen, still never reaches the log).
 
-**`as` map (secret files).** An `exec` record of a command that had a secret handed over as a file carries `"as": {"DEPLOY_KEY": "file"}` (vault name to `file`; absent when every secret was an env value). Names only, never the path or the content.
+**`as` map (secret files).** An `exec` record of a command that had a secret handed over as a file carries `"as": {"DEPLOY_KEY": "file"}` (vault name to `file`, or `env,file` when the same secret was handed both ways; absent when every secret was an env value). Names only, never the path or the content. When a secret file could not be wiped and removed after the command, the record also carries `"cleanup_failed": true` (absent otherwise); the next command that opens the vault removes it and `doctor` reports it (check `run`).
 
 ## Run directory: `run/`
 
