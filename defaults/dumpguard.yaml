@@ -10,7 +10,7 @@ patterns:
   - '^export\s+-p$'
   - '^declare\s+-x'
   - '^typeset\s+-x'
-  - '^(cat|less|more|head|tail|strings|xxd|od)\s+(/proc/(self|\d+)/environ)'
+  - '^(cat|less|more|head|tail|strings|xxd|od)\s+(/proc/[^/\s]+/[\x22\x27]?environ)'
   - '^(cat|less|more|head|tail)\s+/dev/fd/'
   - '(?i)^(gci|get-childitem|ls|dir)\s+env:'
   - '(?i)\[environment\]::getenvironmentvariables'
@@ -28,7 +28,7 @@ patterns:
   - '^(declare|typeset)\s+-\S*p'
   - '^(declare|typeset)\s+(-\S+\s+)*{NAME}'
   - '^compgen\s+(-\S*[ev]|-A\s+(variable|export))'
-  - '/proc/(self|thread-self|\d+|\$\$|\$\{?BASHPID\}?)(/task/\d+)?/environ'   # any program or redirect
+  - '/proc/[^/\s]+(/task/[^/\s]+)?/[\x22\x27]?environ'   # any program or redirect
   - '^find\s+.*-(exec|execdir|ok|okdir)\s+(\S*/)?(env|printenv)(\s|;|$)'
   - '\$\{!'                       # indirect expansion
   - '<<.*\$\{?{NAME}'             # here-strings and here-documents
