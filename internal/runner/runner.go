@@ -70,6 +70,12 @@ type Spec struct {
 	Dir   string
 	// Env maps the variable name in the child to the value injected.
 	Env map[string]secret.Secret
+	// Files maps a variable name in the child to a secret that is written to
+	// a private file for the life of the command; the child gets the path.
+	// Needs Home. At most MaxFiles; a name may not also be in Env.
+	Files map[string]secret.Secret
+	// Home is the vault home; secret files live under <Home>/run.
+	Home string
 	// ScrubNames are removed from the inherited environment (every vault
 	// secret name); case-insensitive on Windows. Names in Env are replaced.
 	ScrubNames []string
@@ -140,7 +146,17 @@ func Run(ctx context.Context, s Spec) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	env, err := buildEnv(os.Environ(), s.ScrubNames, s.Env)
+	if err := validateFiles(s.Files, s.Env, s.Home); err != nil {
+		return Result{}, err
+	}
+	scrub := s.ScrubNames
+	if len(s.Files) > 0 {
+		scrub = append([]string(nil), s.ScrubNames...)
+		for n := range s.Files {
+			scrub = append(scrub, n)
+		}
+	}
+	env, err := buildEnv(os.Environ(), scrub, s.Env)
 	if err != nil {
 		return Result{}, err
 	}
@@ -172,6 +188,16 @@ func Run(ctx context.Context, s Spec) (Result, error) {
 	outW, errW := s.Redactor.Writer(dstOut), s.Redactor.Writer(dstErr)
 	cmd.Stdout, cmd.Stderr = outW, errW
 	prepare(cmd, path, args)
+
+	if len(s.Files) > 0 {
+		rf, err := writeRunFiles(s.Home, s.Files)
+		if err != nil {
+			return Result{}, err
+		}
+		// Runs after the tree is gone on every path below.
+		defer rf.cleanup()
+		cmd.Env = append(cmd.Env, rf.env...)
+	}
 
 	start := time.Now()
 	if err := cmd.Start(); err != nil {
