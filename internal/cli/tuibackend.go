@@ -16,6 +16,7 @@ import (
 	"github.com/qbitdevz/qbit-vault/internal/grants"
 	"github.com/qbitdevz/qbit-vault/internal/hosts"
 	"github.com/qbitdevz/qbit-vault/internal/keychain"
+	"github.com/qbitdevz/qbit-vault/internal/prompt/i18n"
 	"github.com/qbitdevz/qbit-vault/internal/selfupdate"
 	"github.com/qbitdevz/qbit-vault/internal/tui"
 	"github.com/qbitdevz/qbit-vault/internal/vault"
@@ -64,14 +65,35 @@ func (b *tuiBackend) visible(s *session) (items []tui.Secret, project string, er
 	if err != nil {
 		return nil, "", err
 	}
+	// The last use and the unused notice come from the same predicate as
+	// `list` (odd/tasks/stale-secrets.md); an unreadable usage file means no
+	// history, as everywhere else.
+	usage, _ := s.v.Usage()
+	days, _ := vault.UnusedDays(b.g.getenv)
+	now := clock()
 	for _, e := range entries {
-		items = append(items, tuiSecret(e))
+		items = append(items, tuiSecretAt(e, usage, now, days))
 	}
 	wipeEntries(entries)
 	if tuiListed != nil {
 		tuiListed(entries)
 	}
 	return items, project, nil
+}
+
+// tuiSecretAt is tuiSecret with the last use on this device and the unused
+// notice (days 0 turns it off).
+func tuiSecretAt(e vault.Entry, usage map[string]vault.Usage, now time.Time, days int) tui.Secret {
+	s := tuiSecret(e)
+	u, ok := usage[e.Record.ID]
+	// Only a last use the predicate can read is shown, so the line never
+	// contradicts the notice ("never used here" for an unreadable entry).
+	if t, err := time.Parse(time.RFC3339, u.LastUsedAt); ok && err == nil {
+		s.LastUsedAt = t.UTC().Format(time.RFC3339)
+	}
+	// The TUI has no locale: the note is the English text of list's entry.
+	s.UnusedNote = unusedText(i18n.En, e, u, ok, now, days)
+	return s
 }
 
 func tuiSecret(e vault.Entry) tui.Secret {

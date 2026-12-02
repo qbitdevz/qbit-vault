@@ -118,5 +118,16 @@ func init() {
 		"show.recovery_title":  "Recovery key",
 		"show.recovery_text":   "Write this recovery key down and keep it offline. It is the only way to open your vault on a new machine if you lose access to every device.",
 		"show.confirm_text":    "Type this code on the new device.",
+
+		// Records not used for a long time (list, doctor).
+		"list.unused_since":      "unused since %[1]s",
+		"list.unused_never":      "never used here, saved %[1]s",
+		"list.unused_footer":     "%[1]d secrets unused for %[2]d+ days on this device (doctor lists them)",
+		"list.unused_footer_one": "%[1]d secret unused for %[2]d+ days on this device (doctor lists it)",
+		"doctor.unused_none":     "none",
+		"doctor.unused_some":     "%[1]d not used for %[2]d+ days on this device: %[3]s",
+		"doctor.unused_more":     "and %[1]d more",
+		"doctor.unused_off":      "off (QBIT_VAULT_UNUSED_DAYS=0)",
+		"doctor.unused_invalid":  "QBIT_VAULT_UNUSED_DAYS must be a whole number from 0 to 3650, using %[1]d",
 	})
 }

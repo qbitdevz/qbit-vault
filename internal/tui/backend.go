@@ -73,6 +73,12 @@ type Secret struct {
 	Unlinked    bool // synced from another device, no root on this one
 	Paused      bool // its repository has another origin now: nothing resolves until accept-origin
 	UpdatedAt   string
+	// LastUsedAt is the last use on this device (RFC 3339), "" when never.
+	LastUsedAt string
+	// UnusedNote is what `list` says of a secret not used here for the user's
+	// threshold ("" when it is in use): the backend decides with vault.Unused
+	// and words it from the same catalog entry, the TUI only shows it.
+	UnusedNote string
 }
 
 // SecretList is what the Secrets section shows.

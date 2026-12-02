@@ -104,5 +104,16 @@ func init() {
 		"show.recovery_title":  "Clave de recuperación",
 		"show.recovery_text":   "Anota esta clave de recuperación y guárdala sin conexión. Es la única forma de abrir tu bóveda en una máquina nueva si pierdes el acceso a todos los dispositivos.",
 		"show.confirm_text":    "Escribe este código en el dispositivo nuevo.",
+
+		// Registros sin uso desde hace mucho (list, doctor).
+		"list.unused_since":      "sin uso desde %[1]s",
+		"list.unused_never":      "nunca usado aquí, guardado %[1]s",
+		"list.unused_footer":     "%[1]d secretos sin uso hace más de %[2]d días en este dispositivo (doctor los lista)",
+		"list.unused_footer_one": "%[1]d secreto sin uso hace más de %[2]d días en este dispositivo (doctor lo lista)",
+		"doctor.unused_none":     "ninguno",
+		"doctor.unused_some":     "%[1]d sin uso hace más de %[2]d días en este dispositivo: %[3]s",
+		"doctor.unused_more":     "y %[1]d más",
+		"doctor.unused_off":      "desactivado (QBIT_VAULT_UNUSED_DAYS=0)",
+		"doctor.unused_invalid":  "QBIT_VAULT_UNUSED_DAYS debe ser un número entero de 0 a 3650, se usa %[1]d",
 	})
 }

@@ -12,10 +12,12 @@ import (
 	"unicode"
 
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 
 	"github.com/qbitdevz/qbit-vault/internal/audit"
 	"github.com/qbitdevz/qbit-vault/internal/grants"
 	"github.com/qbitdevz/qbit-vault/internal/prompt"
+	"github.com/qbitdevz/qbit-vault/internal/prompt/i18n"
 	"github.com/qbitdevz/qbit-vault/internal/refusal"
 	"github.com/qbitdevz/qbit-vault/internal/secret"
 	"github.com/qbitdevz/qbit-vault/internal/vault"
@@ -812,7 +814,8 @@ func newList(g *globals) *cobra.Command {
 				}
 				return writeJSON(out, body)
 			}
-			if _, err = io.WriteString(out, listTable(shown, cur)); err != nil {
+			marks, footer := g.unusedNotes(out, shown, usage)
+			if _, err = io.WriteString(out, listTable(shown, cur, marks)+footer); err != nil {
 				return err
 			}
 			if n, cerr := s.v.ConflictCount(); cerr == nil && n > 0 {
@@ -841,7 +844,8 @@ func newList(g *globals) *cobra.Command {
 // repository's project (cur), then the other projects by label and root, and
 // the layers not linked on this device last. Each section is a header line
 // and indented NAME  DESCRIPTION rows, sorted by name.
-func listTable(es []vault.Entry, cur vault.Layer) string {
+// marks holds, by record id, the text that ends the row of an unused record.
+func listTable(es []vault.Entry, cur vault.Layer, marks map[string]string) string {
 	if len(es) == 0 {
 		return "no secrets\n"
 	}
@@ -919,12 +923,69 @@ func listTable(es []vault.Entry, cur vault.Layer) string {
 			if until := previousUntilText(e.Record); until != "" {
 				desc = strings.TrimSpace(desc + " (previous value until " + until + ")")
 			}
+			if mark := marks[e.Record.ID]; mark != "" {
+				desc += "  " + mark
+			}
 			line := fmt.Sprintf("  %-*s  %s", width, e.Name, desc)
 			b.WriteString(strings.TrimRight(line, " "))
 			b.WriteByte('\n')
 		}
 	}
 	return b.String()
+}
+
+// listIsTerminal reports whether w is a terminal; tests replace it.
+var listIsTerminal = func(w io.Writer) bool {
+	f, ok := w.(*os.File)
+	return ok && term.IsTerminal(int(f.Fd()))
+}
+
+// unusedNote is what the notice says about one record, or "" when it is in use.
+func (g *globals) unusedNote(e vault.Entry, usage map[string]vault.Usage, days int) string {
+	u, ok := usage[e.Record.ID]
+	return unusedText(g.loc(), e, u, ok, clock(), days)
+}
+
+// unusedDay is how the notice writes a day, everywhere it is shown.
+const unusedDay = "2006-01-02"
+
+// unusedText is the notice for one record in loc, or "" when it is in use:
+// the one wording list and the TUI share.
+func unusedText(loc i18n.Locale, e vault.Entry, u vault.Usage, ok bool, at time.Time, days int) string {
+	unused, since, never := vault.Unused(e, u, ok, at, days)
+	switch {
+	case !unused:
+		return ""
+	case never:
+		return loc.T("list.unused_never", since.UTC().Format(unusedDay))
+	}
+	return loc.T("list.unused_since", since.UTC().Format(unusedDay))
+}
+
+// unusedNotes marks the unused records of a human list and builds the footer
+// line (with its newline) that counts them. Both are plain text unless out is a
+// terminal and colors are not turned off, then dimmed. Nothing when none is
+// unused or the notice is off.
+func (g *globals) unusedNotes(out io.Writer, shown []vault.Entry, usage map[string]vault.Usage) (map[string]string, string) {
+	days, _ := vault.UnusedDays(g.getenv)
+	dim := func(s string) string { return s }
+	if listIsTerminal(out) && !g.NoColorEnabled() {
+		dim = func(s string) string { return ansiDim + s + ansiReset }
+	}
+	marks := map[string]string{}
+	for _, e := range shown {
+		if note := g.unusedNote(e, usage, days); note != "" {
+			marks[e.Record.ID] = dim(note)
+		}
+	}
+	switch n := len(marks); n {
+	case 0:
+		return nil, ""
+	case 1:
+		return marks, dim(g.loc().T("list.unused_footer_one", n, days)) + "\n"
+	default:
+		return marks, dim(g.loc().T("list.unused_footer", n, days)) + "\n"
+	}
 }
 
 // exitText is " (exit N)" for a recorded exit code, or "".
@@ -973,3 +1034,9 @@ func listText(s []string) string {
 	}
 	return oneLine(strings.Join(s, ", "))
 }
+
+// ansiDim and ansiReset wrap the notice on a terminal (ESC [ 2 m, ESC [ 0 m).
+var (
+	ansiDim   = string(rune(27)) + "[2m"
+	ansiReset = string(rune(27)) + "[0m"
+)

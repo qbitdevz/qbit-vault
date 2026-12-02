@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/qbitdevz/qbit-vault/internal/envelope"
@@ -168,4 +169,63 @@ func rekeyUsage(home string, oldKey, newKey secret.Secret) {
 		return
 	}
 	_ = saveUsage(home, newKey, aad, b)
+}
+
+const (
+	// EnvUnusedDays sets after how many days without use a record is called
+	// unused: a whole number from 1 to MaxUnusedDays, or 0 to turn the notice off.
+	EnvUnusedDays = "QBIT_VAULT_UNUSED_DAYS"
+	// DefaultUnusedDays is the threshold when the variable is unset or invalid.
+	DefaultUnusedDays = 90
+	// MaxUnusedDays is the largest valid threshold.
+	MaxUnusedDays = 3650
+)
+
+// UnusedDays reads the threshold from getenv. Unset or blank is the default; a
+// value that is not a whole number from 0 to MaxUnusedDays keeps the default
+// and is reported as invalid so doctor can say so. 0 turns the notice off.
+func UnusedDays(getenv func(string) string) (days int, invalid bool) {
+	raw := strings.TrimSpace(getenv(EnvUnusedDays))
+	if raw == "" {
+		return DefaultUnusedDays, false
+	}
+	n := 0
+	for _, c := range raw {
+		if c < '0' || c > '9' || n > MaxUnusedDays {
+			return DefaultUnusedDays, true
+		}
+		n = n*10 + int(c-'0')
+	}
+	if n > MaxUnusedDays {
+		return DefaultUnusedDays, true
+	}
+	return n, false
+}
+
+// Unused is the one predicate behind the notice in list, doctor and the TUI.
+// u and ok are the record's usage entry (ok false: none on this device). A
+// record is unused when its last use here is more than days ago; one never
+// used here only when it was saved or last changed (updated_at) more than days
+// ago. since is that last use, or the save date when never is set; it is the
+// zero time when no date can be read. days <= 0 turns the notice off. at is
+// the injected clock.
+func Unused(e Entry, u Usage, ok bool, at time.Time, days int) (unused bool, since time.Time, never bool) {
+	if ok {
+		if t, err := time.Parse(time.RFC3339, u.LastUsedAt); err == nil {
+			since = t
+		}
+	}
+	if since.IsZero() {
+		never = true
+		for _, s := range []string{e.Record.UpdatedAt, e.Record.CreatedAt} {
+			if t, err := time.Parse(time.RFC3339, s); err == nil {
+				since = t
+				break
+			}
+		}
+	}
+	if days <= 0 || since.IsZero() {
+		return false, since, never
+	}
+	return at.Sub(since) > time.Duration(days)*24*time.Hour, since, never
 }
