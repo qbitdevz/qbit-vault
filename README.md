@@ -54,7 +54,7 @@ The scripts are assets of every release (`releases/latest/download/…`); the co
   <img src="assets/screenshots/permission-dialog.png" alt="The QBit Vault permission dialog on Windows: Claude Code wants to use GITHUB_TOKEN, with the options Once, Always in this project and Don't allow" width="640">
 </p>
 
-Pick **Once** and it asks again next time (when the dialog also offers **Session**, it is preselected: allowed until the agent restarts, at most 12 hours); pick **Always: in this project** and it stops asking in that repository until you revoke it (`qbit-vault revoke`). The agent never sees the value either way. A secret that does not exist yet is typed right in that dialog.
+Pick **Once** (preselected) and it asks again next time; pick **Always: in this project** and it stops asking in that repository until you revoke it (`qbit-vault revoke`). Outside a repository, where **Always** cannot apply, the dialog offers **Session** instead: allowed until the agent restarts, at most 12 hours. (Your own `set --grant` question preselects **Session** when it offers it.) The agent never sees the value either way. A secret that does not exist yet is typed right in that dialog.
 
 You can also store secrets yourself, with a hidden prompt (nothing is echoed or kept in your shell history):
 

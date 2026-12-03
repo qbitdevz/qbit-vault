@@ -4,6 +4,10 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Changed
+
+- Outside a repository, where `Always: in this project` cannot apply, the agent's permission questions (`secret_request` and `secret_manage` replace) offer `Session: until the agent restarts (max 12h)` again, so a global secret is not asked for before every command of the same session. `Once` stays preselected; inside a repository and for sensitive secrets nothing changes.
+
 ## [1.8.1] - 2026-12-02
 
 `init` and `sync` now suggest the Pi / Gentle Shell extension 0.2.4. The README says which option the permission dialog preselects (Session, when it is offered; it said Once).

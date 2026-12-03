@@ -39,8 +39,8 @@ func TestRequestDialogsInSpanish(t *testing.T) {
 	if q.Q != wantQ {
 		t.Errorf("question=%q, want %q", q.Q, wantQ)
 	}
-	// A global secret outside a repository can only be allowed once.
-	if len(q.Options) != 2 || q.Options[0] != "Una vez (once): solo el siguiente comando" || q.Options[1] != "No permitir" {
+	// A global secret outside a repository: once or this session, never always.
+	if len(q.Options) != 3 || q.Options[0] != "Una vez (once): solo el siguiente comando" || q.Options[1] != "Sesión (session): hasta que el agente se reinicie (máx. 12h)" || q.Options[2] != "No permitir" || q.Default != 0 {
 		t.Errorf("options=%q", q.Options)
 	}
 	// What was approved is the same grant an English call makes.
@@ -147,13 +147,10 @@ func TestManageDialogsInSpanish(t *testing.T) {
 	if c.Kind != "choose" || c.Q != "Pi quiere reemplazar el valor de C (todos los proyectos).\nMotivo: "+manageReason {
 		t.Errorf("replace question=%+v", c)
 	}
-	wantOpts := []string{"Reemplazar y permitir una vez (once)", "Reemplazar y permitir siempre en este proyecto (project)", "Reemplazar, pero preguntarme antes de cada uso", "No reemplazar"}
+	// Outside a repository the session takes the place of the project scope.
+	wantOpts := []string{"Reemplazar y permitir una vez (once)", "Reemplazar y permitir en esta sesión (session, máx. 12h)", "Reemplazar, pero preguntarme antes de cada uso", "No reemplazar"}
 	if strings.Join(c.Options, "|") != strings.Join(wantOpts, "|") {
-		// outside a repository the project scope is not offered
-		wantOpts = append(wantOpts[:1:1], wantOpts[2:]...)
-		if strings.Join(c.Options, "|") != strings.Join(wantOpts, "|") {
-			t.Errorf("replace options=%q", c.Options)
-		}
+		t.Errorf("replace options=%q", c.Options)
 	}
 	if r := f.Calls[1].Request; r.Reason != manageReason || r.Existing != true {
 		t.Errorf("replace capture=%+v", r)

@@ -34,6 +34,7 @@ func init() {
 		"diff.widening":       " (amplía el acceso)",
 		"diff.any":            "cualquiera",
 		"opt.replace_once":    "Reemplazar y permitir una vez (once)",
+		"opt.replace_session": "Reemplazar y permitir en esta sesión (session, máx. %[1]s)",
 		"opt.replace_project": "Reemplazar y permitir siempre en este proyecto (project)",
 		"opt.replace_ask":     "Reemplazar, pero preguntarme antes de cada uso",
 		"opt.dont_replace":    "No reemplazar",
