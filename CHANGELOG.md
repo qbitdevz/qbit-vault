@@ -4,6 +4,10 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [1.8.2] - 2026-12-03
+
+An agent working outside a repository can be allowed a secret for its session again, instead of asking before every command.
+
 ### Changed
 
 - Outside a repository, where `Always: in this project` cannot apply, the agent's permission questions (`secret_request` and `secret_manage` replace) offer `Session: until the agent restarts (max 12h)` again, so a global secret is not asked for before every command of the same session. `Once` stays preselected; inside a repository and for sensitive secrets nothing changes.
