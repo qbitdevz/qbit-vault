@@ -109,7 +109,7 @@ func TestSetInteractiveOffersToDropInvisibleCharacters(t *testing.T) {
 func TestManageReplaceOffersToDropPastedQuotes(t *testing.T) {
 	w := newWorld(t)
 	w.mustRun("TESTSECRET_old\n", "set", "A", "--stdin")
-	withBackend(t, answers(pick(1), val(`"TESTSECRET_new"`), pick(0)))
+	withBackend(t, answers(pick(2), val(`"TESTSECRET_new"`), pick(0))) // replace, ask before each use
 	if code, m, _ := w.broker("manage", manageReq(w.outside, `"action":"replace","name":"A","layer":"global"`)); code != exitcode.OK {
 		t.Fatalf("code=%d m=%v", code, m)
 	}

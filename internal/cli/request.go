@@ -252,7 +252,7 @@ func (b *cliBackend) Request(ctx context.Context, e broker.Envelope, r broker.Re
 	if len(scopes) == 0 {
 		return broker.RequestResponse{}, refusal.New(refusal.ScopeNotAllowed, firstName(fields))
 	}
-	opts, def := scopeLabels(loc, scopes, "", false)
+	opts, def := scopeLabels(loc, scopes, grants.ScopeOnce, true) // once preselected, even next to session
 	items := make([]allowItem, 0, len(fields))
 	for _, a := range fields {
 		it := layerItem(loc, a.f.Name, a.layer)

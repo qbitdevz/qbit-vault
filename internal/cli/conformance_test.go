@@ -54,7 +54,7 @@ func TestContractConformance(t *testing.T) {
 		{"exec dump", "exec", `"command":"env","secrets":[{"name":"A"}]`, w.outside, nil, "dump_command"},
 		{"request new", "request", `"name":"NEW_ONE","reason":"deploy the shop api now","suggested_scope":"once"`, w.outside, []prompttest.Answer{val("TESTSECRET_conf_new"), pick(0)}, ""},
 		{"request fields", "request", `"fields":[{"name":"F_HOST","kind":"text","label":"Host"},{"name":"F_PASS"}],"reason":"run the migrations now"`, w.outside, []prompttest.Answer{val("h.internal"), val("TESTSECRET_conf_f"), pick(0)}, ""},
-		{"request declined", "request", `"name":"DECL","reason":"deploy the shop api now"`, w.outside, []prompttest.Answer{val("TESTSECRET_conf_d"), pick(1)}, "user_declined"},
+		{"request declined", "request", `"name":"DECL","reason":"deploy the shop api now"`, w.outside, []prompttest.Answer{val("TESTSECRET_conf_d"), pick(2)}, "user_declined"},
 		{"request cooldown", "request", `"name":"DECL","reason":"deploy the shop api now"`, w.outside, nil, "rate_limited"},
 		{"request with locale", "request", `"name":"LOC_ONE","reason":"deploy the shop api now","suggested_scope":"once","locale":"es"`, w.outside, []prompttest.Answer{val("TESTSECRET_conf_loc"), pick(0)}, ""},
 		{"manage with locale", "manage", `"action":"remove","name":"LOC_ONE","layer":"global","reason":"no longer used by anything","locale":"es-AR"`, w.outside, []prompttest.Answer{yes()}, ""},

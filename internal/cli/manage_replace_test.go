@@ -27,7 +27,8 @@ func TestManageReplaceGrantsInTheSameDecision(t *testing.T) {
 	if q.Q != "Pi wants to replace the value of A (all projects).\nWhy: "+manageReason || q.Default != 0 {
 		t.Fatalf("question = %q default %d", q.Q, q.Default)
 	}
-	want := []string{"Replace, allow once", "Replace, but ask me before each use", "Don't replace"}
+	// Outside a repository the session takes the place of "always here".
+	want := []string{"Replace, allow once", "Replace, allow for this session (max 12h)", "Replace, but ask me before each use", "Don't replace"}
 	if strings.Join(q.Options, "|") != strings.Join(want, "|") {
 		t.Fatalf("options = %q", q.Options)
 	}
@@ -43,11 +44,35 @@ func TestManageReplaceGrantsInTheSameDecision(t *testing.T) {
 	noFixtures(t, "output", out+w.auditText())
 }
 
+// Outside a repository the session answer grants the new value for every use
+// of this session, and for no other session.
+func TestManageReplaceOutsideARepositoryCanGrantTheSession(t *testing.T) {
+	w := newWorld(t)
+	w.mustRun("TESTSECRET_old\n", "set", "A", "--stdin")
+	withBackend(t, answers(pick(1), val("TESTSECRET_new")))
+	code, m, out := w.broker("manage", manageReq(w.outside, `"action":"replace","name":"A","layer":"global"`))
+	if code != exitcode.OK {
+		t.Fatalf("code=%d m=%v", code, m)
+	}
+	if w.value("A") != "TESTSECRET_new" {
+		t.Fatal("not replaced")
+	}
+	for i := range 2 {
+		if err := w.execCheck("A", brokerSession); err != nil {
+			t.Fatalf("use %d in the same session: %v", i+1, err)
+		}
+	}
+	if err := w.execCheck("A", "mcp:anothersession"); !errors.Is(err, grants.ErrGrantRequired) {
+		t.Fatalf("another session: err = %v, want grant required", err)
+	}
+	noFixtures(t, "output", out+w.auditText())
+}
+
 // Replace only: the value changes and the next use asks again, as before.
 func TestManageReplaceOnlyKeepsNoPermission(t *testing.T) {
 	w := newWorld(t)
 	w.mustRun("TESTSECRET_old\n", "set", "A", "--stdin")
-	withBackend(t, answers(pick(1), val("TESTSECRET_new")))
+	withBackend(t, answers(pick(2), val("TESTSECRET_new")))
 	if code, m, _ := w.broker("manage", manageReq(w.outside, `"action":"replace","name":"A","layer":"global"`)); code != exitcode.OK {
 		t.Fatalf("code=%d m=%v", code, m)
 	}
@@ -65,7 +90,7 @@ func TestManageReplaceDeclined(t *testing.T) {
 	w := newWorld(t)
 	w.mustRun("TESTSECRET_old\n", "set", "A", "--stdin")
 	before := w.snapshot()
-	f := withBackend(t, answers(pick(2)))
+	f := withBackend(t, answers(pick(3)))
 	code, m, _ := w.broker("manage", manageReq(w.outside, `"action":"replace","name":"A","layer":"global"`))
 	if code != exitcode.Refusal || refusalType(m) != "user_declined" || len(f.Calls) != 1 {
 		t.Fatalf("code=%d m=%v calls=%d", code, m, len(f.Calls))

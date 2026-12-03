@@ -89,7 +89,7 @@ func TestRequestInsideRepoAsksLayer(t *testing.T) {
 func TestRequestDeclineStartsCooldown(t *testing.T) {
 	w := newWorld(t)
 	before := w.snapshot()
-	withBackend(t, answers(val("TESTSECRET_declined"), pick(3))) // once, session, deny
+	withBackend(t, answers(val("TESTSECRET_declined"), pick(2))) // once, session, deny
 	code, m, _ := w.broker("request", reqFor(w.outside, ""))
 	if code != exitcode.Refusal || refusalType(m) != "user_declined" {
 		t.Fatalf("deny: code=%d m=%v", code, m)
@@ -115,7 +115,7 @@ func TestRequestDeclineCoolsTheNameForOtherSessionsBriefly(t *testing.T) {
 	w := newWorld(t)
 	at := pinClock(t)
 	before := w.snapshot()
-	withBackend(t, answers(val("TESTSECRET_declined"), pick(3))) // once, session, deny
+	withBackend(t, answers(val("TESTSECRET_declined"), pick(2))) // once, session, deny
 	if code, m, _ := w.broker("request", reqFor(w.outside, "")); code != exitcode.Refusal || refusalType(m) != "user_declined" {
 		t.Fatalf("deny: code=%d m=%v", code, m)
 	}
@@ -323,10 +323,11 @@ func TestRequestShowsDescriptionsAndStoredFields(t *testing.T) {
 	}
 }
 
-// Three answers at most: once (preselected whatever the agent suggested),
-// always in this project (inside a repository only), or no. Never session:
-// a restarted agent is a new session, so it kept asking again.
-func TestRequestOffersOnceAlwaysOrNo(t *testing.T) {
+// Outside a repository: once (preselected whatever the agent suggested), the
+// session in place of "always in this project", or no. Inside a repository
+// (TestRequestGrantsAGlobalSecretForThisProject) always takes the session's
+// place: a restarted agent is a new session, so next to always it kept asking.
+func TestRequestOutsideARepositoryOffersOnceSessionOrNo(t *testing.T) {
 	for _, extra := range []string{"", `,"suggested_scope":"once"`, `,"suggested_scope":"project"`, `,"suggested_scope":"session"`} {
 		w := newWorld(t)
 		f := withBackend(t, answers(val("TESTSECRET_preselect"), pick(0)))
@@ -335,7 +336,7 @@ func TestRequestOffersOnceAlwaysOrNo(t *testing.T) {
 			t.Fatalf("%q: code=%d m=%v", extra, code, m)
 		}
 		c := f.Calls[1]
-		if c.Default != 0 || strings.Join(c.Options, "|") != "Once: only the next command|Don't allow" {
+		if c.Default != 0 || strings.Join(c.Options, "|") != "Once: only the next command|Session: until the agent restarts (max 12h)|Don't allow" {
 			t.Fatalf("%q: default=%d options=%v", extra, c.Default, c.Options)
 		}
 	}

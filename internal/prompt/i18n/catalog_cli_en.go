@@ -43,6 +43,7 @@ func init() {
 		"diff.widening":       " (widening)",
 		"diff.any":            "any",
 		"opt.replace_once":    "Replace, allow once",
+		"opt.replace_session": "Replace, allow for this session (max %[1]s)",
 		"opt.replace_project": "Replace, always in this project",
 		"opt.replace_ask":     "Replace, but ask me before each use",
 		"opt.dont_replace":    "Don't replace",

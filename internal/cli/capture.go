@@ -81,9 +81,14 @@ func ttlText(d time.Duration) string {
 }
 
 // agentScopes is what an agent's permission question offers: once, and
-// always in this project where the record allows it. A session grant is not
-// offered there: a restarted agent is a new session, so it kept asking again.
+// always in this project where the record allows it. The session is offered
+// only where "always in this project" is not (outside a repository): a
+// restarted agent is a new session, so next to "always" it only kept asking
+// again, but without it once is all that is left and every command asks.
 func agentScopes(scopes []grants.Scope) []grants.Scope {
+	if !slices.Contains(scopes, grants.ScopeProject) {
+		return slices.Clone(scopes)
+	}
 	return slices.DeleteFunc(slices.Clone(scopes), func(s grants.Scope) bool { return s == grants.ScopeSession })
 }
 

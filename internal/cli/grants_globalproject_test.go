@@ -91,9 +91,44 @@ func TestRequestGrantsAGlobalSecretForThisProject(t *testing.T) {
 	}
 }
 
-func TestOutsideARepositoryAGlobalSecretOffersNoProjectScope(t *testing.T) {
+// Outside a repository there is no "always in this project", so the session
+// answer takes its place: without it the agent asked before every command.
+func TestOutsideARepositoryAGlobalSecretOffersTheSessionInstead(t *testing.T) {
 	w := newWorld(t)
 	w.mustRun("TESTSECRET_global\n", "set", "A", "--global", "--stdin")
+	f := withBackend(t, answers(pick(0)))
+	if code, m, _ := w.broker("request", reqFor(w.outside, "")); code != exitcode.OK || m["grant"].(map[string]any)["scope"] != "once" {
+		t.Fatalf("code=%d m=%v", code, m)
+	}
+	want := "Once: only the next command|Session: until the agent restarts (max 12h)|Don't allow"
+	if o := f.Calls[0].Options; strings.Join(o, "|") != want || f.Calls[0].Default != 0 {
+		t.Fatalf("options=%q default=%d", o, f.Calls[0].Default)
+	}
+}
+
+func TestOutsideARepositoryTheSessionAnswerCoversEveryUseOfThatSession(t *testing.T) {
+	w := newWorld(t)
+	w.mustRun("TESTSECRET_global\n", "set", "A", "--global", "--stdin")
+	withBackend(t, answers(pick(1)))
+	code, m, out := w.broker("request", reqFor(w.outside, ""))
+	if code != exitcode.OK || m["grant"].(map[string]any)["scope"] != "session" {
+		t.Fatalf("code=%d m=%v", code, m)
+	}
+	for i := range 2 {
+		if err := w.execCheck("A", brokerSession); err != nil {
+			t.Fatalf("use %d in the same session: %v", i+1, err)
+		}
+	}
+	if err := w.execCheck("A", "mcp:anothersession"); !errors.Is(err, grants.ErrGrantRequired) {
+		t.Fatalf("another session: err = %v, want grant required", err)
+	}
+	noFixtures(t, "output", out+w.auditText())
+}
+
+// A sensitive secret stays single use: no session answer outside a repository.
+func TestOutsideARepositoryASensitiveSecretOffersOnceOnly(t *testing.T) {
+	w := newWorld(t)
+	w.mustRun("TESTSECRET_global\n", "set", "A", "--global", "--stdin", "--sensitive")
 	f := withBackend(t, answers(pick(0)))
 	if code, m, _ := w.broker("request", reqFor(w.outside, "")); code != exitcode.OK || m["grant"].(map[string]any)["scope"] != "once" {
 		t.Fatalf("code=%d m=%v", code, m)
