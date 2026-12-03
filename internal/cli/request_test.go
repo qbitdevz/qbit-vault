@@ -323,11 +323,11 @@ func TestRequestShowsDescriptionsAndStoredFields(t *testing.T) {
 	}
 }
 
-// Three answers at most: once (preselected whatever the agent suggested),
-// always in this project (inside a repository) or the session in its place
-// (outside one), or no. Never session next to always: a restarted agent is a
-// new session, so it kept asking again.
-func TestRequestOffersOnceAlwaysOrNo(t *testing.T) {
+// Outside a repository: once (preselected whatever the agent suggested), the
+// session in place of "always in this project", or no. Inside a repository
+// (TestRequestGrantsAGlobalSecretForThisProject) always takes the session's
+// place: a restarted agent is a new session, so next to always it kept asking.
+func TestRequestOutsideARepositoryOffersOnceSessionOrNo(t *testing.T) {
 	for _, extra := range []string{"", `,"suggested_scope":"once"`, `,"suggested_scope":"project"`, `,"suggested_scope":"session"`} {
 		w := newWorld(t)
 		f := withBackend(t, answers(val("TESTSECRET_preselect"), pick(0)))

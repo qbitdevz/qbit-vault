@@ -44,6 +44,30 @@ func TestManageReplaceGrantsInTheSameDecision(t *testing.T) {
 	noFixtures(t, "output", out+w.auditText())
 }
 
+// Outside a repository the session answer grants the new value for every use
+// of this session, and for no other session.
+func TestManageReplaceOutsideARepositoryCanGrantTheSession(t *testing.T) {
+	w := newWorld(t)
+	w.mustRun("TESTSECRET_old\n", "set", "A", "--stdin")
+	withBackend(t, answers(pick(1), val("TESTSECRET_new")))
+	code, m, out := w.broker("manage", manageReq(w.outside, `"action":"replace","name":"A","layer":"global"`))
+	if code != exitcode.OK {
+		t.Fatalf("code=%d m=%v", code, m)
+	}
+	if w.value("A") != "TESTSECRET_new" {
+		t.Fatal("not replaced")
+	}
+	for i := range 2 {
+		if err := w.execCheck("A", brokerSession); err != nil {
+			t.Fatalf("use %d in the same session: %v", i+1, err)
+		}
+	}
+	if err := w.execCheck("A", "mcp:anothersession"); !errors.Is(err, grants.ErrGrantRequired) {
+		t.Fatalf("another session: err = %v, want grant required", err)
+	}
+	noFixtures(t, "output", out+w.auditText())
+}
+
 // Replace only: the value changes and the next use asks again, as before.
 func TestManageReplaceOnlyKeepsNoPermission(t *testing.T) {
 	w := newWorld(t)
