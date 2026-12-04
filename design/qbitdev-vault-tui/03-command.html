@@ -233,14 +233,14 @@ figure{margin:0 0 30px}
 
 <span class="bl">esc</span> <span class="m">back</span></pre></div></div></figure></section><section aria-labelledby="sync"><h2 id="sync">08 Sync status</h2><p class="note"><span class="chip st">Default</span><span class="chip st">Loading</span><span class="chip err">Offline</span> The server, each device and each conflict are rows. Pairing codes and recovery keys never show in the TUI: those actions open a native dialog.</p><figure><div class="tui" tabindex="0" role="group" aria-label="Sync"><div class="in"><pre>  <span class="bl">›</span> <span class="bl">▏</span><span class="dim">type to filter secrets, grants, hosts, actions…</span>                                       <span class="m">[sync]  2 devices</span>
 <span class="ln">────────────────────────────────────────────────────────────────────────────────────────────────────────────</span>
-<span class="sel"> ▸ ● vault.tec5.tech             server · v14        synced 2 min ago                                       </span>
+<span class="sel"> ▸ ● vault.example.com             server · v14        synced 2 min ago                                       </span>
       <span class="ln">│</span> <span class="m">account a1c9…44e2 · anchor ok · nothing to push</span>
       <span class="ln">│</span> <span class="m">The server only ever receives data sealed on this device.</span>
       <span class="ln">│</span> <span class="bl">s</span> <span class="m">sync now</span>  <span class="bl">h</span> <span class="m">history</span>  <span class="bl">p</span> <span class="m">approve a device (native dialog)</span>
 
-   <span class="m">●</span> leandro-laptop              <span class="m">device · this one   </span><span class="m">register</span>                                               
-   <span class="m">○</span> studio-pc                   <span class="m">device              </span><span class="m">pairing · 3 h ago</span>                                      
-   <span class="m">!</span> DATABASE_URL                <span class="m">conflict · shop-api </span><span class="wa">kept studio-pc, 09:02</span>                                  
+   <span class="m">●</span> work-laptop              <span class="m">device · this one   </span><span class="m">register</span>                                               
+   <span class="m">○</span> home-pc                   <span class="m">device              </span><span class="m">pairing · 3 h ago</span>                                      
+   <span class="m">!</span> DATABASE_URL                <span class="m">conflict · shop-api </span><span class="wa">kept home-pc, 09:02</span>                                  
 
 <span class="bl">s</span> <span class="m">sync now</span>  <span class="bl">enter</span> <span class="m">open</span>  <span class="bl">h</span> <span class="m">history</span>  <span class="bl">p</span> <span class="m">approve device</span>  <span class="bl">esc</span> <span class="m">back</span></pre></div></div></figure><figure><h3>Running</h3><div class="tui" tabindex="0" role="group" aria-label="Sync loading"><div class="in"><pre>  <span class="bl">›</span> <span class="bl">▏</span><span class="dim">type to filter secrets, grants, hosts, actions…</span>                                         <span class="m">[sync]  running</span>
 <span class="ln">────────────────────────────────────────────────────────────────────────────────────────────────────────────</span>
@@ -251,7 +251,7 @@ figure{margin:0 0 30px}
 <span class="bl">ctrl+c</span> <span class="m">safe to cancel</span></pre></div></div></figure><figure><h3>Server unreachable</h3><div class="tui" tabindex="0" role="group" aria-label="Sync offline"><div class="in"><pre>  <span class="bl">›</span> <span class="bl">▏</span><span class="dim">type to filter secrets, grants, hosts, actions…</span>                                         <span class="m">[sync]  offline</span>
 <span class="ln">────────────────────────────────────────────────────────────────────────────────────────────────────────────</span>
 
-<span class="fl">  ✗ vault.tec5.tech is unreachable (timed out after 10s).</span>
+<span class="fl">  ✗ vault.example.com is unreachable (timed out after 10s).</span>
 <span class="m">  Your vault works offline; changes are queued (push pending).</span>
 
 <span class="bl">s</span> <span class="m">retry</span>  <span class="bl">esc</span> <span class="m">back</span></pre></div></div></figure></section><section aria-labelledby="update"><h2 id="update">09 Update (planned)</h2><p class="note"><span class="chip pl">Planned</span> Rows, not a special page. The copy says it does not exist yet.</p><figure><div class="tui" tabindex="0" role="group" aria-label="Update planned"><div class="in"><pre>  <span class="bl">›</span> <span class="bl">▏</span><span class="dim">type to filter secrets, grants, hosts, actions…</span>                                       <span class="m">[update]  planned</span>

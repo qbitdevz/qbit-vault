@@ -49,7 +49,7 @@ Exit criterion: a human can `set`, `grant` and `exec` end-to-end on all three OS
 | 2.2a | `manage` op: remove/edit/move/replace, prompt token, widening labels, cooldown | R-API-07,08 | done (2785344) |
 | 2.2b | Multi-field `request`: `fields` with `kind`/`label`, `refs` response, tokens bound to several names, `set --stdin --fields`, `prompt --field`; record `kind` | R-API-02, R-CAP-08,09, R-VAULT-06 | done in the broker (9de39b0); `set --stdin --fields` and `prompt --field` moved to slice 4.3 (the broker stores multi-field captures itself, so MCP hosts do not need them) |
 | 2.2c | Multi-field rendering in every prompt backend (PowerShell form, zenity `--forms`, consecutive boxes for osascript, kdialog and tty) | R-CAP-08, AGENT_INTEGRATIONS | done (9de39b0, 40c2c9b) |
-| 2.3 | `mcp` stdio server, four tools, normative descriptions, `policy` as server `instructions`, `grant` refusal | R-API-01,05,06 | done (634802f) |
+| 2.3 | `mcp` stdio server, four tools (eight since 1.5.0: `secret_check` and the three job tools), normative descriptions, `policy` as server `instructions`, `grant` refusal | R-API-01,05,06 | done (634802f) |
 | 2.4 | Contract conformance test harness | TESTING.md | done (00c562b; review fixes eca2ef1) |
 
 ## Phase 2S — remote sync (`REMOTE_SYNC.md`) — done
@@ -86,7 +86,7 @@ Scope decision (user, 2026-11-04, `odd/tasks/hosts.md` S8): a working tool for C
 | 3.6 | `init`, `sync`, `doctor`, `uninstall`, `state.json` receipts | R-INS-* | done (4373016 `init` + `doctor`, 309f37c `sync`, bff3a29 `uninstall`; Docker hosts battery `bash e2e/hosts-test.sh`, 27808b4) |
 | 3.7 | npm launcher + platform packages + goreleaser + Minisign | R-INS-02, R-NFR-03 | **moved to Phase 5** (hosts.md P9) |
 
-Dogfood round 1 (real use on Windows with Claude Code and Pi, `odd/tasks/dogfood-1.md`) added: `bash`/`sh` in `exec` never resolve to WSL and shell words stay intact (5180b22); a `once` grant is released when the child never started (5180b22); refusals answered over the broker and MCP are audited (97b796e); the dump guard stays strict and only `${#NAME}` is allowed, which the `secret_exec` description now tells agents (eaed280, after a relaxation was tried and withdrawn); session grants last 12 h and `session` is preselected in the approval dialog (2d5f944; superseded in 0.1.0-beta.8: agent dialogs offer once, always in this project, or no, see `CHANGELOG.md`).
+Dogfood round 1 (real use on Windows with Claude Code and Pi, `odd/tasks/dogfood-1.md`) added: `bash`/`sh` in `exec` never resolve to WSL and shell words stay intact (5180b22); a `once` grant is released when the child never started (5180b22); refusals answered over the broker and MCP are audited (97b796e); the dump guard stays strict and only `${#NAME}` is allowed, which the `secret_exec` description now tells agents (eaed280, after a relaxation was tried and withdrawn); session grants last 12 h and `session` is preselected in the approval dialog (2d5f944; superseded in 0.1.0-beta.8: agent dialogs offer once, always in this project, or no; since 1.8.2 they offer the session again outside a repository, where always in this project cannot apply, see `CHANGELOG.md`).
 
 ## Phase 4 — Gentle Shell extension (`qbit-vault-pi`) — v1 built, published from `pi-v*` git tags (not on npm)
 

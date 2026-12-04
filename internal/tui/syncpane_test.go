@@ -15,9 +15,9 @@ func TestSyncNotLinkedSaysSoAndNamesTheCommandsToLink(t *testing.T) {
 
 func TestSyncLinkedShowsServerDeviceRoundAndConflicts(t *testing.T) {
 	b := newReady()
-	b.syncStatus = tui.SyncStatus{Linked: true, Server: "https://vault.tec5.tech", Device: "a1c9f0", LastRound: "2026-11-05T09:14:02Z", Conflicts: 1}
+	b.syncStatus = tui.SyncStatus{Linked: true, Server: "https://vault.example.com", Device: "a1c9f0", LastRound: "2026-11-05T09:14:02Z", Conflicts: 1}
 	m := syncPane(b)
-	wantView(t, m, "linked", "https://vault.tec5.tech", "a1c9f0", "2026-11-05 09:14", "1 conflict",
+	wantView(t, m, "linked", "https://vault.example.com", "a1c9f0", "2026-11-05 09:14", "1 conflict",
 		"qbit-vault remote conflicts", "qbit-vault remote resolve", "qbit-vault remote approve")
 }
 

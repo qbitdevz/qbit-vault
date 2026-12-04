@@ -20,7 +20,7 @@
   <img src="assets/demo/cli.gif" alt="A terminal session: qbit-vault list shows secret names only, then qbit-vault exec runs a command that prints GITHUB_TOKEN and the output comes back as [REDACTED:GITHUB_TOKEN]" width="100%">
 </p>
 
-QBit Vault (`qbit-vault`) is a local secrets broker for coding agents. Claude Code, Codex and Pi / Gentle Shell can run commands that need a `GITHUB_TOKEN`, a `DATABASE_URL` or any API key, and the value never enters the model's context, the chat transcript, the session file or the provider's servers.
+QBit Vault (`qbit-vault`) is a local secrets broker for coding agents. Claude Code, Codex and Pi / Gentle Shell (the Pi coding-agent CLI and its Gentle Shell distribution) can run commands that need a `GITHUB_TOKEN`, a `DATABASE_URL` or any API key, and the value never enters the model's context, the chat transcript, the session file or the provider's servers.
 
 ## Why
 
@@ -197,7 +197,7 @@ Do not report a vulnerability in a public issue: use [private vulnerability repo
 | [deploy/README.md](deploy/README.md) | Running the sync server image |
 | [docs/PRD.md](docs/PRD.md) | Requirements with stable IDs, scope, non-goals, implementation status |
 | [docs/TESTING.md](docs/TESTING.md) | Test tiers, leak battery, Docker batteries |
-| [docs/ROADMAP.md](docs/ROADMAP.md) | What is built and what is not (npm launcher, Homebrew, publishing the Pi extension) |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | What is built and what is not (npm launcher, Homebrew) |
 | [docs/GENTLE_SHELL_EXTENSION.md](docs/GENTLE_SHELL_EXTENSION.md) | The Pi / Gentle Shell extension: what v1 ships and what is deferred |
 | [docs/PROPOSAL.md](docs/PROPOSAL.md) | The original proposal (historical) |
 | [contracts/secrets-broker/v1/CONTRACT.md](contracts/secrets-broker/v1/CONTRACT.md) | The wire contract and typed refusals |
