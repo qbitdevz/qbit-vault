@@ -1,6 +1,6 @@
 # PRD: QBit Vault (`qbit-vault`)
 
-Version 1.0. Requirement IDs are stable; reference them from issues, PRs and tests. The requirements are normative: a requirement is met unless a *Status* note says otherwise.
+Spec version 1.0 (the product version is in `CHANGELOG.md`). Requirement IDs are stable; reference them from issues, PRs and tests. The requirements are normative: a requirement is met unless a *Status* note says otherwise.
 
 ## 0. Implementation status
 
