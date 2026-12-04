@@ -4,6 +4,10 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [1.8.3] - 2026-12-04
+
+The Windows installer works again when Windows PowerShell is started from a shell opened in PowerShell 7.
+
 ### Fixed
 
 - `install.ps1` works in Windows PowerShell 5.1 started with PowerShell 7's module path inherited (for example from Git Bash opened in pwsh): it unpacks the archive through .NET instead of `Expand-Archive`, which failed with `Cannot find an overload for "ExtractToDirectory"` before installing anything. CI runs the installer test that way too.
