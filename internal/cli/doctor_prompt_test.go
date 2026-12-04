@@ -40,6 +40,29 @@ func TestDoctorAndInitSayToInstallZenityOnADesktopWithoutDialogs(t *testing.T) {
 	noFixtures(t, "output", out)
 }
 
+// The hint only decorates the terminal: a native backend keeps its name and
+// a forced backend that cannot run stays a warning.
+func TestDoctorHintLeavesOtherPromptLinesAlone(t *testing.T) {
+	oldHelper, oldDescribe := missingDialogHelper, describePrompt
+	t.Cleanup(func() { missingDialogHelper, describePrompt = oldHelper, oldDescribe })
+	missingDialogHelper = func(*globals) bool { return true }
+	w := newWorld(t)
+
+	describePrompt = func(*globals) (string, error) { return "zenity", nil }
+	code, out, _ := w.run("", "doctor")
+	if code != exitcode.OK || !strings.Contains(out, "ok    prompt       zenity\n") || strings.Contains(out, "install zenity") {
+		t.Fatalf("native: code=%d out=%q", code, out)
+	}
+
+	describePrompt = func(*globals) (string, error) {
+		return "", errors.New("prompt backend zenity is unavailable: zenity not found")
+	}
+	code, out, _ = w.run("", "doctor")
+	if code != exitcode.Failure || doctorStatus(out, "prompt") != "warn" || strings.Contains(out, "install zenity") {
+		t.Fatalf("forced: code=%d out=%q", code, out)
+	}
+}
+
 // A terminal user with dialogs, or with no desktop at all, sees no hint.
 func TestInitSaysNothingAboutDialogsWhenTheyWork(t *testing.T) {
 	fresh := newBareWorld(t)

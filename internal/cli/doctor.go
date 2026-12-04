@@ -34,7 +34,7 @@ var missingDialogHelper = func(g *globals) bool { return prompt.MissingHelper(g.
 // a warning: the terminal still works).
 func promptLine(g *globals) (string, error) {
 	name, err := describePrompt(g)
-	if err == nil && name == "tty" && missingDialogHelper(g) {
+	if err == nil && name == prompt.TerminalName && missingDialogHelper(g) {
 		name = "tty (" + prompt.HelperHint + ")"
 	}
 	return name, err

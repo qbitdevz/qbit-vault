@@ -6,14 +6,20 @@ import (
 	"testing"
 )
 
-// scripts/install.sh prints the same hint, in shell.
+// scripts/install.sh prints the same hint, in shell, and its test expects
+// that same text.
 func TestInstallerPrintsTheSameHelperHint(t *testing.T) {
-	raw, err := os.ReadFile("../../scripts/install.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(raw), `say "hint: `+HelperHint+`"`) {
-		t.Fatal("scripts/install.sh does not print prompt.HelperHint word for word")
+	for file, want := range map[string]string{
+		"../../scripts/install.sh":      `say "hint: ` + HelperHint + `"`,
+		"../../scripts/install_test.sh": `hint="hint: ` + HelperHint + `"`,
+	} {
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(raw), want) {
+			t.Fatalf("%s does not hold prompt.HelperHint word for word", file)
+		}
 	}
 }
 

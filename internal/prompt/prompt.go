@@ -257,7 +257,7 @@ func SelectWith(e Env) (Backend, error) {
 			return newNative(t, path, run, timeout), nil
 		}
 		return New(openConsole, Timeout(timeout)), nil
-	case "tty":
+	case TerminalName:
 		return New(openConsole, Timeout(timeout)), nil
 	case "osascript", "powershell", "zenity", "kdialog":
 		t := toolByName(name)
@@ -273,6 +273,10 @@ func SelectWith(e Env) (Backend, error) {
 		return nil, fmt.Errorf("%w: %s=%q; use tty, osascript, powershell, zenity or kdialog", ErrUnknownBackend, EnvBackend, name)
 	}
 }
+
+// TerminalName is the name of the terminal backend (Backend.Name, Describe,
+// QBIT_VAULT_PROMPT=tty).
+const TerminalName = "tty"
 
 // HelperHint is what doctor, init and the installer say on a Linux desktop
 // where no dialog helper can run (MissingHelper).
@@ -354,7 +358,7 @@ func (b *tty) WithLocale(loc i18n.Locale) Backend {
 	return &c
 }
 
-func (*tty) Name() string { return "tty" }
+func (*tty) Name() string { return TerminalName }
 
 // styled reports whether the terminal takes ANSI bold: it says so itself (a
 // real terminal that understands the sequences) and NO_COLOR is not set to a
