@@ -274,6 +274,30 @@ func SelectWith(e Env) (Backend, error) {
 	}
 }
 
+// HelperHint is what doctor, init and the installer say on a Linux desktop
+// where no dialog helper can run (MissingHelper).
+const HelperHint = "no zenity or kdialog: questions fall back to the terminal, so an agent cannot ask you in a dialog; install zenity (Arch, Omarchy: sudo pacman -S zenity; Debian, Ubuntu: sudo apt install zenity; Fedora: sudo dnf install zenity)"
+
+// MissingHelper reports a Linux desktop session (DISPLAY or WAYLAND_DISPLAY
+// set, any desktop or compositor) where neither zenity nor kdialog can run
+// and QBIT_VAULT_PROMPT names no backend: every question then goes to the
+// terminal, and an agent started outside one has no way to ask. It starts
+// no helper.
+func MissingHelper(getenv func(string) string) bool {
+	return missingHelperWith(Env{GOOS: runtime.GOOS, Getenv: getenv, LookPath: exec.LookPath, Interactive: interactiveSession, SystemRoot: systemRoot})
+}
+
+func missingHelperWith(e Env) bool {
+	if e.GOOS != "linux" || e.Getenv(EnvBackend) != "" {
+		return false
+	}
+	if e.Getenv("DISPLAY") == "" && e.Getenv("WAYLAND_DISPLAY") == "" {
+		return false
+	}
+	t, _ := nativeFor(e)
+	return t == nil
+}
+
 // Describe names the backend Select would pick, for `doctor`: the backend
 // name, with " (WSL)" for the Windows dialog reached from Linux. It starts
 // no helper and shows nothing. A backend named by QBIT_VAULT_PROMPT that

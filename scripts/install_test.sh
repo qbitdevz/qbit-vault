@@ -311,6 +311,39 @@ if [ -n "$real_curl" ]; then
 	unset QBV_TEST_SIG_MODE
 fi
 
+# Desktop hint: a Linux desktop without zenity or kdialog is told how to get
+# dialogs; one with a helper, a session with no display, a chosen backend and
+# WSL are not. QBIT_VAULT_TEST_HELPER_DIRS stands in for /usr/bin.
+if [ -e /proc/sys/fs/binfmt_misc/WSLInterop ]; then
+	echo "skip desktop hint checks (this host is WSL, where the hint is never shown)"
+else
+	mkdir -p "$work/helpers-none" "$work/helpers-zenity" "$work/helpers-kdialog"
+	printf '#!/bin/sh\n' >"$work/helpers-zenity/zenity"
+	printf '#!/bin/sh\n' >"$work/helpers-kdialog/kdialog"
+	chmod 755 "$work/helpers-zenity/zenity" "$work/helpers-kdialog/kdialog"
+	hint="hint: no zenity or kdialog: questions fall back to the terminal, so an agent cannot ask you in a dialog; install zenity (Arch, Omarchy: sudo pacman -S zenity; Debian, Ubuntu: sudo apt install zenity; Fedora: sudo dnf install zenity)"
+	desk() { # desk NAME VAR=value...: install on a fake desktop; output in $out
+		local name=$1
+		shift
+		run "$work/bin-x86" "$work/good" "$work/dest-$name" WSL_DISTRO_NAME= QBIT_VAULT_PROMPT= DISPLAY= WAYLAND_DISPLAY= "$@"
+	}
+	desk wayland WAYLAND_DISPLAY=wayland-1 QBIT_VAULT_TEST_HELPER_DIRS="$work/helpers-none"
+	check "wayland desktop without helpers exits 0" test "$code" -eq 0
+	check "wayland desktop without helpers gets the zenity hint" grep -qF "$hint" <<<"$out"
+	desk x11 DISPLAY=:0 QBIT_VAULT_TEST_HELPER_DIRS="$work/helpers-none"
+	check "x11 desktop without helpers gets the zenity hint" grep -qF "$hint" <<<"$out"
+	desk zenity WAYLAND_DISPLAY=wayland-1 QBIT_VAULT_TEST_HELPER_DIRS="$work/helpers-none $work/helpers-zenity"
+	check "desktop with zenity gets no hint" sh -c '! grep -q "install zenity"' <<<"$out"
+	desk kdialog DISPLAY=:0 QBIT_VAULT_TEST_HELPER_DIRS="$work/helpers-kdialog"
+	check "desktop with kdialog gets no hint" sh -c '! grep -q "install zenity"' <<<"$out"
+	desk headless QBIT_VAULT_TEST_HELPER_DIRS="$work/helpers-none"
+	check "no display gets no hint" sh -c '! grep -q "install zenity"' <<<"$out"
+	desk chosen DISPLAY=:0 QBIT_VAULT_PROMPT=tty QBIT_VAULT_TEST_HELPER_DIRS="$work/helpers-none"
+	check "QBIT_VAULT_PROMPT set gets no hint" sh -c '! grep -q "install zenity"' <<<"$out"
+	desk wsl DISPLAY=:0 WSL_DISTRO_NAME=Ubuntu QBIT_VAULT_TEST_HELPER_DIRS="$work/helpers-none"
+	check "WSL gets no hint" sh -c '! grep -q "install zenity"' <<<"$out"
+fi
+
 if [ "$fails" -ne 0 ]; then
 	echo "$fails check(s) failed"
 	exit 1

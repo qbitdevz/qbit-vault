@@ -223,6 +223,21 @@ if [ -n "$active" ] && [ "$active" != "$INSTALL_DIR/qbit-vault" ]; then
 	say "another qbit-vault at $active comes first on your PATH; remove it so your shell runs the new one"
 fi
 
+# A Linux desktop (any desktop or compositor: GNOME, KDE, Hyprland, Sway...)
+# without zenity or kdialog asks every question in the terminal, so an agent
+# cannot ask in a dialog. Under WSL the dialogs are the Windows ones.
+# The text is prompt.HelperHint (a Go test keeps them equal).
+if [ "$os" = linux ] && [ -z "${QBIT_VAULT_PROMPT:-}" ] && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] &&
+	[ -z "${WSL_DISTRO_NAME:-}" ] && [ ! -e /proc/sys/fs/binfmt_misc/WSLInterop ]; then
+	helper=
+	for d in ${QBIT_VAULT_TEST_HELPER_DIRS:-/usr/bin /bin /usr/local/bin}; do
+		if [ -x "$d/zenity" ] || [ -x "$d/kdialog" ]; then helper=1; fi
+	done
+	if [ -z "$helper" ]; then
+		say "hint: no zenity or kdialog: questions fall back to the terminal, so an agent cannot ask you in a dialog; install zenity (Arch, Omarchy: sudo pacman -S zenity; Debian, Ubuntu: sudo apt install zenity; Fedora: sudo dnf install zenity)"
+	fi
+fi
+
 if [ -f "$VAULT_HOME/state.json" ]; then
 	# Already set up: re-apply the recorded agent registrations, so they point at
 	# this binary. sync reads no secret and asks nothing.
