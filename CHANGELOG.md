@@ -4,6 +4,11 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Fixed
+
+- `install.ps1` works in Windows PowerShell 5.1 started with PowerShell 7's module path inherited (for example from Git Bash opened in pwsh): it unpacks the archive through .NET instead of `Expand-Archive`, which failed with `Cannot find an overload for "ExtractToDirectory"` before installing anything. CI runs the installer test that way too.
+- `docs/CLI.md` lists `--offline` in the `audit --verify` row.
+
 ## [1.8.2] - 2026-12-03
 
 An agent working outside a repository can be allowed a secret for its session again, instead of asking before every command.

@@ -145,7 +145,11 @@ function Install-QBitVault {
             Say $unsignedNote
         }
 
-        Expand-Archive -LiteralPath (Join-Path $tmp $archive) -DestinationPath (Join-Path $tmp 'x')
+        # .NET directly, like the hash above: when Windows PowerShell inherits
+        # pwsh's module path, Expand-Archive is pwsh's and calls an overload
+        # .NET Framework does not have.
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $tmp $archive), (Join-Path $tmp 'x'))
         $exe = Join-Path $tmp 'x\qbit-vault.exe'
         if (-not (Test-Path -LiteralPath $exe)) { throw 'qbit-vault install: the archive has no qbit-vault.exe' }
         # An existing install is upgraded where it is, so its path (and every
