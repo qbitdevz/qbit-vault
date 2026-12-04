@@ -25,6 +25,21 @@ var hostRegistry = func(*globals) *hosts.Registry { return hosts.NewRegistry(cla
 // describePrompt names the prompt backend for doctor. Tests replace it.
 var describePrompt = func(g *globals) (string, error) { return prompt.Describe(g.getenv) }
 
+// missingDialogHelper reports a Linux desktop with no dialog helper
+// (prompt.MissingHelper). Tests replace it.
+var missingDialogHelper = func(g *globals) bool { return prompt.MissingHelper(g.getenv) }
+
+// promptLine is doctor's prompt detail: the backend, and on a desktop where
+// questions fall back to the terminal, how to get dialogs (information, not
+// a warning: the terminal still works).
+func promptLine(g *globals) (string, error) {
+	name, err := describePrompt(g)
+	if err == nil && name == prompt.TerminalName && missingDialogHelper(g) {
+		name = "tty (" + prompt.HelperHint + ")"
+	}
+	return name, err
+}
+
 // hostEnv is what host adapters need to know about this machine: the vault
 // home and the user's home directory (a path, never a value).
 func (g *globals) hostEnv() hosts.Env {
@@ -39,7 +54,7 @@ func (g *globals) runDoctor() doctor.Report {
 		Home:     g.Home(),
 		Env:      g.hostEnv(),
 		Registry: hostRegistry(g),
-		Prompt:   func() (string, error) { return describePrompt(g) },
+		Prompt:   func() (string, error) { return promptLine(g) },
 		// Leftover secret files of a crashed command (docs/STORAGE.md § run/).
 		RunMaxAge: runSweepAge,
 		Open: func() (doctor.Opened, error) {

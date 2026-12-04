@@ -257,7 +257,7 @@ func SelectWith(e Env) (Backend, error) {
 			return newNative(t, path, run, timeout), nil
 		}
 		return New(openConsole, Timeout(timeout)), nil
-	case "tty":
+	case TerminalName:
 		return New(openConsole, Timeout(timeout)), nil
 	case "osascript", "powershell", "zenity", "kdialog":
 		t := toolByName(name)
@@ -272,6 +272,34 @@ func SelectWith(e Env) (Backend, error) {
 		}
 		return nil, fmt.Errorf("%w: %s=%q; use tty, osascript, powershell, zenity or kdialog", ErrUnknownBackend, EnvBackend, name)
 	}
+}
+
+// TerminalName is the name of the terminal backend (Backend.Name, Describe,
+// QBIT_VAULT_PROMPT=tty).
+const TerminalName = "tty"
+
+// HelperHint is what doctor, init and the installer say on a Linux desktop
+// where no dialog helper can run (MissingHelper).
+const HelperHint = "no zenity or kdialog: questions fall back to the terminal, so an agent cannot ask you in a dialog; install zenity (Arch, Omarchy: sudo pacman -S zenity; Debian, Ubuntu: sudo apt install zenity; Fedora: sudo dnf install zenity)"
+
+// MissingHelper reports a Linux desktop session (DISPLAY or WAYLAND_DISPLAY
+// set, any desktop or compositor) where neither zenity nor kdialog can run
+// and QBIT_VAULT_PROMPT names no backend: every question then goes to the
+// terminal, and an agent started outside one has no way to ask. It starts
+// no helper.
+func MissingHelper(getenv func(string) string) bool {
+	return missingHelperWith(Env{GOOS: runtime.GOOS, Getenv: getenv, LookPath: exec.LookPath, Interactive: interactiveSession, SystemRoot: systemRoot})
+}
+
+func missingHelperWith(e Env) bool {
+	if e.GOOS != "linux" || e.Getenv(EnvBackend) != "" {
+		return false
+	}
+	if e.Getenv("DISPLAY") == "" && e.Getenv("WAYLAND_DISPLAY") == "" {
+		return false
+	}
+	t, _ := nativeFor(e)
+	return t == nil
 }
 
 // Describe names the backend Select would pick, for `doctor`: the backend
@@ -330,7 +358,7 @@ func (b *tty) WithLocale(loc i18n.Locale) Backend {
 	return &c
 }
 
-func (*tty) Name() string { return "tty" }
+func (*tty) Name() string { return TerminalName }
 
 // styled reports whether the terminal takes ANSI bold: it says so itself (a
 // real terminal that understands the sequences) and NO_COLOR is not set to a

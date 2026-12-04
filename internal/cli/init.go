@@ -128,6 +128,9 @@ func newInit(g *globals) *cobra.Command {
 					line += "\nno OS keychain found (WSL or a headless Linux?): the master key is protected by the passphrase you just set; 'qbit-vault unlock' opens it"
 				}
 			}
+			if missingDialogHelper(g) {
+				line += "\nhint: " + prompt.HelperHint
+			}
 
 			results := hosts.Apply(g.hostEnv(), selected)
 			rep := g.runDoctor()

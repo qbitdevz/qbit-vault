@@ -4,6 +4,14 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-04
+
+Linux desktops without a dialog helper (a fresh Omarchy, Hyprland, Sway or i3 install) are now told how to get dialogs.
+
+### Added
+
+- On a Linux desktop with neither zenity nor kdialog (a fresh Omarchy, Hyprland, Sway or i3 install, for example), questions fall back to the terminal, so an agent cannot ask in a dialog. `doctor` now says so on its `prompt` line (`tty (no zenity or kdialog: … install zenity …)`, information, exit 0), and `init` and `install.sh` print the same hint with the install command for Arch/Omarchy, Debian/Ubuntu and Fedora. `docs/INSTALL.md` lists zenity as the Linux dialog requirement.
+
 ## [1.8.3] - 2026-12-04
 
 The Windows installer works again when Windows PowerShell is started from a shell opened in PowerShell 7.
