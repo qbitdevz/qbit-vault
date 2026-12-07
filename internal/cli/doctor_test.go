@@ -45,6 +45,7 @@ func TestDoctorHealthyVaultOnly(t *testing.T) {
 	mode := keychain.NewOS().Name()
 	code, out, errs := w.run("", "doctor")
 	want := "ok    vault        unlocked (keychain: " + mode + ")\n" +
+		"ok    keychain     " + keyWhere(t, w.home) + "\n" +
 		"ok    permissions  owner-only\n" +
 		"ok    unused       none\n" +
 		"ok    run          none\n" +
@@ -53,8 +54,10 @@ func TestDoctorHealthyVaultOnly(t *testing.T) {
 		t.Fatalf("code=%d out=%q want=%q err=%q", code, out, want, errs)
 	}
 	code, out, errs = w.run("", "--json", "doctor")
+	where, _ := json.Marshal(keyWhere(t, w.home))
 	wantJSON := `{"ok":true,"checks":[` +
 		`{"name":"vault","status":"ok","detail":"unlocked (keychain: ` + mode + `)"},` +
+		`{"name":"keychain","status":"ok","detail":` + string(where) + `},` +
 		`{"name":"permissions","status":"ok","detail":"owner-only"},` +
 		`{"name":"unused","status":"ok","detail":"none"},` +
 		`{"name":"run","status":"ok","detail":"none"}]}` + "\n"

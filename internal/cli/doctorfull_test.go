@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/qbitdevz/qbit-vault/internal/exitcode"
+	"github.com/qbitdevz/qbit-vault/internal/keychain"
+	"github.com/qbitdevz/qbit-vault/internal/vault"
 )
 
 func TestDoctorStaysQuietAboutAuditAndGrantsWhenTheyAreFine(t *testing.T) {
@@ -77,4 +79,29 @@ func TestDoctorWithAllChecksFailingStillWritesNothing(t *testing.T) {
 	if len(b.Calls) != 0 {
 		t.Fatalf("doctor prompted: %+v", b.Calls)
 	}
+}
+
+// doctor names where the master key lives, right after the vault line.
+func TestDoctorSaysWhereTheMasterKeyIs(t *testing.T) {
+	w := newWorld(t)
+	id, err := vault.ReadID(w.home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, out, errs := w.run("", "doctor")
+	want := "ok    keychain     test keychain: service \"qbit-vault\", account \"master:" + id + "\"\n"
+	if code != exitcode.OK || errs != "" || !strings.Contains(out, "unlocked (keychain: ") || !strings.Contains(out, want) {
+		t.Fatalf("code=%d out=%q err=%q, want line %q", code, out, errs, want)
+	}
+}
+
+// keyWhere is the detail of doctor's keychain check for the vault at home
+// (the mock keychain of TestMain).
+func keyWhere(t *testing.T, home string) string {
+	t.Helper()
+	id, err := vault.ReadID(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return keychain.Locate(home, id, keychain.Mode(keychain.NewOS().Name()))
 }

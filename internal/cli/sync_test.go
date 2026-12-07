@@ -24,6 +24,7 @@ func registered(t *testing.T) (*world, *fake.Adapter) {
 }
 
 const healthyHostReport = "ok    vault            unlocked (keychain: %MODE%)\n" +
+	"ok    keychain         %WHERE%\n" +
 	"ok    permissions      owner-only\n" +
 	"ok    unused           none\n" +
 	"ok    run              none\n" +
@@ -31,15 +32,17 @@ const healthyHostReport = "ok    vault            unlocked (keychain: %MODE%)\n"
 	"ok    host.fake.hooks  registered\n" +
 	"healthy\n"
 
-func healthy() string {
-	return strings.ReplaceAll(healthyHostReport, "%MODE%", keychain.NewOS().Name())
+func healthy(t *testing.T, w *world) string {
+	t.Helper()
+	s := strings.ReplaceAll(healthyHostReport, "%MODE%", keychain.NewOS().Name())
+	return strings.ReplaceAll(s, "%WHERE%", keyWhere(t, w.home))
 }
 
 func TestSyncIsIdempotentAndWritesNothing(t *testing.T) {
 	w, h := registered(t)
 	before := tree(t, w.home, h.Dir)
 	code, out, errs := w.run("", "sync")
-	if code != exitcode.OK || errs != "" || out != "host fake: up to date\n"+healthy() {
+	if code != exitcode.OK || errs != "" || out != "host fake: up to date\n"+healthy(t, w) {
 		t.Fatalf("code=%d out=%q err=%q", code, out, errs)
 	}
 	if after := tree(t, w.home, h.Dir); after != before {
@@ -54,14 +57,14 @@ func TestSyncRepairsDriftAndASecondRunIsQuiet(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, out, errs := w.run("", "sync")
-	if code != exitcode.OK || errs != "" || out != "host fake: repaired (mcp)\n"+healthy() {
+	if code != exitcode.OK || errs != "" || out != "host fake: repaired (mcp)\n"+healthy(t, w) {
 		t.Fatalf("code=%d out=%q err=%q", code, out, errs)
 	}
 	if !strings.Contains(readFile(t, cfg), "qbit-vault") {
 		t.Fatal("the entry was not restored")
 	}
 	before := tree(t, w.home, h.Dir)
-	if code, out, _ := w.run("", "sync"); code != exitcode.OK || out != "host fake: up to date\n"+healthy() {
+	if code, out, _ := w.run("", "sync"); code != exitcode.OK || out != "host fake: up to date\n"+healthy(t, w) {
 		t.Fatalf("second run: code=%d out=%q", code, out)
 	}
 	if tree(t, w.home, h.Dir) != before {
@@ -118,6 +121,7 @@ func TestSyncWithNothingRegistered(t *testing.T) {
 	code, out, errs := w.run("", "sync")
 	want := "no hosts registered; run 'qbit-vault init'\n" +
 		"ok    vault        unlocked (keychain: " + keychain.NewOS().Name() + ")\n" +
+		"ok    keychain     " + keyWhere(t, w.home) + "\n" +
 		"ok    permissions  owner-only\n" +
 		"ok    unused       none\nok    run          none\nhealthy\n"
 	if code != exitcode.OK || errs != "" || out != want {
