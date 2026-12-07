@@ -4,6 +4,18 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-07
+
+The master key can now be found in KWallet or Seahorse, and `doctor` says where it is.
+
+### Added
+
+- `doctor` has a `keychain` line saying where the master key is kept: on Linux the program that provides the Secret Service (KWallet, GNOME Keyring, KeePassXC), its collection and the item's name; on macOS and Windows the keychain item; in passphrase mode the `key.enc` path. It reads names only, never the key, and asks nothing to unlock.
+
+### Changed
+
+- On Linux the master key's Secret Service item is now named `qbit-vault master key (vault <id>)` instead of go-keyring's `Password for 'master:<id>' on 'qbit-vault'`, so it can be found in KWallet or Seahorse. The attributes and collection are unchanged, so existing vaults open as before; an existing entry is renamed the next time its key is written (`rekey`).
+
 ## [1.9.0] - 2026-12-04
 
 Linux desktops without a dialog helper (a fresh Omarchy, Hyprland, Sway or i3 install) are now told how to get dialogs.

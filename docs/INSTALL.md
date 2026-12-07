@@ -197,6 +197,7 @@ host pi: registered (mcp, skill)
   Pi extension (optional, run it yourself): gentle-shell -- install git:github.com/qbitdevz/qbit-vault@pi-v0.2.4
   with plain Pi: pi install git:github.com/qbitdevz/qbit-vault@pi-v0.2.4
 ok    vault                    unlocked (keychain: secret-service)
+ok    keychain                 secret-service: KWallet (kwalletd6), collection "kdewallet", item "qbit-vault master key (vault 3f2a…)"
 ok    permissions              owner-only
 ok    host.claude-code.mcp     registered
 ...

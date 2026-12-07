@@ -27,7 +27,7 @@ const (
 )
 
 func TestMain(m *testing.M) {
-	keyring.MockInit()
+	MockInit() // no D-Bus, no real keychain
 	// Test directories are ordinary disk; the real check has its own test.
 	memoryBacked = func(string) bool { return true }
 	os.Exit(m.Run())

@@ -14,6 +14,7 @@ import (
 	"github.com/qbitdevz/qbit-vault/internal/hosts/claude"
 	"github.com/qbitdevz/qbit-vault/internal/hosts/codex"
 	"github.com/qbitdevz/qbit-vault/internal/hosts/pi"
+	"github.com/qbitdevz/qbit-vault/internal/keychain"
 	"github.com/qbitdevz/qbit-vault/internal/prompt"
 	"github.com/qbitdevz/qbit-vault/internal/vault"
 )
@@ -68,8 +69,12 @@ func (g *globals) runDoctor() doctor.Report {
 					reset = true
 				}
 				usage, uerr := s.v.Usage()
+				var where string
+				if id, ierr := vault.ReadID(s.home); ierr == nil {
+					where = keychain.Locate(s.home, id, s.mode)
+				}
 				return doctor.Opened{
-					Keychain: string(s.mode), GrantsReset: reset, UsageUnreadable: errors.Is(uerr, vault.ErrUsageUnreadable),
+					Keychain: string(s.mode), KeyLocation: where, GrantsReset: reset, UsageUnreadable: errors.Is(uerr, vault.ErrUsageUnreadable),
 					UnusedDetail: g.unusedDetail(s, usage),
 				}, nil
 			case errors.Is(err, errSessionLocked):

@@ -15,9 +15,10 @@ import (
 const service = "qbit-vault"
 
 // OSBackend stores the master key in the OS keychain through go-keyring,
-// under service "qbit-vault" and account "master:<vault-id>". The value is
-// the base64 of the key; go-keyring only speaks strings, so that string copy
-// cannot be wiped.
+// under service "qbit-vault" and account "master:<vault-id>", named
+// "qbit-vault master key (vault <vault-id>)" where the keychain shows a
+// label (Secret Service). The value is the base64 of the key; go-keyring only
+// speaks strings, so that string copy cannot be wiped.
 type OSBackend struct{}
 
 // NewOS returns the OS keychain backend.
@@ -82,7 +83,7 @@ func (*OSBackend) Set(vaultID string, key secret.Secret) error {
 	enc := make([]byte, base64.StdEncoding.EncodedLen(len(raw)))
 	defer clear(enc)
 	base64.StdEncoding.Encode(enc, raw)
-	if err := keyring.Set(service, account(vaultID), string(enc)); err != nil {
+	if err := setEntry(service, account(vaultID), string(enc), entryLabel(vaultID)); err != nil {
 		return errors.New("keychain: OS keychain write failed")
 	}
 	return nil

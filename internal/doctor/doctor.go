@@ -60,8 +60,12 @@ var ErrLocked = errors.New("vault locked")
 
 // Opened is what opening the vault without a prompt told doctor.
 type Opened struct {
-	Keychain    string // the key holder's name
-	GrantsReset bool   // grants.enc was unreadable or rolled back
+	Keychain string // the key holder's name
+	// KeyLocation says where the master key is kept (keychain.Locate): the
+	// keychain program, collection and entry name, or the key file. Empty adds
+	// no `keychain` check.
+	KeyLocation string
+	GrantsReset bool // grants.enc was unreadable or rolled back
 	// UsageUnreadable: usage.enc cannot be trusted; the last-use history is empty.
 	UsageUnreadable bool
 	// UnusedDetail is the detail of the informational `unused` check (the
@@ -114,6 +118,9 @@ func Run(in Inputs) Report {
 	switch {
 	case err == nil:
 		add("vault", OK, "unlocked (keychain: "+opened.Keychain+")")
+		if opened.KeyLocation != "" {
+			add("keychain", OK, opened.KeyLocation) // information: never a warning
+		}
 	case errors.Is(err, ErrLocked):
 		add("vault", OK, "locked (the key needs a prompt; run 'qbit-vault unlock')")
 	default:

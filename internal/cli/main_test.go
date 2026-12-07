@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/zalando/go-keyring"
+	"github.com/qbitdevz/qbit-vault/internal/keychain"
 
 	"github.com/qbitdevz/qbit-vault/internal/prompt"
 	"github.com/qbitdevz/qbit-vault/internal/vault"
@@ -14,14 +14,14 @@ import (
 // hostDirVars relocate a host's config dir away from the user home.
 var hostDirVars = []string{"PI_CODING_AGENT_DIR", "CLAUDE_CONFIG_DIR", "CODEX_HOME"}
 
-// TestMain swaps the OS keychain for go-keyring's in-memory mock so no test
+// TestMain swaps the OS keychain for an in-memory mock (keychain.MockInit) so no test
 // can reach the real one. When envChild is set the test binary is the child
 // process of an exec test instead (see exechelper_test.go).
 func TestMain(m *testing.M) {
 	if mode := os.Getenv(envChild); mode != "" {
 		childMain(mode)
 	}
-	keyring.MockInit()
+	keychain.MockInit()
 	// No test may see the real user home: host adapters edit files such as
 	// ~/.claude.json there. Every test of this binary gets a throwaway one.
 	home, err := os.MkdirTemp("", "qbv-test-home")
