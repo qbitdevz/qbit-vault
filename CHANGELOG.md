@@ -4,6 +4,10 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [1.10.1] - 2026-12-07
+
+The release of 1.10.0: the `v1.10.0` tag exists but its release workflow was disabled, so nothing was published; the tag is kept, not moved (published versions are never overridden). No change from 1.10.0, listed below.
+
 ## [1.10.0] - 2026-12-07
 
 The master key can now be found in KWallet or Seahorse, and `doctor` says where it is.
