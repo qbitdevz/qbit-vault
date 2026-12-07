@@ -4,6 +4,10 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-07
+
+The master key can now be found in KWallet or Seahorse, and `doctor` says where it is.
+
 ### Added
 
 - `doctor` has a `keychain` line saying where the master key is kept: on Linux the program that provides the Secret Service (KWallet, GNOME Keyring, KeePassXC), its collection and the item's name; on macOS and Windows the keychain item; in passphrase mode the `key.enc` path. It reads names only, never the key, and asks nothing to unlock.
