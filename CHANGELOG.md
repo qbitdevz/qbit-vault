@@ -4,6 +4,10 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Fixed
+
+- Docs: on KDE Plasma 6 the master key does not show in KWalletManager, which lists only entries of the older KWallet API, not Secret Service items such as qbit-vault's (1.10.1 said it could be found in KWallet). `docs/STORAGE.md` says so and points to `qbit-vault doctor` or Seahorse; the doctor examples show `KWallet (ksecretd)`, the Plasma 6 provider.
+
 ## [1.10.1] - 2026-12-07
 
 The release of 1.10.0: the `v1.10.0` tag exists but its release workflow was disabled, so nothing was published; the tag is kept, not moved (published versions are never overridden). No change from 1.10.0, listed below.
