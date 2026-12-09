@@ -149,7 +149,7 @@ func (gf grantFlags) parse(cmd *cobra.Command, scope, session string) (grants.Sc
 	var ttl time.Duration
 	if f.Lookup("ttl") != nil && f.Changed("ttl") {
 		if sc == grants.ScopeAllProjects {
-			return "", 0, usageError{"--ttl does not apply to the all_projects scope: it lasts until revoked"} // L9
+			return "", 0, usageError{"--ttl does not apply to the all_projects scope: it lasts until revoked"} // all_projects has no expiry
 		}
 		if sc != grants.ScopeSession {
 			return "", 0, usageError{"--ttl applies to the session scope only"}
