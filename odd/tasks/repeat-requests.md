@@ -35,6 +35,32 @@ so the vault opened the SAVE form; `internal` refusals carry no op or cause, so 
 - S6. Unchanged: names that resolve get the permission grid as today; no value ever reaches the agent; leak battery
   covers the new dialog line, refusal text and audit detail.
 
+- S7. Naming convention, `docs/NAMING.md` (linked from README, SKILL.md and CLI.md `set`): names are UPPER_SNAKE
+  (`A-Z`, `0-9`, `_`). When a program reads a fixed variable, use that name (`GITHUB_TOKEN`, `AWS_ACCESS_KEY_ID`).
+  Otherwise `SERVICE_INSTANCE_DATA`: the service first, then the instance only when there is more than one (an
+  environment, organization or host written as one token: `DOKPLOY_TEC5DEV_URL`, `SSH_TEC5DEV_USER`), then the data
+  from this list: `URL`, `HOST`, `PORT`, `USER`, `PASSWORD`, `TOKEN`, `API_KEY`, `KEY`, `SECRET`, `ID`, `EMAIL`.
+  Every secret gets a description naming the service, the instance and the account (`Dokploy tec5 dev: API key of
+  user deploy`). Examples include the maintainer's Dokploy and SSH cases.
+- S8. Skill: build new names with S7 and always send a description in `secret_request`; S3 still wins (reuse a
+  stored name before inventing one).
+- S9. Save warning. The SAVE form adds one line per new name that is not UPPER_SNAKE with at least two tokens, exactly
+  EN `This name does not follow the naming convention (SERVICE_INSTANCE_DATA, see docs/NAMING.md).`
+  ES `Este nombre no sigue la convención de nombres (SERVICIO_INSTANCIA_DATO, ver docs/NAMING.md).`
+  and `set` prints the EN line on stderr as `warning: …`; it never blocks. No line for a conforming name.
+- S10. `qbit-vault rename OLD NEW [--global|--project] [--yes]`: user-only (pre-bash hook denies it; no MCP tool),
+  renames a record in its layer keeping value, metadata, previous value and aliases; its grants are dropped (they
+  are bound to the name) and the JSON carries `grants_dropped`; NEW must be a valid name not used by a secret or
+  alias in that layer (`NEW already exists in <layer>`); asks `Rename OLD to NEW in <layer>? Its permissions end.`
+  unless `--yes`; audited `rename` with detail `OLD -> NEW`; syncs as a change of the record; one locked write.
+- S11. Aliases. `qbit-vault alias NAME ALIAS [--global|--project]` and `qbit-vault unalias ALIAS`: user-only. An
+  alias is another name of one record in the same layer; it cannot equal a secret or alias name in that layer, and
+  the name rules for injected variables apply to it. Everywhere a name is accepted (`secret_request`, `secret_exec`,
+  `secret_check`, `list` resolve, `exec --secret`), an alias resolves to its record; `exec` injects the value under
+  the name the caller asked for (the alias). Grants belong to the record, so a grant given through the alias or the
+  name covers both. `list` and `describe` show a record's aliases; `rm` removes them; `rename` keeps them; export,
+  import and sync carry them. Audit records name what the caller asked for and the record name.
+
 ## Tasks
 
 | ID | Title | Specs | Route | Risk | Commit |
@@ -42,10 +68,15 @@ so the vault opened the SAVE form; `internal` refusals carry no op or cause, so 
 | T1 | Similar names in the SAVE form and the declined refusal, EN/ES, docs | S1, S2, S6 | worker | 2 | 752ad2d |
 | T2 | Skill rules | S3 | inline | 3 | c3279ea |
 | T3 | Refusal op/cause in the audit | S4 | worker | none | aa68f90 |
-| T4 | Keep the SAVE form alive after a cancelled call | S5, S6 | worker | 1, 2 | |
+| T4 | Keep the SAVE form alive after a cancelled call | S5, S6 | worker | 1, 2 | 7e1336d |
+| T5 | NAMING.md + skill convention rules | S7, S8 | inline | 3 | |
+| T6 | `rename` command | S10 | worker | 1, 3 | |
+| T7 | Save warning for non-conforming names | S9 | worker | none | |
+| T8 | Aliases (vault body, resolve, exec name, list/describe, rm/rename, export/import/sync) | S11 | worker | 1, 2, 3 | |
 
 ## Log
 
 - L1. User (Spanish, verbatim): "algo que note y no puedo solucionar hace rato es que el agente se olvida y me vuelve a pedir para guardar en el vault credenciales que en su momento ya les pase. no se si es error del agente o del vault" and "es como que nunca le hubiese pasado. me vuelve a pedir para almacenarla. me paso con dokploy dev y credenciales ssh que ya se los habia pasado". Chosen: "Plan completo (recomendado)".
 - L2. Evidence (audit, names only): vault created 2026-12-06 22:10; no SSH name ever stored in it; DOKPLOY_* stored 12-09 08:27, TEC5_DEV_DOKPLOY_* asked and stored 19:32; `internal` refusals at 12-07 23:12 (x3), 12-09 17:13, 19:29 without op. Claude Code has no per-request timer for stdio MCP servers, so the "longer timeout" option was dropped.
 - L3. 2026-12-09. T1 752ad2d (similar names sorted; a one-token stored name such as `URL` counts as a suffix), T3 aa68f90 (no_dialog detected by message until a dedicated hint exists), T2 c3279ea inline.
+- L4. 2026-12-09. User: "ok, lo de la mejora de los nombres de las variables me parece genial, deberia seguir una norma, criterio o convencion para evitar que el agente no encuentre o duplique credenciales. ya que que te vuelva a pedir credenciales o secretos que ya le pasaste es muy tedioso". Answers: format "SERVICIO_INSTANCIA_DATO (recomendado)"; enforcement "Regla en la skill, Aviso del vault al guardar, Alias de nombres, Documento de convención"; migration "Te paso los comandos y vos renombrás"; rename "Sí: `rename VIEJO NUEVO` (recomendado)"; alias injection "Con el nombre pedido (recomendado)"; Dokploy same instance: "No sé" — secret_check: DOKPLOY_URL (19 chars) and TEC5_DEV_DOKPLOY_URL (15) differ, API keys differ: two instances.
