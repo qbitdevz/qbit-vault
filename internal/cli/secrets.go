@@ -96,6 +96,9 @@ type describeBody struct {
 	LastUsedAt   string `json:"last_used_at,omitempty"`
 	LastExitCode *int   `json:"last_exit_code,omitempty"`
 	LastOKAt     string `json:"last_ok_at,omitempty"`
+	// Aliases are the other names of the record in its layer; absent when
+	// there are none.
+	Aliases []string `json:"aliases,omitempty"`
 }
 
 type listEntry struct {
@@ -120,6 +123,8 @@ type listEntry struct {
 	LastUsedAt    string `json:"last_used_at,omitempty"`
 	LastExitCode  *int   `json:"last_exit_code,omitempty"`
 	LastOKAt      string `json:"last_ok_at,omitempty"`
+	// Aliases: see describeBody.
+	Aliases []string `json:"aliases,omitempty"`
 }
 
 type listBody struct {
@@ -657,7 +662,7 @@ func newDescribe(g *globals) *cobra.Command {
 					OK: true, Name: name, Layer: layerName(e.Layer), Project: projectOf(e.Layer),
 					OverridesGlobal: e.OverridesGlobal, Description: r.Description, Sensitive: r.Sensitive,
 					Binaries: nonNil(r.Binaries), Hosts: nonNil(r.Hosts), CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
-					Grants: shown, PreviousUntil: previousUntilText(r),
+					Aliases: r.Aliases, Grants: shown, PreviousUntil: previousUntilText(r),
 					LastUsedAt: use.LastUsedAt, LastExitCode: use.LastExitCode, LastOKAt: use.LastOKAt,
 				})
 			}
@@ -667,6 +672,9 @@ func newDescribe(g *globals) *cobra.Command {
 			fmt.Fprintf(&b, "  sensitive:   %s\n", yesNo(r.Sensitive))
 			fmt.Fprintf(&b, "  binaries:    %s\n", listText(r.Binaries))
 			fmt.Fprintf(&b, "  hosts:       %s\n", listText(r.Hosts))
+			if len(r.Aliases) > 0 {
+				fmt.Fprintf(&b, "  aliases:     %s\n", strings.Join(r.Aliases, ", "))
+			}
 			if e.OverridesGlobal {
 				fmt.Fprintf(&b, "  overrides:   global %s\n", name)
 			}
@@ -836,6 +844,7 @@ func newList(g *globals) *cobra.Command {
 					if e.Layer.Project {
 						le.ProjectLabel = e.Layer.Label
 					}
+					le.Aliases = e.Record.Aliases
 					le.Unlinked = e.Unlinked
 					le.Paused = e.Paused
 					le.PreviousUntil = previousUntilText(e.Record)
@@ -951,6 +960,9 @@ func listTable(es []vault.Entry, cur vault.Layer, marks map[string]string) strin
 			desc := oneLine(e.Record.Description)
 			if e.OverridesGlobal {
 				desc = strings.TrimSpace(desc + " (overrides global)")
+			}
+			if len(e.Record.Aliases) > 0 {
+				desc = strings.TrimSpace(desc + " (aliases: " + strings.Join(e.Record.Aliases, ", ") + ")")
 			}
 			if until := previousUntilText(e.Record); until != "" {
 				desc = strings.TrimSpace(desc + " (previous value until " + until + ")")

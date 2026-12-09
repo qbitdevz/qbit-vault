@@ -169,6 +169,11 @@ func newImport(g *globals) *cobra.Command {
 			for _, r := range recs {
 				r.Value.Wipe()
 			}
+			var taken vault.ExistsError
+			if errors.As(err, &taken) {
+				// A name that is an alias of a secret in the layer (S11).
+				return usageError{taken.Name + " already exists in " + layerName(layer)}
+			}
 			if err != nil {
 				return mapErr(err, "")
 			}

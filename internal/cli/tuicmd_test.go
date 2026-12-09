@@ -22,6 +22,7 @@ Usage:
 
 Available Commands:
   accept-origin Accept the new origin of a repository whose project secrets are paused
+  alias         Give a secret another name in its layer (user-only)
   audit         Read the audit log or verify its hash chain
   describe      Show a secret's metadata (never its value)
   doctor        Read-only health report
@@ -50,6 +51,7 @@ Available Commands:
   rm            Delete a secret
   set           Store or replace a secret value (hidden prompt, or --stdin)
   sync          Re-apply the recorded host registrations (not vault sync: see 'remote')
+  unalias       Remove an alias of a secret (user-only)
   uninstall     Revert the host registrations; with --purge also delete the vault
   unlock        Passphrase mode: ask the passphrase and refresh the cached master key
   update        Update qbit-vault to the latest release (user-only)

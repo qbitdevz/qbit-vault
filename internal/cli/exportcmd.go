@@ -150,7 +150,7 @@ func exportPayload(layers []vault.LayerRecords) exportfile.Payload {
 			el.Records = append(el.Records, exportfile.Record{
 				Name: nr.Name, Value: r.Value.Reveal(), Kind: r.Kind, Description: r.Description,
 				Sensitive: r.Sensitive, Binaries: r.Binaries, Hosts: r.Hosts,
-				CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+				CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, Aliases: r.Aliases,
 			})
 		}
 		p.Layers = append(p.Layers, el)
@@ -236,6 +236,12 @@ func importFromExport(g *globals, cmd *cobra.Command, file string, yes bool) err
 		}
 	}
 	res, replaced, err := s.v.ImportAll(layers, newGrantsEditor())
+	var clash vault.ExistsError
+	if errors.As(err, &clash) {
+		// A name or alias of the file is used in the vault by something else:
+		// nothing was written (STORAGE.md § Aliases).
+		return usageError{clash.Name + " in the export is already used as a name or an alias in the vault; nothing was imported"}
+	}
 	if err != nil {
 		return mapErr(err, "")
 	}
@@ -265,7 +271,7 @@ func importLayers(p exportfile.Payload) ([]vault.LayerRecords, error) {
 			}
 			lr.Records = append(lr.Records, vault.NamedRecord{Name: r.Name, Record: vault.Record{
 				Value: secret.New(r.Name, r.Value), Kind: r.Kind, Description: r.Description, Sensitive: r.Sensitive,
-				Binaries: r.Binaries, Hosts: r.Hosts, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+				Binaries: r.Binaries, Hosts: r.Hosts, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, Aliases: r.Aliases,
 			}})
 		}
 		out = append(out, lr)

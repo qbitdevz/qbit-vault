@@ -9,6 +9,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -275,7 +276,11 @@ func (g *globals) auditExec(r audit.Record) error {
 // caller, who gives it back (releaseOnce) if the command turns out never to
 // start. The claim is the only moment a once grant changes hands; nothing
 // else touches it.
-func (g *globals) grantGate(stderr io.Writer, s *session, recs []vault.Entry, cwd grants.Cwd, started *audit.Record) (claimed []grants.Grant, err error) {
+//
+// asked[i] is the name that found recs[i] (an alias, or the record's own name):
+// a refusal names it, so the caller sees the name it used. A record asked for
+// under two of its names is checked, and a once grant spent, once.
+func (g *globals) grantGate(stderr io.Writer, s *session, recs []vault.Entry, asked []string, cwd grants.Cwd, started *audit.Record) (claimed []grants.Grant, err error) {
 	err = g.mutateGrants(stderr, s, func(st *grants.Store) (bool, error) {
 		work := &grants.Store{
 			Grants: append([]grants.Grant(nil), st.Grants...),
@@ -283,11 +288,19 @@ func (g *globals) grantGate(stderr io.Writer, s *session, recs []vault.Entry, cw
 		}
 		now, mutated := clock(), false
 		var taken []grants.Grant
-		for _, e := range recs {
-			d, m := grants.CheckAt(work, e.Name, e.Layer.Key(), e.Record.ID, e.Record.Sensitive, g.Session, cwd, now)
+		checked := map[string]bool{}
+		for i, e := range recs {
+			if e.Record.ID != "" {
+				key := e.Layer.Key() + "\x00" + e.Record.ID
+				if checked[key] {
+					continue
+				}
+				checked[key] = true
+			}
+			d, m := checkRecord(work, e, g.Session, cwd, now)
 			mutated = mutated || m
 			if !d.Allowed {
-				return false, grantRefusalAt(cwd, e.Name, d.Why, g.Session)
+				return false, grantRefusalAt(cwd, asked[i], d.Why, g.Session)
 			}
 			if d.Once != nil {
 				taken = append(taken, *d.Once)
@@ -449,6 +462,8 @@ func (g *globals) prepareExec(stderr io.Writer, p execPlan) (x *execRun, err err
 		return nil, err
 	}
 	x = &execRun{g: g, s: s, stderr: stderr, p: p, notStarted: true}
+	// recs[i] is the record that p.names[i] stands for (S11: a name asked may
+	// be an alias); the secrets are injected under the names asked.
 	defer func() {
 		if err != nil {
 			x.close()
@@ -459,7 +474,7 @@ func (g *globals) prepareExec(stderr io.Writer, p execPlan) (x *execRun, err err
 	// 1. Resolve every secret from the working directory (S6).
 	byName := map[string]vault.Entry{}
 	for _, name := range p.names {
-		e, err := findEntry(s, name, layerFlags{}, p.dir)
+		e, err := findAsked(s, name, layerFlags{}, p.dir)
 		if err != nil {
 			g.searched = searchedNote(p.dir)
 			return x, err
@@ -474,7 +489,7 @@ func (g *globals) prepareExec(stderr io.Writer, p execPlan) (x *execRun, err err
 	}
 
 	// 2. Grants, without consuming anything yet.
-	if _, err := g.grantGate(stderr, s, recs, grantCwd, nil); err != nil {
+	if _, err := g.grantGate(stderr, s, recs, p.names, grantCwd, nil); err != nil {
 		return x, err
 	}
 
@@ -519,13 +534,13 @@ func (g *globals) prepareExec(stderr io.Writer, p execPlan) (x *execRun, err err
 		// or pwsh an allowlist only admits one simple command (F1).
 		prog, simple := dumpguard.SimpleProgram(string(eff), p.command)
 		programs = []string{prog}
-		for _, e := range recs {
+		for i, e := range recs {
 			if len(e.Record.Binaries) > 0 && !simple {
-				return x, refusal.New(refusal.ScopeBinary, e.Name)
+				return x, refusal.New(refusal.ScopeBinary, p.names[i])
 			}
 		}
 	}
-	for _, e := range recs {
+	for i, e := range recs {
 		if len(e.Record.Binaries) == 0 {
 			continue
 		}
@@ -535,7 +550,7 @@ func (g *globals) prepareExec(stderr io.Writer, p execPlan) (x *execRun, err err
 		}
 		for _, prog := range programs {
 			if prog == dumpguard.Ambiguous || (!builtins[prog] && !allowed[prog]) {
-				return x, refusal.New(refusal.ScopeBinary, e.Name)
+				return x, refusal.New(refusal.ScopeBinary, p.names[i])
 			}
 		}
 	}
@@ -599,10 +614,17 @@ func (g *globals) prepareExec(stderr io.Writer, p execPlan) (x *execRun, err err
 			x.rec.As[n] = audit.AsEnv + "," + audit.AsFile
 		}
 	}
-	if hostsWarning {
-		x.rec.Detail = "hosts warning"
+	// What the caller asked for is the name of the record; the audit also says
+	// which names were aliases and of what.
+	var detail []string
+	if via := viaAlias(p.names, recs); via != "" {
+		detail = append(detail, via)
 	}
-	x.claimed, err = g.grantGate(stderr, s, recs, grantCwd, &x.rec)
+	if hostsWarning {
+		detail = append(detail, "hosts warning")
+	}
+	x.rec.Detail = strings.Join(detail, "; ")
+	x.claimed, err = g.grantGate(stderr, s, recs, p.names, grantCwd, &x.rec)
 	if err != nil {
 		return x, err
 	}
@@ -683,7 +705,10 @@ func (x *execRun) recordUse(res runner.Result) {
 	}
 	ids := make([]string, 0, len(x.recs))
 	for _, e := range x.recs {
-		ids = append(ids, e.Record.ID)
+		// A record asked for under two of its names is one use.
+		if !slices.Contains(ids, e.Record.ID) {
+			ids = append(ids, e.Record.ID)
+		}
 	}
 	fail := func() {
 		x.g.record(io.Discard, audit.Record{Event: audit.EventWarning, Names: x.p.names, Detail: "usage not recorded"})

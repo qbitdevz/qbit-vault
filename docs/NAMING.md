@@ -32,6 +32,13 @@ that looks like a stored one, the save dialog shows the stored names; cancel and
 ## Fixing names that are already stored
 
 - `qbit-vault rename OLD NEW` renames a secret and keeps its value; its permissions end and are asked again.
-- `qbit-vault alias NAME ALIAS` gives a secret a second name, for a tool or a skill that insists on another one.
+- `qbit-vault alias NAME ALIAS` gives a secret a second name in its layer, for a tool or a skill that insists on
+  another one (`qbit-vault unalias ALIAS` removes it). An alias is another name of the same record, not a copy: an
+  agent that asks for the alias finds the stored secret, a permission given through either name covers both, and a
+  command run with the alias sees the value under the alias (`$TEC5_DEV_DOKPLOY_URL`), not under the secret's own
+  name. Only you can create one; an agent cannot. The alias must be a valid name that no secret or alias of that
+  layer uses and, like any injected variable, one that does not change how a command starts (`PATH`, `LD_PRELOAD`).
+  `list` and `describe` show the aliases of each secret, and they travel with the secret through export, import and
+  sync.
 
 `qbit-vault set` and the save dialog warn about a name that does not follow rule 1; they never refuse it.

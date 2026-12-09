@@ -126,17 +126,21 @@ type Project struct {
 
 // SecretMeta is one listed secret: never a value.
 type SecretMeta struct {
-	Name            string     `json:"name"`
-	Layer           string     `json:"layer"`
-	OverridesGlobal bool       `json:"overrides_global"`
-	Kind            string     `json:"kind"`
-	Description     string     `json:"description"`
-	Sensitive       bool       `json:"sensitive"`
-	Binaries        []string   `json:"binaries"`
-	Hosts           []string   `json:"hosts"`
-	CreatedAt       string     `json:"created_at"`
-	UpdatedAt       string     `json:"updated_at"`
-	Grant           *GrantInfo `json:"grant"`
+	Name            string   `json:"name"`
+	Layer           string   `json:"layer"`
+	OverridesGlobal bool     `json:"overrides_global"`
+	Kind            string   `json:"kind"`
+	Description     string   `json:"description"`
+	Sensitive       bool     `json:"sensitive"`
+	Binaries        []string `json:"binaries"`
+	Hosts           []string `json:"hosts"`
+	CreatedAt       string   `json:"created_at"`
+	UpdatedAt       string   `json:"updated_at"`
+	// Aliases are the other names of this secret in its layer (CONTRACT.md
+	// § list): any of them finds the same secret in request, exec and check.
+	// Optional and additive: absent when there are none.
+	Aliases []string   `json:"aliases,omitempty"`
+	Grant   *GrantInfo `json:"grant"`
 	// GrantNote says why Grant is null although a grant of this secret exists
 	// (it does not apply from this directory, or belongs to an earlier value).
 	// Optional and additive: absent when there is nothing to say.

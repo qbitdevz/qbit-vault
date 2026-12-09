@@ -229,6 +229,7 @@ func (b *cliBackend) List(ctx context.Context, e broker.Envelope) (broker.ListRe
 			Description: en.Record.Description, Sensitive: en.Record.Sensitive,
 			Binaries: nonNil(en.Record.Binaries), Hosts: nonNil(en.Record.Hosts),
 			CreatedAt: en.Record.CreatedAt, UpdatedAt: en.Record.UpdatedAt,
+			Aliases: en.Record.Aliases,
 		}
 		meta.Grant, meta.GrantNote = listedGrant(st, en, e.Session, listCwd, now)
 		if u, ok := usage[en.Record.ID]; ok {
@@ -255,7 +256,7 @@ const noteNoRepository = "the all-projects grant applies only inside a repositor
 // (grants.LookupAt: the predicate of grants.CheckAt, without consuming), and, when
 // a grant exists but does not apply, a note the agent can act on (issue #42).
 func listedGrant(st *grants.Store, en vault.Entry, session string, cwd grants.Cwd, now time.Time) (*broker.GrantInfo, string) {
-	gr, why := grants.LookupAt(st, en.Name, en.Layer.Key(), en.Record.ID, en.Record.Sensitive, session, cwd, now)
+	gr, why := lookupRecord(st, en, session, cwd, now)
 	if gr != nil {
 		return &broker.GrantInfo{Scope: string(gr.Scope), ExpiresAt: expiryText(gr.ExpiresAt)}, ""
 	}
@@ -340,7 +341,7 @@ func (b *cliBackend) Check(ctx context.Context, e broker.Envelope, r broker.Chec
 	var recs []vault.Entry
 	defer func() { wipeEntries(recs) }()
 	for _, name := range r.Names {
-		en, err := findEntry(s, name, layerFlags{}, dir)
+		en, err := findAsked(s, name, layerFlags{}, dir)
 		if err != nil {
 			return broker.CheckResponse{}, asRefusal(err)
 		}
@@ -362,16 +363,17 @@ func (b *cliBackend) Check(ctx context.Context, e broker.Envelope, r broker.Chec
 		return broker.CheckResponse{}, asRefusal(mapErr(err, ""))
 	}
 	now := clock()
-	for _, en := range recs {
-		gr, why := grants.LookupAt(st, en.Name, en.Layer.Key(), en.Record.ID, en.Record.Sensitive, g.Session, grantCwd, now)
+	for i, en := range recs {
+		gr, why := lookupRecord(st, en, g.Session, grantCwd, now)
 		if gr == nil {
-			return broker.CheckResponse{}, grantRefusalAt(grantCwd, en.Name, why, g.Session)
+			// The refusal names what the caller asked for, which may be an alias.
+			return broker.CheckResponse{}, grantRefusalAt(grantCwd, r.Names[i], why, g.Session)
 		}
 	}
 
 	// 3. One audit record per call, before anything is described: a check
 	// that cannot be recorded describes nothing.
-	rec := audit.Record{Event: audit.EventCheck, Session: g.Session, By: "agent", Names: r.Names, Layer: sharedLayer(recs)}
+	rec := audit.Record{Event: audit.EventCheck, Session: g.Session, By: "agent", Names: r.Names, Layer: sharedLayer(recs), Detail: viaAlias(r.Names, recs)}
 	if err := audit.Append(g.Home(), rec); err != nil {
 		return broker.CheckResponse{}, refusal.New(refusal.Internal, "")
 	}
@@ -382,12 +384,12 @@ func (b *cliBackend) Check(ctx context.Context, e broker.Envelope, r broker.Chec
 	for i, en := range recs {
 		sh := secret.Inspect(en.Record.Value)
 		cr := broker.CheckResult{
-			Name: en.Name, Layer: layerName(en.Layer), Length: sh.Length, Empty: sh.Empty, Whitespace: sh.Whitespace,
+			Name: r.Names[i], Layer: layerName(en.Layer), Length: sh.Length, Empty: sh.Empty, Whitespace: sh.Whitespace,
 			Multiline: sh.Multiline, Placeholder: sh.Placeholder, LooksLike: sh.LooksLike, SameAs: []string{},
 		}
 		for j, other := range recs {
 			if i != j && secret.Equal(en.Record.Value, other.Record.Value) {
-				cr.SameAs = append(cr.SameAs, other.Name)
+				cr.SameAs = append(cr.SameAs, r.Names[j])
 			}
 		}
 		res.Results = append(res.Results, cr)
@@ -466,7 +468,7 @@ func (b *cliBackend) Grant(ctx context.Context, e broker.Envelope, r broker.Gran
 	}
 	defer s.close()
 	lf := layerFlags{global: r.Layer == "global", project: r.Layer == "project"}
-	en, err := findEntry(s, r.Name, lf, e.Cwd)
+	en, err := findAsked(s, r.Name, lf, e.Cwd)
 	if err != nil {
 		return broker.GrantResponse{}, asRefusal(err)
 	}
@@ -515,6 +517,15 @@ func (b *cliBackend) Revoke(ctx context.Context, e broker.Envelope, r broker.Rev
 	n, err := g.revokeGrants(io.Discard, s, r.Name, "", r.All, r.SessionOnly)
 	if err != nil {
 		return broker.RevokeResponse{}, asRefusal(err)
+	}
+	// A grant is stored under the name it was asked with, so revoking a
+	// secret ends the grants of its aliases too, and the other way round.
+	for _, other := range s.sameRecordNames(r.Name) {
+		more, err := g.revokeGrants(io.Discard, s, other, "", false, false)
+		if err != nil {
+			return broker.RevokeResponse{}, asRefusal(err)
+		}
+		n += more
 	}
 	return broker.RevokeResponse{OK: true, Revoked: n}, nil
 }
