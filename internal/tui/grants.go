@@ -99,7 +99,14 @@ func (m Model) grantsBody(w int) []string {
 		rows := []string{"", t.Frost("No active grants."), ""}
 		return append(rows, wrapAll(t.Mist, "An agent that needs a secret asks for it; you approve in a native dialog and the grant shows up here.", w)...)
 	}
-	const layerW, scopeW, leftW = 8, 12, 9
+	const layerW, leftW = 8, 9
+	// The scope column is 7 wide ("project"), and grows only when a listed
+	// grant needs more ("all_projects" is 12), so the name keeps its width
+	// when no such grant is present.
+	scopeW := 7
+	for _, g := range p.items {
+		scopeW = max(scopeW, min(len([]rune(clean(g.Scope))), 12))
+	}
 	nameW := max(w-2-layerW-scopeW-leftW-3, 6)
 	row := func(a, b, c, d string) string {
 		return pad(trunc(a, nameW), nameW) + " " + pad(trunc(b, layerW), layerW) + " " + pad(trunc(c, scopeW), scopeW) + " " + d

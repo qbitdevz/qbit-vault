@@ -152,6 +152,7 @@ func (b *cliBackend) Manage(ctx context.Context, e broker.Envelope, r broker.Man
 	)
 	if r.Action == "replace" {
 		scopes := agentScopes(g.allowedScopes(r.Name, en.Layer, en.Record.Sensitive, scopeOrder))
+		scopes = withAllProjects(scopes, g.allProjectsOffered(s.v, e.Cwd, r.Name, en.Layer, en.Record.Sensitive, en.Record.Binaries))
 		_, def := scopeLabels(loc, scopes, grants.ScopeOnce, true) // once preselected, even next to session
 		opts := make([]string, 0, len(scopes)+2)
 		for _, sc := range scopes {
@@ -364,6 +365,8 @@ func replaceOption(loc i18n.Locale, sc grants.Scope, from vault.Layer) string {
 		return loc.T("opt.replace_once")
 	case grants.ScopeSession:
 		return loc.T("opt.replace_session", ttlText(grants.DefaultSessionTTL))
+	case grants.ScopeAllProjects:
+		return loc.T("opt.replace_all_projects")
 	default:
 		if !from.Project {
 			return loc.T("opt.replace_project_global")

@@ -32,6 +32,7 @@ type asked struct {
 	layer     vault.Layer
 	recordID  string
 	sensitive bool
+	binaries  []string // the record's allowlist; none for a value not saved yet
 	layers    []string // layer keys the value lives in or could be saved in
 	value     []byte
 }
@@ -98,6 +99,7 @@ func (b *cliBackend) Request(ctx context.Context, e broker.Envelope, r broker.Re
 		case rerr == nil:
 			rec.Value.Wipe()
 			a.exists, a.layer, a.recordID, a.sensitive = true, l, rec.ID, rec.Sensitive
+			a.binaries = rec.Binaries
 			a.layers = []string{l.Key()}
 		case errors.Is(rerr, vault.ErrNotFound):
 			fresh = append(fresh, a)
@@ -252,6 +254,12 @@ func (b *cliBackend) Request(ctx context.Context, e broker.Envelope, r broker.Re
 	if len(scopes) == 0 {
 		return broker.RequestResponse{}, refusal.New(refusal.ScopeNotAllowed, firstName(fields))
 	}
+	// all_projects only when every field qualifies; it is offered, never preselected.
+	offerAll := len(fields) > 0
+	for _, a := range fields {
+		offerAll = offerAll && g.allProjectsOffered(s.v, e.Cwd, a.f.Name, a.layer, a.sensitive, a.binaries)
+	}
+	scopes = withAllProjects(scopes, offerAll)
 	opts, def := scopeLabels(loc, scopes, grants.ScopeOnce, true) // once preselected, even next to session
 	items := make([]allowItem, 0, len(fields))
 	for _, a := range fields {

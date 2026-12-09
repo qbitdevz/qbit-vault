@@ -401,7 +401,11 @@ func newSet(g *globals) *cobra.Command {
 					return mapErr(perr, "")
 				}
 			}
-			var value []byte
+			var (
+				value         []byte
+				menuOffersAll bool // the menu offers all_projects (allProjectsOffered)
+			)
+			flagAll := scope == grants.ScopeAllProjects
 			if stdin {
 				if value, err = readValue(stdinOf(cmd)); err != nil {
 					return err
@@ -447,7 +451,8 @@ func newSet(g *globals) *cobra.Command {
 					}
 				}
 				loc := g.loc()
-				raw, chosen, err := g.captureValue(ask, name, layer, replaced, scope, rec.Sensitive, func(v []byte) error {
+				menuOffersAll = g.allProjectsOffered(s.v, cwd, name, layer, rec.Sensitive, rec.Binaries)
+				raw, chosen, err := g.captureValue(ask, name, layer, replaced, scope, rec.Sensitive, menuOffersAll, func(v []byte) error {
 					found, err := s.sameValues([]typedValue{{name: name, layer: layer, value: v}})
 					if err != nil {
 						return mapErr(err, name)
@@ -479,8 +484,10 @@ func newSet(g *globals) *cobra.Command {
 				switch {
 				case stdin:
 					tokenHash, err = g.confirm(cmd, s, req, layer, token, true)
-				case scope == grants.ScopeAllProjects:
-					// No menu entry chose it: ask the question grant asks.
+				case flagAll && !menuOffersAll:
+					// --grant all_projects was typed but the menu did not offer
+					// it (no binaries, outside a repository, paused): ask the
+					// question grant asks.
 					tokenHash, err = g.confirm(cmd, s, req, layer, "", false)
 				default:
 					tokenHash, err = g.promptToken(cmd, s, req)

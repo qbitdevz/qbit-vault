@@ -32,8 +32,8 @@ func (g *globals) grantRequest(name string, layer vault.Layer, recordID string, 
 			req.ProjectRoot = g.repoRoot()
 		}
 	case grants.ScopeAllProjects:
-		// No session, and no root stored: the repository only proves the grant
-		// was approved inside one (Validate).
+		// No session. The root is only passed so Validate can refuse outside a
+		// repository; Add does not store it for this scope.
 		req.ProjectRoot = g.repoRoot()
 	default:
 		req.Session = g.Session
@@ -99,6 +99,30 @@ func agentScopes(scopes []grants.Scope) []grants.Scope {
 	return slices.DeleteFunc(slices.Clone(scopes), func(s grants.Scope) bool { return s == grants.ScopeSession })
 }
 
+// allProjectsOffered says whether a dialog offers "always in all projects" for
+// a record (S7): it is global and not sensitive, it has a binaries allowlist,
+// and dir is a repository whose project layer is not paused. Validate is the
+// same check the grant itself goes through.
+func (g *globals) allProjectsOffered(v *vault.Vault, dir, name string, layer vault.Layer, sensitive bool, binaries []string) bool {
+	if layer.Project || sensitive || len(binaries) == 0 {
+		return false
+	}
+	cwd, err := grantCwdOf(v, dir)
+	if err != nil || !cwd.Applicable {
+		return false
+	}
+	return grants.Validate(g.grantRequest(name, layer, "", grants.ScopeAllProjects, 0, sensitive)) == nil
+}
+
+// withAllProjects puts all_projects after the scopes a dialog offers when it
+// is offered. It is never the preselected one (scopeLabels).
+func withAllProjects(scopes []grants.Scope, offered bool) []grants.Scope {
+	if !offered {
+		return scopes
+	}
+	return append(slices.Clone(scopes), grants.ScopeAllProjects)
+}
+
 // scopeLabels describes scopes for a menu and returns the index preselected.
 // A scope the user typed on their own command line (userChose) wins; else
 // session when it is offered (set --grant only); else 0, once, the narrowest.
@@ -112,6 +136,8 @@ func scopeLabels(loc i18n.Locale, scopes []grants.Scope, proposed grants.Scope, 
 			opts[i] = loc.T("scope.once")
 		case grants.ScopeSession:
 			opts[i] = loc.T("scope.session", ttlText(grants.DefaultSessionTTL))
+		case grants.ScopeAllProjects:
+			opts[i] = loc.T("scope.all_projects")
 		default:
 			opts[i] = loc.T("scope.project")
 		}
@@ -218,7 +244,11 @@ func askValue(ask prompt.Backend, loc i18n.Locale, req prompt.SecretRequest, hin
 // confirm, when set, is called with the value once it is typed and reviewed and
 // before the scope question: an error (a declined warning is prompt.ErrCancelled)
 // ends the capture like a cancelled dialog.
-func (g *globals) captureValue(ask prompt.Backend, name string, layer vault.Layer, existing bool, flagScope grants.Scope, sensitive bool, confirm func(v []byte) error) ([]byte, grants.Scope, error) {
+//
+// allProjects says the menu may offer all_projects (allProjectsOffered). A
+// user who typed --grant all_projects where it is not offered gets no menu: the
+// flag stands and set confirms it with the question grant asks.
+func (g *globals) captureValue(ask prompt.Backend, name string, layer vault.Layer, existing bool, flagScope grants.Scope, sensitive, allProjects bool, confirm func(v []byte) error) ([]byte, grants.Scope, error) {
 	loc := g.loc()
 	raw, err := askValue(ask, loc, prompt.SecretRequest{
 		Name: name, Reason: manualReason(loc), Host: "cli", Session: g.Session,
@@ -236,12 +266,10 @@ func (g *globals) captureValue(ask prompt.Backend, name string, layer vault.Laye
 	if flagScope == "" {
 		return raw, "", nil
 	}
-	if flagScope == grants.ScopeAllProjects {
-		// The scope menu has no all_projects entry: the user asked for it with
-		// the flag, and set confirms it with the question grant asks.
+	if flagScope == grants.ScopeAllProjects && !allProjects {
 		return raw, flagScope, nil
 	}
-	scopes := g.allowedScopes(name, layer, sensitive, scopeOrder)
+	scopes := withAllProjects(g.allowedScopes(name, layer, sensitive, scopeOrder), allProjects)
 	opts, def := scopeLabels(loc, scopes, flagScope, flagScope != "")
 	opts = append(opts, loc.T("opt.save_only"))
 	it := layerItem(loc, name, layer)

@@ -8,11 +8,12 @@ func init() {
 	add(en, map[string]string{
 		// Scopes. The option explains the scope; the scope word itself is the
 		// token the audit log uses.
-		"scope.once":    "Once: only the next command",
-		"scope.session": "Session: until the agent restarts (max %[1]s)",
-		"scope.project": "Always: in this project, until you revoke it",
-		"opt.deny":      "Don't allow",
-		"opt.save_only": "Save it, don't allow yet",
+		"scope.once":         "Once: only the next command",
+		"scope.session":      "Session: until the agent restarts (max %[1]s)",
+		"scope.project":      "Always: in this project, until you revoke it",
+		"scope.all_projects": "Always: in all projects, until you revoke it",
+		"opt.deny":           "Don't allow",
+		"opt.save_only":      "Save it, don't allow yet",
 
 		// Permission questions.
 		"q.allow":            "%[1]s wants to use %[2]s.\nWhy: %[3]s",
@@ -45,6 +46,7 @@ func init() {
 		"opt.replace_once":           "Replace, allow once",
 		"opt.replace_session":        "Replace, allow for this session (max %[1]s)",
 		"opt.replace_project":        "Replace, always in this project",
+		"opt.replace_all_projects":   "Replace, always in all projects",
 		"opt.replace_project_global": "Replace, always in this repository (other projects ask once)",
 		"note.replace_global":        "The new value is used in every project; the choice below only sets what the agent may do with it.",
 		"note.replace_project":       "The new value is used only in this project; the choice below only sets what the agent may do with it.",

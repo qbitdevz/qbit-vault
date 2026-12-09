@@ -18,7 +18,7 @@ func grantsPane(b *fakeBackend) tui.Model { return pressAll(newModel(b, false), 
 func TestGrantsListShowsMetadataAndTheSelectedGrantDetail(t *testing.T) {
 	m := grantsPane(newReady())
 	wantView(t, m, "grants", "Active grants", "NAME", "LAYER", "SCOPE", "LEFT",
-		"GITHUB_TOKEN", "global", "session", "11h 42m", "DATABA…", "shop-api", "no expiry", "2 active grants",
+		"GITHUB_TOKEN", "global", "session", "11h 42m", "DATABASE_URL", "shop-api", "no expiry", "2 active grants",
 		"claude-code:7f3a21")
 	m = pressAll(m, keyTab, keyDown)
 	wantView(t, m, "second grant", "DATABASE_URL", "project:shop-api", "scope", "project")
