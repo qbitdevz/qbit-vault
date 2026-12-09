@@ -376,14 +376,14 @@ func TestTheFifthRunningJobIsRefused(t *testing.T) {
 	start(t, cs) // a slot is free again
 }
 
-// A start that is refused before a process exists keeps no slot, and is the backend's refusal.
+// A start that is refused before a process exists keeps no slot, and is the backend's refusal (grant_required is a next step, so not an error result).
 func TestARefusedStartTakesNoSlotAndIsTheBackendsRefusal(t *testing.T) {
 	s := &starter{prepErr: refusal.New(refusal.GrantRequired, "A")}
 	cs, _ := connectJobs(t, s)
 	for i := 0; i < MaxRunningJobs+2; i++ {
 		m, isErr := callJSON(t, cs, "secret_exec_start", execArgs)
 		r := refusalOf(m)
-		if !isErr || r == nil || r["type"] != "grant_required" || r["name"] != "A" || r["hint"] != refusal.New(refusal.GrantRequired, "A").Hint {
+		if isErr || r == nil || r["type"] != "grant_required" || r["name"] != "A" || r["hint"] != refusal.New(refusal.GrantRequired, "A").Hint {
 			t.Fatalf("start = %v", m)
 		}
 	}

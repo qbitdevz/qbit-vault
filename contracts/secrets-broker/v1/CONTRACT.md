@@ -308,7 +308,7 @@ Response:
   "layers": ["global","project"],
   "prompt_backends": ["pi-ui","osascript","powershell","zenity","kdialog","tty"],
   "field_kinds": ["secret","text"], "max_fields": 8,
-  "keychain": "secret-service", "streaming": true, "sync": false, "refusal_hints": 1, "dialog_locale": 1, "secret_check": 1, "value_revert": 1, "last_use": 1, "secret_files": 1, "all_projects_scope": 1 }
+  "keychain": "secret-service", "streaming": true, "sync": false, "refusal_hints": 1, "dialog_locale": 1, "secret_check": 1, "value_revert": 1, "last_use": 1, "secret_files": 1, "all_projects_scope": 1, "next_step_not_error": 1 }
 ```
 
 `refusal_hints: 1` is a capability row (additive, same major): the broker puts a `hint` on every refusal (and a `rule` on `dump_command`), see § Refusals. A host that does not find the row must not depend on those fields. The `capabilities` version string is unchanged.
@@ -326,6 +326,8 @@ Response:
 `dialog_locale: 1` is a capability row (additive, same major, issue #63): `request`, `list`, `exec`, `manage` and `check` accept the optional `locale` field below. A host that does not find the row must not send it (an older broker refuses an unknown field). The `capabilities` version string stays `1.1`.
 
 `all_projects_scope: 1` is a capability row (additive, same major): the scope `all_projects` exists (`grant`, `list.grant`, `policy.scopes`). A host that does not find the row must not send it (an older broker answers `invalid request: scope` or `invalid request: suggested_scope`). The `capabilities` version string stays `1.1`. `policy.scopes` is not filtered per client: a host with a closed enum reads the row first. `list.grant` for an applicable grant is `{ "scope": "all_projects", "expires_at": null }`.
+
+`next_step_not_error: 1` is a capability row (additive, same major): the MCP server answers a refusal of type `grant_required` or `unknown_secret` as a tool result with `isError: false` (§ MCP tool results). Nothing else changes: the text is the same JSON, `ok` is still `false`, and the refusal is still typed. A host that does not find the row (an older server marks every refusal as an error result) reads `ok` and `refusal.type` from the text, as it always could. The `capabilities` version string stays `1.1`.
 
 ## Previous value
 
@@ -368,6 +370,10 @@ A refusal is `{ "ok": false, "refusal": { "type": "<type>", "name": "<secret nam
 | `internal` | Anything else | maybe | Message never contains values |
 
 Messages MUST be built from the secret **name** and fixed strings only.
+
+### MCP tool results
+
+Over MCP the tool result's text is the broker's JSON, byte for byte. The result's `isError` flag is `true` for every refusal, for an `invalid request` and for an internal failure (a panic is the `internal` refusal), **except** a refusal of type `grant_required` or `unknown_secret`: those two tell the agent its next step (`secret_request`), not that the call failed, so their result carries `isError: false` and hosts do not show them as failures. The answer is still `{ "ok": false, "refusal": { ... } }`, and a client decides on `ok` and `refusal.type`, never on `isError` alone. A successful answer carries `isError: false`. `capabilities` announces this with the row `next_step_not_error: 1`. The CLI (`broker --op`, `--json`) has no result flag and is unchanged.
 
 ### Optional refusal fields: `rule`, `hint`, `segment`
 

@@ -238,7 +238,10 @@ func TestMCPStartRefusesLikeExec(t *testing.T) {
 		id += 2
 		a, _ := json.Marshal(viaExec)
 		b, _ := json.Marshal(viaStart)
-		if !e1 || !e2 || string(a) != string(b) {
+		// grant_required and unknown_secret are next-step refusals: not MCP
+		// error results (S12); every other refusal is one.
+		wantErr := tc.typ != "grant_required" && tc.typ != "unknown_secret"
+		if e1 != wantErr || e2 != wantErr || string(a) != string(b) {
 			t.Errorf("%s:\nexec  %s\nstart %s", tc.name, a, b)
 			continue
 		}
@@ -278,7 +281,7 @@ func TestMCPStartSpendsAOnceGrantAtStart(t *testing.T) {
 	for i, tool := range []string{"secret_exec_start", "secret_exec"} {
 		m, isErr := s.call(11+i, tool, execToolArgs("true", nil))
 		rf, _ := m["refusal"].(map[string]any)
-		if !isErr || rf["type"] != "grant_required" {
+		if isErr || rf["type"] != "grant_required" {
 			t.Fatalf("%s after the job started: %v", tool, m)
 		}
 	}

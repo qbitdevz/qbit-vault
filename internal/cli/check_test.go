@@ -406,7 +406,8 @@ func TestCheckOverMCP(t *testing.T) {
 	}
 	w.put("MCP_C", chkPlain, "")
 	m, isErr = s.call(31, "secret_check", map[string]any{"names": []any{"MCP_A", "MCP_C"}})
-	if !isErr || refusalType(m) != "grant_required" || m["refusal"].(map[string]any)["name"] != "MCP_C" {
+	// grant_required is a next-step refusal: not an MCP error result (S12).
+	if isErr || refusalType(m) != "grant_required" || m["refusal"].(map[string]any)["name"] != "MCP_C" {
 		t.Fatalf("no grant over MCP: %v", m)
 	}
 	out, errs := s.finish()
