@@ -26,10 +26,17 @@ var scopeOrder = []grants.Scope{grants.ScopeOnce, grants.ScopeSession, grants.Sc
 // value is stored.
 func (g *globals) grantRequest(name string, layer vault.Layer, recordID string, scope grants.Scope, ttl time.Duration, sensitive bool) grants.Request {
 	req := grants.Request{Name: name, Layer: layer.Key(), RecordID: recordID, Scope: scope, TTL: ttl, Sensitive: sensitive}
-	if scope != grants.ScopeProject {
-		req.Session = g.Session
-	} else if !layer.Project {
+	switch scope {
+	case grants.ScopeProject:
+		if !layer.Project {
+			req.ProjectRoot = g.repoRoot()
+		}
+	case grants.ScopeAllProjects:
+		// No session, and no root stored: the repository only proves the grant
+		// was approved inside one (Validate).
 		req.ProjectRoot = g.repoRoot()
+	default:
+		req.Session = g.Session
 	}
 	return req
 }
@@ -228,6 +235,11 @@ func (g *globals) captureValue(ask prompt.Backend, name string, layer vault.Laye
 	}
 	if flagScope == "" {
 		return raw, "", nil
+	}
+	if flagScope == grants.ScopeAllProjects {
+		// The scope menu has no all_projects entry: the user asked for it with
+		// the flag, and set confirms it with the question grant asks.
+		return raw, flagScope, nil
 	}
 	scopes := g.allowedScopes(name, layer, sensitive, scopeOrder)
 	opts, def := scopeLabels(loc, scopes, flagScope, flagScope != "")

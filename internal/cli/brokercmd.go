@@ -214,20 +214,29 @@ func (b *cliBackend) List(ctx context.Context, e broker.Envelope) (broker.ListRe
 // returned pausedCwd). Fixed text: no path, no origin.
 const notePaused = "the project secrets of this repository are paused because its origin changed; ask the user to run 'qbit-vault accept-origin'"
 
+// noteNoRepository is the grant_note of a global record whose all_projects
+// grant does not apply because the caller is not in a repository. Fixed text.
+const noteNoRepository = "the all-projects grant applies only inside a repository; call secret_request"
+
 // listedGrant is the grant exec would accept for this record from here
-// (grants.Lookup: the predicate of grants.Check, without consuming), and, when
+// (grants.LookupAt: the predicate of grants.CheckAt, without consuming), and, when
 // a grant exists but does not apply, a note the agent can act on (issue #42).
-func listedGrant(st *grants.Store, en vault.Entry, session, cwd string, now time.Time) (*broker.GrantInfo, string) {
-	gr, why := grants.Lookup(st, en.Name, en.Layer.Key(), en.Record.ID, en.Record.Sensitive, session, cwd, now)
+func listedGrant(st *grants.Store, en vault.Entry, session string, cwd grants.Cwd, now time.Time) (*broker.GrantInfo, string) {
+	gr, why := grants.LookupAt(st, en.Name, en.Layer.Key(), en.Record.ID, en.Record.Sensitive, session, cwd, now)
 	if gr != nil {
 		return &broker.GrantInfo{Scope: string(gr.Scope), ExpiresAt: expiryText(gr.ExpiresAt)}, ""
 	}
 	switch why {
 	case grants.WhyOtherDirectory:
-		if cwd == pausedCwd {
+		if cwd.Dir == pausedCwd {
 			return nil, notePaused
 		}
 		return nil, broker.NoteOtherDirectory
+	case grants.WhyNoRepository:
+		if cwd.Dir == pausedCwd {
+			return nil, notePaused
+		}
+		return nil, noteNoRepository
 	case grants.WhyOtherRecord:
 		return nil, broker.NoteOtherRecord
 	}
@@ -308,7 +317,7 @@ func (b *cliBackend) Check(ctx context.Context, e broker.Envelope, r broker.Chec
 	}
 
 	// 2. The grants exec would accept, without consuming or writing anything:
-	// grants.Lookup is the predicate of grants.Check that `list` shows.
+	// grants.LookupAt is the predicate of grants.CheckAt that `list` shows.
 	grantCwd, err := grantCwdOf(s.v, dir)
 	if err != nil {
 		return broker.CheckResponse{}, asRefusal(mapErr(err, ""))
@@ -323,7 +332,7 @@ func (b *cliBackend) Check(ctx context.Context, e broker.Envelope, r broker.Chec
 	}
 	now := clock()
 	for _, en := range recs {
-		gr, why := grants.Lookup(st, en.Name, en.Layer.Key(), en.Record.ID, en.Record.Sensitive, g.Session, grantCwd, now)
+		gr, why := grants.LookupAt(st, en.Name, en.Layer.Key(), en.Record.ID, en.Record.Sensitive, g.Session, grantCwd, now)
 		if gr == nil {
 			return broker.CheckResponse{}, grantRefusalAt(grantCwd, en.Name, why, g.Session)
 		}

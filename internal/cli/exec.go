@@ -275,7 +275,7 @@ func (g *globals) auditExec(r audit.Record) error {
 // caller, who gives it back (releaseOnce) if the command turns out never to
 // start. The claim is the only moment a once grant changes hands; nothing
 // else touches it.
-func (g *globals) grantGate(stderr io.Writer, s *session, recs []vault.Entry, cwd string, started *audit.Record) (claimed []grants.Grant, err error) {
+func (g *globals) grantGate(stderr io.Writer, s *session, recs []vault.Entry, cwd grants.Cwd, started *audit.Record) (claimed []grants.Grant, err error) {
 	err = g.mutateGrants(stderr, s, func(st *grants.Store) (bool, error) {
 		work := &grants.Store{
 			Grants: append([]grants.Grant(nil), st.Grants...),
@@ -284,7 +284,7 @@ func (g *globals) grantGate(stderr io.Writer, s *session, recs []vault.Entry, cw
 		now, mutated := clock(), false
 		var taken []grants.Grant
 		for _, e := range recs {
-			d, m := grants.Check(work, e.Name, e.Layer.Key(), e.Record.ID, e.Record.Sensitive, g.Session, cwd, now)
+			d, m := grants.CheckAt(work, e.Name, e.Layer.Key(), e.Record.ID, e.Record.Sensitive, g.Session, cwd, now)
 			mutated = mutated || m
 			if !d.Allowed {
 				return false, grantRefusalAt(cwd, e.Name, d.Why, g.Session)
@@ -314,24 +314,27 @@ func (g *globals) grantGate(stderr io.Writer, s *session, recs []vault.Entry, cw
 // was bound to when a project grant of a global secret was approved
 // (vault.ProjectRoot). exec and the broker's list both use it, so they agree.
 //
+// Applicable says that directory is a repository root whose project layer is
+// not paused: the only place an all_projects grant covers.
+//
 // When the layer of that root is paused (its repository's origin changed,
-// STORAGE.md § Layers) it returns pausedCwd instead, which no project grant
+// STORAGE.md § Layers) Dir is pausedCwd instead, which no project grant
 // covers: project grants of global records bound to the root do not apply
 // until the user accepts the new origin.
-func grantCwdOf(v *vault.Vault, dir string) (string, error) {
+func grantCwdOf(v *vault.Vault, dir string) (grants.Cwd, error) {
 	root, ok, err := vault.ProjectRoot(dir)
 	if err != nil {
-		return foldPath(dir), err
+		return grants.Cwd{Dir: foldPath(dir)}, err
 	}
 	if ok {
 		if paused, err := v.Paused(root); err != nil {
-			return "", err
+			return grants.Cwd{}, err
 		} else if paused {
-			return pausedCwd, nil
+			return grants.Cwd{Dir: pausedCwd}, nil
 		}
-		return root, nil
+		return grants.Cwd{Dir: root, Applicable: true}, nil
 	}
-	return foldPath(dir), nil
+	return grants.Cwd{Dir: foldPath(dir)}, nil
 }
 
 // searchedNote says which layers an exec looked in, in the terms `list` uses
@@ -362,15 +365,18 @@ func grantRefusal(name string, why grants.Why, session string) refusal.Refusal {
 		return r.WithMessage(name + " has a project grant for another directory; call secret_request").WithHint(refusal.HintGrantNotApplying)
 	case grants.WhyOtherRecord:
 		return r.WithMessage(name + " has a grant for an earlier value of it; call secret_request").WithHint(refusal.HintGrantNotApplying)
+	case grants.WhyNoRepository:
+		return r.WithMessage(name + " has an all_projects grant, but it applies only inside a repository; call secret_request").WithHint(refusal.HintGrantNotApplying)
 	}
 	return r
 }
 
-// grantRefusalAt is grantRefusal for grants evaluated at cwd: a project grant
-// that exists but does not apply because the repository's layer is paused is
-// the paused refusal, not an invitation to ask for a new grant.
-func grantRefusalAt(cwd, name string, why grants.Why, session string) refusal.Refusal {
-	if cwd == pausedCwd && why == grants.WhyOtherDirectory {
+// grantRefusalAt is grantRefusal for grants evaluated at cwd: a project or
+// all_projects grant that exists but does not apply because the repository's
+// layer is paused is the paused refusal, not an invitation to ask for a new
+// grant (and not the "outside a repository" one).
+func grantRefusalAt(cwd grants.Cwd, name string, why grants.Why, session string) refusal.Refusal {
+	if cwd.Dir == pausedCwd && (why == grants.WhyOtherDirectory || why == grants.WhyNoRepository) {
 		return pausedRefusal(name)
 	}
 	return grantRefusal(name, why, session)

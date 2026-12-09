@@ -327,7 +327,7 @@ func newSet(g *globals) *cobra.Command {
 		token    string
 	)
 	cmd := &cobra.Command{
-		Use:   "set NAME [--global|--project] [--stdin] [--grant once|session|project [--from-prompt-token T]]",
+		Use:   "set NAME [--global|--project] [--stdin] [--grant once|session|project|all_projects [--from-prompt-token T]]",
 		Short: "Store or replace a secret value (hidden prompt, or --stdin)",
 		Args:  nameArg,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -475,9 +475,14 @@ func newSet(g *globals) *cobra.Command {
 				if err := grants.Validate(req); err != nil {
 					return grantErr(err, name)
 				}
-				if stdin {
+				warnNoBinaries(cmd.ErrOrStderr(), scope, name, rec.Binaries)
+				switch {
+				case stdin:
 					tokenHash, err = g.confirm(cmd, s, req, layer, token, true)
-				} else {
+				case scope == grants.ScopeAllProjects:
+					// No menu entry chose it: ask the question grant asks.
+					tokenHash, err = g.confirm(cmd, s, req, layer, "", false)
+				default:
 					tokenHash, err = g.promptToken(cmd, s, req)
 				}
 				if err != nil {
@@ -526,7 +531,7 @@ func newSet(g *globals) *cobra.Command {
 	lf.bind(cmd)
 	meta.bind(cmd)
 	cmd.Flags().BoolVar(&stdin, "stdin", false, "read the value from stdin instead of the hidden prompt")
-	cmd.Flags().StringVar(&grantStr, "grant", "", "also grant the secret to --session: once, session or project (with --stdin it needs --from-prompt-token; interactively it is the proposed scope)")
+	cmd.Flags().StringVar(&grantStr, "grant", "", "also grant the secret: once, session, project or all_projects (with --stdin it needs --from-prompt-token; interactively it is the proposed scope)")
 	cmd.Flags().StringVar(&token, "from-prompt-token", "", "prompt token that confirms --grant (with --stdin)")
 	return cmd
 }
