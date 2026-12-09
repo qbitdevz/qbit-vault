@@ -467,7 +467,15 @@ qbv a revoke "$N_ALLPROJ"
 expect_rc "revoke removes the all_projects grant" 0
 EXECENV=(-e QBIT_VAULT_NO_REMOTE=1)
 WD=$REPO_ONE qbv a exec --json --secret "$N_ALLPROJ" -- sh /home/qbv/reveal.sh "$N_ALLPROJ"
-if [[ $RC -ne 0 ]]; then pass "after revoke the first repository asks again"; else fail "after revoke the first repository asks again" "exit $RC"; fi
+# The refusal must be the typed grant_required (not any other failure), carry
+# its message, and the injected value's marker must not be in the output.
+if [[ $RC -eq 3 ]] && grep -qF grant_required <<<"$OUT$ERR" &&
+  grep -qE "$N_ALLPROJ has no (project|active) grant" <<<"$OUT$ERR" &&
+  ! grep -qF "$(sha "$V_ALLPROJ")" <<<"$OUT$ERR"; then
+  pass "after revoke the first repository asks again (grant_required, nothing injected)"
+else
+  fail "after revoke the first repository asks again (grant_required, nothing injected)" "exit $RC: $(snippet "$OUT$ERR")"
+fi
 
 step "leak scan (R-SYNC-02): the server's /data, every HTTP exchange, the client homes"
 {

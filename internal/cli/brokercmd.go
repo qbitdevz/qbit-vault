@@ -227,16 +227,14 @@ func listedGrant(st *grants.Store, en vault.Entry, session string, cwd grants.Cw
 		return &broker.GrantInfo{Scope: string(gr.Scope), ExpiresAt: expiryText(gr.ExpiresAt)}, ""
 	}
 	switch why {
-	case grants.WhyOtherDirectory:
-		if cwd.Dir == pausedCwd {
+	case grants.WhyOtherDirectory, grants.WhyNoRepository:
+		switch {
+		case cwd.Dir == pausedCwd:
 			return nil, notePaused
+		case why == grants.WhyNoRepository:
+			return nil, noteNoRepository
 		}
 		return nil, broker.NoteOtherDirectory
-	case grants.WhyNoRepository:
-		if cwd.Dir == pausedCwd {
-			return nil, notePaused
-		}
-		return nil, noteNoRepository
 	case grants.WhyOtherRecord:
 		return nil, broker.NoteOtherRecord
 	}

@@ -225,7 +225,7 @@ func TestGrantAllProjectsRejectsATTL(t *testing.T) {
 	before := w.grantFiles()
 	for _, ttl := range []string{"5m", "12h", "30s"} {
 		code, out, errs := w.run("y\n", "grant", "A_KEY", "--global", "--scope", "all_projects", "--ttl", ttl)
-		if code != exitcode.Usage || out != "" || errs != usageErr(ttlHelp) {
+		if code != exitcode.Usage || out != "" || errs != usageErr("--ttl does not apply to the all_projects scope: it lasts until revoked") {
 			t.Fatalf("--ttl %s: code=%d out=%q err=%q", ttl, code, out, errs)
 		}
 	}
@@ -234,21 +234,24 @@ func TestGrantAllProjectsRejectsATTL(t *testing.T) {
 	}
 }
 
-// S6: --from-prompt-token confirms it like project; a token for another scope does not.
+// S6: --from-prompt-token redeems only a token issued for exactly all_projects;
+// a token for project or once does not (and is burned).
 func TestGrantAllProjectsWithAPromptToken(t *testing.T) {
 	w := apWorld(t, "--binaries", "gh")
 	asTerminal(t, false)
 	w.inRepo()
 	id := w.recordID("A_KEY")
 
-	wrong := w.issueTokenFor("A_KEY", "global", id, grants.ScopeProject, "", 0)
-	code, out, errs := w.run("", "grant", "A_KEY", "--global", "--scope", "all_projects", "--from-prompt-token", wrong)
-	if code != exitcode.Refusal || out != "" || errs != "error: "+msgNotModel+"\n" || strings.Contains(w.grantsState(), "all_projects") {
-		t.Fatalf("wrong scope: code=%d out=%q err=%q", code, out, errs)
+	for _, other := range []grants.Scope{grants.ScopeProject, grants.ScopeOnce} {
+		wrong := w.issueTokenFor("A_KEY", "global", id, other, "", 0)
+		code, out, errs := w.run("", "grant", "A_KEY", "--global", "--scope", "all_projects", "--from-prompt-token", wrong)
+		if code != exitcode.Refusal || out != "" || errs != "error: "+msgNotModel+"\n" || strings.Contains(w.grantsState(), "all_projects") {
+			t.Fatalf("a %s token: code=%d out=%q err=%q", other, code, out, errs)
+		}
 	}
 
 	tok := w.issueTokenFor("A_KEY", "global", id, grants.ScopeAllProjects, "", 0)
-	code, out, errs = w.run("", "grant", "A_KEY", "--global", "--scope", "all_projects", "--from-prompt-token", tok)
+	code, out, errs := w.run("", "grant", "A_KEY", "--global", "--scope", "all_projects", "--from-prompt-token", tok)
 	if code != exitcode.OK || out != "granted A_KEY (global): all_projects, until revoked\n" || errs != "" {
 		t.Fatalf("code=%d out=%q err=%q", code, out, errs)
 	}
@@ -415,16 +418,20 @@ func TestListShowsAnAllProjectsGrantWhereItApplies(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(nested, ".git"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	for _, dir := range []string{w.repo, other, nested, filepath.Join(w.repo, "pkg")} {
-		if dir == filepath.Join(w.repo, "pkg") {
-			if err := os.MkdirAll(dir, 0o700); err != nil {
-				t.Fatal(err)
-			}
-		}
+	sub := filepath.Join(w.repo, "pkg")
+	if err := os.MkdirAll(sub, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{w.repo, other, nested, sub} {
 		e, out := w.listRaw(dir, "A_KEY")
 		g, _ := e["grant"].(map[string]any)
-		if g["scope"] != "all_projects" || g["expires_at"] != nil || len(g) != 2 {
+		if _, hasExpiry := g["expires_at"]; g["scope"] != "all_projects" || g["expires_at"] != nil || !hasExpiry {
 			t.Fatalf("%s: grant=%v (%s)", dir, e["grant"], out)
+		}
+		for k := range g {
+			if k != "scope" && k != "expires_at" {
+				t.Fatalf("%s: the grant carries %q (a root or a session?): %s", dir, k, out)
+			}
 		}
 		if _, has := e["grant_note"]; has {
 			t.Fatalf("an applicable grant carries a note: %s", out)

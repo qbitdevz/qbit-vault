@@ -485,7 +485,8 @@ func newSet(g *globals) *cobra.Command {
 				case stdin:
 					tokenHash, err = g.confirm(cmd, s, req, layer, token, true)
 				case flagAll && !allProjects:
-					// No menu entry chose it (it was not offered): ask the
+					// --grant all_projects was typed but the menu did not offer
+					// it (no binaries, outside a repository, paused): ask the
 					// question grant asks.
 					tokenHash, err = g.confirm(cmd, s, req, layer, "", false)
 				default:
