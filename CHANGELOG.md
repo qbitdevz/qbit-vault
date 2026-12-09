@@ -4,6 +4,10 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [1.10.2] - 2026-12-09
+
+Short stored values no longer block ordinary prompts, and the replace dialog says where a new value applies.
+
 ### Changed
 
 - The dialog an agent's `secret_manage` replace opens now says where the new value applies: `The new value is used in every project; the choice below only sets what the agent may do with it.` for a global secret, `... is used only in this project; ...` for a project one. For a global secret the project answer reads `Replace, always in this repository (other projects ask once)`, since the permission is bound to the repository while the value is shared. Only the text changes: same answers, order, default, grants and audit.
