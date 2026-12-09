@@ -23,12 +23,16 @@ const (
 	ScopeOnce    Scope = "once"
 	ScopeSession Scope = "session"
 	ScopeProject Scope = "project"
+	// ScopeAllProjects allows a global, non-sensitive record in every
+	// applicable repository on this device until revoked (R-GRANT-02). It
+	// stores no session, expiry or root.
+	ScopeAllProjects Scope = "all_projects"
 )
 
-// ParseScope accepts exactly the three scope names.
+// ParseScope accepts exactly the four scope names.
 func ParseScope(s string) (Scope, bool) {
 	switch sc := Scope(s); sc {
-	case ScopeOnce, ScopeSession, ScopeProject:
+	case ScopeOnce, ScopeSession, ScopeProject, ScopeAllProjects:
 		return sc, true
 	}
 	return "", false
@@ -58,6 +62,10 @@ var (
 	// ErrNeedsProject is a scope_not_allowed refusal with its own message:
 	// project scope on a global record has no project to bind to.
 	ErrNeedsProject = fmt.Errorf("%w: project scope needs a repository: run it inside one", ErrScopeNotAllowed)
+	// ErrAllProjectsGlobalOnly is the all_projects request for a project record.
+	ErrAllProjectsGlobalOnly = fmt.Errorf("%w: all_projects scope applies to global secrets only", ErrScopeNotAllowed)
+	// ErrAllProjectsNeedsRepo is the all_projects request outside a repository.
+	ErrAllProjectsNeedsRepo = fmt.Errorf("%w: all_projects scope needs a repository: run it inside one", ErrScopeNotAllowed)
 )
 
 // ProjectLayer is the layer text of the project record rooted at root.
@@ -69,8 +77,8 @@ func ProjectRootOf(layer string) (string, bool) {
 	return root, ok && root != ""
 }
 
-// Grant is one permission. Session is empty and ExpiresAt nil for project
-// scope; ProjectRoot is set only for project scope.
+// Grant is one permission. Session is empty and ExpiresAt nil for project and
+// all_projects scope; ProjectRoot is set only for project scope.
 type Grant struct {
 	ID              string     `json:"id"`
 	Name            string     `json:"name"`
@@ -131,7 +139,9 @@ type Request struct {
 	PromptTokenHash string
 	// ProjectRoot is the repository a project grant of a global record is
 	// bound to (the canonical root of the cwd it was approved in). A project
-	// record's grant takes its root from Layer and ignores this.
+	// record's grant takes its root from Layer and ignores this. An
+	// all_projects request needs it non-empty (it was approved inside a
+	// repository) but the grant stores none.
 	ProjectRoot string
 }
 
@@ -145,20 +155,28 @@ func Validate(req Request) error {
 		return ErrInvalidRequest
 	}
 	switch req.Scope {
-	case ScopeOnce, ScopeSession, ScopeProject:
+	case ScopeOnce, ScopeSession, ScopeProject, ScopeAllProjects:
 	default:
 		return ErrInvalidRequest
 	}
 	if req.Sensitive && req.Scope != ScopeOnce {
 		return ErrScopeNotAllowed
 	}
+	if req.Scope == ScopeAllProjects {
+		if isProject {
+			return ErrAllProjectsGlobalOnly
+		}
+		if req.ProjectRoot == "" {
+			return ErrAllProjectsNeedsRepo
+		}
+	}
 	if req.Scope == ScopeProject && !isProject && req.ProjectRoot == "" {
 		return ErrNeedsProject
 	}
-	if req.Scope != ScopeProject && req.Session == "" {
+	if req.Scope != ScopeProject && req.Scope != ScopeAllProjects && req.Session == "" {
 		return ErrInvalidRequest
 	}
-	if req.TTL != 0 && req.Scope != ScopeSession {
+	if req.TTL != 0 && req.Scope != ScopeSession { // project and all_projects take none
 		return ErrInvalidTTL
 	}
 	if req.Scope == ScopeSession && req.TTL != 0 && (req.TTL < MinTTL || req.TTL > MaxTTL) {
@@ -271,6 +289,10 @@ const (
 	// WhyOtherRecord: a live grant has this name and layer but belongs to an
 	// earlier record (the value was replaced or re-created). It is inert.
 	WhyOtherRecord Why = "other_record"
+	// WhyNoRepository: an all_projects grant of this record exists but the
+	// working directory is not an applicable repository (none, or its project
+	// layer is paused).
+	WhyNoRepository Why = "no_repository"
 )
 
 // Decision is the outcome of Check.
@@ -286,11 +308,22 @@ type Decision struct {
 	Once *Grant
 }
 
+// Cwd is the directory a grant is evaluated for. Dir is the canonical working
+// directory, or its repository root when there is one. Applicable says that Dir
+// is a repository root whose project layer is not paused: the only place an
+// all_projects grant covers. Check and Lookup take a bare directory, which is
+// never applicable, so they never honor an all_projects grant; a caller that
+// resolved the repository uses CheckAt and LookupAt.
+type Cwd struct {
+	Dir        string
+	Applicable bool
+}
+
 // covers is the one predicate that decides whether a grant lets a record be
 // used: Check (exec) and Lookup (list) both call it. g is already known to
 // belong to the record (name, layer, record id). cwd is the canonical working
 // directory, or its repository root when there is one.
-func covers(g Grant, layer string, sensitive bool, session, cwd string) bool {
+func covers(g Grant, layer string, sensitive bool, session string, cwd Cwd) bool {
 	switch g.Scope {
 	case ScopeOnce:
 		return !g.Consumed && session != "" && g.Session == session
@@ -305,7 +338,12 @@ func covers(g Grant, layer string, sensitive bool, session, cwd string) bool {
 		// the repository root when there is one), so a nested repository does
 		// not inherit it.
 		_, projectRecord := ProjectRootOf(layer)
-		return g.ProjectRoot != "" && (projectRecord && inside(g.ProjectRoot, cwd) || !projectRecord && g.ProjectRoot == cwd)
+		return g.ProjectRoot != "" && (projectRecord && inside(g.ProjectRoot, cwd.Dir) || !projectRecord && g.ProjectRoot == cwd.Dir)
+	case ScopeAllProjects:
+		// Global, non-sensitive records only, and only in an applicable
+		// repository: never a project record, never outside a repository,
+		// never where the project layer is paused. No session, no root.
+		return !sensitive && layer == GlobalLayer && cwd.Applicable
 	}
 	return false
 }
@@ -313,7 +351,7 @@ func covers(g Grant, layer string, sensitive bool, session, cwd string) bool {
 // explain says why no live grant applies although one is there, over a store
 // that is already purged (or filtered by live). A session or once grant of
 // another session says nothing: it would not apply even for this record.
-func explain(s *Store, name, layer, recordID string, sensitive bool, session string, live func(Grant) bool) Why {
+func explain(s *Store, name, layer, recordID string, sensitive bool, session string, cwd Cwd, live func(Grant) bool) Why {
 	if recordID == "" || sensitive {
 		return WhyNone
 	}
@@ -322,8 +360,11 @@ func explain(s *Store, name, layer, recordID string, sensitive bool, session str
 		if g.Name != name || g.Layer != layer || !live(g) {
 			continue
 		}
-		if g.Scope != ScopeProject && (session == "" || g.Session != session) {
+		if g.Scope != ScopeProject && g.Scope != ScopeAllProjects && (session == "" || g.Session != session) {
 			continue
+		}
+		if g.Scope == ScopeAllProjects && layer != GlobalLayer {
+			continue // never covers a project record
 		}
 		switch {
 		case g.RecordID != recordID:
@@ -332,6 +373,8 @@ func explain(s *Store, name, layer, recordID string, sensitive bool, session str
 			}
 		case g.Scope == ScopeProject:
 			return WhyOtherDirectory
+		case g.Scope == ScopeAllProjects && !cwd.Applicable:
+			why = WhyNoRepository // a project grant for another directory still wins
 		}
 	}
 	return why
@@ -345,6 +388,11 @@ func explain(s *Store, name, layer, recordID string, sensitive bool, session str
 // repository root). A once grant is consumed exactly once. mutated tells the
 // caller to persist the store (a purge or a consumption happened).
 func Check(s *Store, name, layer, recordID string, sensitive bool, session, cwd string, now time.Time) (d Decision, mutated bool) {
+	return CheckAt(s, name, layer, recordID, sensitive, session, Cwd{Dir: cwd}, now)
+}
+
+// CheckAt is Check for a caller that knows what its working directory is.
+func CheckAt(s *Store, name, layer, recordID string, sensitive bool, session string, cwd Cwd, now time.Time) (d Decision, mutated bool) {
 	now = now.UTC()
 	mutated = purge(s, now)
 	// Grants that are not spent by use first, so a once grant outlives a
@@ -364,20 +412,25 @@ func Check(s *Store, name, layer, recordID string, sensitive bool, session, cwd 
 			return Decision{Allowed: true, Scope: g.Scope, GrantID: g.ID, Once: &taken}, true
 		}
 	}
-	why := explain(s, name, layer, recordID, sensitive, session, func(Grant) bool { return true })
+	why := explain(s, name, layer, recordID, sensitive, session, cwd, func(Grant) bool { return true })
 	return Decision{Err: ErrGrantRequired, Why: why}, mutated
 }
 
 // Lookup is Check without side effects: the grant Check would allow the
-// record with (project, else session, else an unused once grant; never
+// record with (project, else all_projects, else session, else an unused once grant; never
 // consumed, never purged), or nil and, when a grant exists but does not apply
 // here, why. The store is not modified.
 func Lookup(s *Store, name, layer, recordID string, sensitive bool, session, cwd string, now time.Time) (best *Grant, why Why) {
+	return LookupAt(s, name, layer, recordID, sensitive, session, Cwd{Dir: cwd}, now)
+}
+
+// LookupAt is Lookup for a caller that knows what its working directory is.
+func LookupAt(s *Store, name, layer, recordID string, sensitive bool, session string, cwd Cwd, now time.Time) (best *Grant, why Why) {
 	now = now.UTC()
 	if recordID == "" {
 		return nil, WhyNone
 	}
-	rank := map[Scope]int{ScopeProject: 3, ScopeSession: 2, ScopeOnce: 1}
+	rank := map[Scope]int{ScopeProject: 4, ScopeAllProjects: 3, ScopeSession: 2, ScopeOnce: 1}
 	for i := range s.Grants {
 		g := s.Grants[i]
 		if g.Name != name || g.Layer != layer || g.RecordID != recordID || expired(g.ExpiresAt, now) {
@@ -390,7 +443,7 @@ func Lookup(s *Store, name, layer, recordID string, sensitive bool, session, cwd
 	if best != nil {
 		return best, WhyNone
 	}
-	return nil, explain(s, name, layer, recordID, sensitive, session, func(g Grant) bool { return !expired(g.ExpiresAt, now) })
+	return nil, explain(s, name, layer, recordID, sensitive, session, cwd, func(g Grant) bool { return !expired(g.ExpiresAt, now) })
 }
 
 // Restore undoes the consumption of a once grant that Check returned in
