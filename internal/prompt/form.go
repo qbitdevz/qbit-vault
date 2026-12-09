@@ -57,7 +57,14 @@ func formDialog(loc i18n.Locale, reqs []SecretRequest) dialog {
 	head := reqs[0]
 	head.Name, head.Label, head.Visible, head.Field, head.Fields, head.Description = strings.Join(names, ", "), "", false, 0, 0, ""
 	// No Value line: it would speak for every box, and each box says itself.
+	head.Similar = nil
 	rows := headerRows(loc, head, false)
+	// Each box says which stored names look like its field.
+	for _, r := range reqs {
+		if row, ok := similarRow(loc, r.Similar); ok {
+			rows = append(rows, row)
+		}
+	}
 	heading := loc.T("heading.save")
 	if len(reqs) > 1 {
 		heading = loc.T("heading.save_many", len(reqs))

@@ -92,6 +92,10 @@ type SecretRequest struct {
 	// Stored names the other fields of the request that are already stored
 	// and get no box (R-CAP-08).
 	Stored []string
+	// Similar lists stored names that look like Name, each already written
+	// "NAME (layer)" (escaped when shown). Only names the requester's
+	// directory can resolve; never a value. Empty adds no line.
+	Similar []string
 	// Heading turns the request into a plain question (the joiner's
 	// confirmation code): the heading and Reason, none of the request lines
 	// of a capture.
@@ -526,6 +530,9 @@ func headerRows(loc i18n.Locale, req SecretRequest, withValue bool) []headerRow 
 		}
 		rows = append(rows, headerRow{label: loc.T("row.already_saved"), value: loc.T("val.not_asked", strings.Join(names, ", "))})
 	}
+	if row, ok := similarRow(loc, req.Similar); ok {
+		rows = append(rows, row)
+	}
 	if req.Fields > 1 {
 		label := req.Label
 		if label == "" {
@@ -541,6 +548,20 @@ func headerRows(loc i18n.Locale, req SecretRequest, withValue bool) []headerRow 
 		rows = append(rows, headerRow{label: loc.T("row.value"), value: value})
 	}
 	return rows
+}
+
+// similarRow is the line that tells the user stored names look like the one
+// asked for, so they can cancel and send the agent to the stored one. Items
+// are names with their layer (never a value), escaped here. No items, no row.
+func similarRow(loc i18n.Locale, similar []string) (headerRow, bool) {
+	if len(similar) == 0 {
+		return headerRow{}, false
+	}
+	items := make([]string, len(similar))
+	for i, s := range similar {
+		items[i] = escape(s)
+	}
+	return headerRow{label: loc.T("row.note"), value: loc.T("val.similar", strings.Join(items, ", "))}, true
 }
 
 // rowsText prints rows one per line, the values in a column.

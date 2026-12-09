@@ -135,12 +135,19 @@ func (b *cliBackend) Request(ctx context.Context, e broker.Envelope, r broker.Re
 		return broker.RequestResponse{}, err
 	}
 	defer release()
+	// Stored names the form of each new name points the user to (S1), and
+	// the agent after a decline (S2): only what this cwd resolves.
+	similar := similarStored(s.v, e.Cwd, fresh)
 	declined := func(outcome string) error {
 		for _, a := range fields {
 			g.coolDownIn(s, a.f.Name, a.layers)
 		}
 		g.record(io.Discard, audit.Record{Event: audit.EventPrompt, Names: namesOf(fields), Outcome: outcome})
-		return refusal.New(refusal.UserDeclined, firstName(fields))
+		r := refusal.New(refusal.UserDeclined, firstName(fields))
+		if names := similar.names(); len(names) > 0 {
+			r = r.WithMessage(r.Message + "; similar stored names: " + strings.Join(names, ", "))
+		}
+		return r
 	}
 	fail := func(err error) error {
 		switch {
@@ -180,7 +187,7 @@ func (b *cliBackend) Request(ctx context.Context, e broker.Envelope, r broker.Re
 		a.layer = layer
 		reqs[i] = prompt.SecretRequest{Name: a.f.Name, Reason: r.Reason, Host: hostOf(e.Session), Session: e.Session,
 			Project: layerRequest(layer), Label: a.f.Label, Visible: a.f.Kind == "text",
-			Description: a.f.Description, Stored: stored}
+			Description: a.f.Description, Stored: stored, Similar: similar.shown(a.f.Name)}
 		if len(fresh) > 1 {
 			reqs[i].Field, reqs[i].Fields = i+1, len(fresh)
 		}

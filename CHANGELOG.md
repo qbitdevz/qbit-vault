@@ -4,6 +4,10 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Changed
+
+- When an agent's `secret_request` opens the SAVE form for a name that is not stored, the form now lists the stored names that look like it, so you can cancel and tell the agent to use the one you already have (`Already stored with a similar name: DOKPLOY_URL (global). If it is the same credential, cancel and tell the agent to use that name.`; Spanish `Ya guardado con un nombre parecido: ...`). Two names look alike when, ignoring case, one's `_`-separated tokens end the other's (`DOKPLOY_URL` and `TEC5_DEV_DOKPLOY_URL`) or both end with the same two tokens (`DEV_DOKPLOY_URL` and `PROD_DOKPLOY_URL`); at most 3 per name, only from the global layer and this repository's layer, never another project's. If you cancel or decline, the `user_declined` message ends with `; similar stored names: DOKPLOY_API_KEY, DOKPLOY_URL` (names only), so the agent can ask you whether to use them instead of asking again. With no similar name the form and the refusal are exactly as before; no value is ever shown or sent.
+
 ## [1.11.0] - 2026-12-09
 
 A global secret can be allowed in every project, and a stored identifier can stop being treated as a secret without typing it again.
