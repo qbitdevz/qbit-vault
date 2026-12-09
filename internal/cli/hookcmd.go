@@ -76,7 +76,7 @@ func newHookCmd(g *globals) *cobra.Command {
 		})
 	add("user-prompt", "UserPromptSubmit: block a prompt that carries a secret",
 		func(in io.Reader, out, errOut io.Writer) int {
-			return hook.RunUserPrompt(in, out, errOut, g.promptSource)
+			return hook.RunUserPrompt(in, out, errOut, g.userPromptSource)
 		})
 	return cmd
 }
@@ -91,18 +91,28 @@ func newHookCmd(g *globals) *cobra.Command {
 // left alone because redacting a few characters would mangle ordinary text.
 // The values are wiped before it returns; the redactor holds its own copies.
 func (g *globals) hookSource() (*redact.Redactor, error) {
-	return g.buildHookRedactor(true)
+	return g.buildHookRedactor(true, false)
 }
 
 // promptSource is hookSource for the user-prompt hook: it leaves out `text`
 // entries. A visible value (a URL, a host, a region) is stored so commands
 // can use it, not because it is secret, and the person types it in the chat;
 // blocking it would block ordinary prompts. Output redaction keeps it.
+//
+// The pre-write guard uses it too, and matches every value as a substring.
 func (g *globals) promptSource() (*redact.Redactor, error) {
-	return g.buildHookRedactor(false)
+	return g.buildHookRedactor(false, false)
 }
 
-func (g *globals) buildHookRedactor(withText bool) (*redact.Redactor, error) {
+// userPromptSource is promptSource for the user-prompt hook alone: a value
+// shorter than redact.ShortLen matches only as a whole word, so a short
+// ordinary word stored as a secret does not block every prompt that contains
+// it inside a longer word (issue #87). Longer values match as before.
+func (g *globals) userPromptSource() (*redact.Redactor, error) {
+	return g.buildHookRedactor(false, true)
+}
+
+func (g *globals) buildHookRedactor(withText, wholeWordShort bool) (*redact.Redactor, error) {
 	s, err := g.openSessionQuiet()
 	switch {
 	case errors.Is(err, errSessionLocked):
@@ -161,6 +171,9 @@ func (g *globals) buildHookRedactor(withText bool) (*redact.Redactor, error) {
 		if e.Record.Value.Len() >= redact.ShortLen || granted[[2]string{e.Name, e.Layer.Key()}] {
 			values = append(values, e.Record.Value)
 		}
+	}
+	if wholeWordShort {
+		return redact.NewWholeWordShort(values)
 	}
 	return redact.New(values)
 }

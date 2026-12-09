@@ -29,6 +29,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
 
@@ -60,8 +61,9 @@ var (
 var nameRE = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
 
 type pattern struct {
-	b   []byte
-	tok int // index into state.toks
+	b    []byte
+	tok  int  // index into state.toks
+	word bool // matches only as a whole word (NewWholeWordShort, short values)
 }
 
 type state struct {
@@ -71,6 +73,12 @@ type state struct {
 	maxLen   int
 	warnings []string
 	wiped    bool
+
+	// wholeWord is set by NewWholeWordShort: patterns derived from a value
+	// shorter than ShortLen carry the word flag. curWord is that decision for
+	// the value addSecret is registering.
+	wholeWord bool
+	curWord   bool
 }
 
 // Redactor replaces the registered secrets in buffers and streams. It holds
@@ -83,7 +91,26 @@ type Redactor struct {
 // New builds a Redactor for values. Empty values are skipped. A non-empty
 // value with an invalid name is an error that mentions the name only.
 func New(values []secret.Secret) (*Redactor, error) {
-	s := &state{}
+	return newRedactor(values, false)
+}
+
+// NewWholeWordShort is New for text a person typed, matched as a whole
+// buffer with Bytes (the user-prompt hook). A pattern derived from a value
+// shorter than ShortLen (the raw value and every encoding of it) matches only
+// when it stands alone: the text just before and just after it is the edge of
+// the buffer or a rune that is not a Unicode letter, digit or underscore. A
+// short ordinary word is then no match inside a longer word ("admin" in
+// "administrator"). Values of ShortLen bytes or more match exactly as with New.
+//
+// The Redactor it returns is for Bytes only: a StreamWriter on it fails
+// closed (ErrWiped), because a stream has no stable start or end to judge a
+// word by, and a cut value (a trailing prefix of a pattern) is not matched.
+func NewWholeWordShort(values []secret.Secret) (*Redactor, error) {
+	return newRedactor(values, true)
+}
+
+func newRedactor(values []secret.Secret, wholeWord bool) (*Redactor, error) {
+	s := &state{wholeWord: wholeWord}
 	for _, sec := range values {
 		if sec.Len() == 0 {
 			continue
@@ -94,6 +121,7 @@ func New(values []secret.Secret) (*Redactor, error) {
 			return nil, fmt.Errorf("%w: %q", ErrInvalidName, name)
 		}
 		v := sec.Reveal()
+		s.curWord = wholeWord && len(v) < ShortLen
 		s.addSecret(name, v)
 		clear(v)
 		if len(v) < ShortLen && !contains(s.warnings, name) {
@@ -120,13 +148,16 @@ func (s *state) add(b []byte, tok int, exempt bool) {
 		clear(b)
 		return
 	}
-	for _, p := range s.pats {
+	for i, p := range s.pats {
 		if bytes.Equal(p.b, b) {
+			if !s.curWord {
+				s.pats[i].word = false // a pattern a long value also yields stays a substring match
+			}
 			clear(b)
 			return
 		}
 	}
-	s.pats = append(s.pats, pattern{b: b, tok: tok})
+	s.pats = append(s.pats, pattern{b: b, tok: tok, word: s.curWord})
 }
 
 func (s *state) addSecret(name string, v []byte) {
@@ -246,6 +277,9 @@ const minCut = 4
 // pattern first, or -1.
 func (s *state) partial(rest []byte) int {
 	for _, pi := range s.first[rest[0]] {
+		if s.pats[pi].word {
+			continue // a cut short word is not a match
+		}
 		if p := s.pats[pi].b; len(p) > len(rest) && bytes.HasPrefix(p, rest) {
 			return pi
 		}
@@ -269,7 +303,7 @@ func (s *state) scan(buf []byte, final bool, out []byte) (res []byte, consumed, 
 		}
 		hit := -1
 		for _, ci := range s.first[buf[i]] {
-			if bytes.HasPrefix(buf[i:], s.pats[ci].b) {
+			if bytes.HasPrefix(buf[i:], s.pats[ci].b) && (!s.pats[ci].word || standsAlone(buf, i, i+len(s.pats[ci].b))) {
 				hit = ci
 				break
 			}
@@ -293,6 +327,31 @@ func (s *state) scan(buf []byte, final bool, out []byte) (res []byte, consumed, 
 	}
 	out = append(out, buf[run:i]...)
 	return out, i, n
+}
+
+// standsAlone reports whether buf[from:to] has no word rune right before or
+// right after it. A word rune is a Unicode letter, a digit or an underscore;
+// invalid UTF-8 is not one.
+func standsAlone(buf []byte, from, to int) bool {
+	// A side only needs a boundary when the match ends in a word character
+	// there: "p@ss!" followed by a letter is not inside a word.
+	if from > 0 {
+		first, _ := utf8.DecodeRune(buf[from:to])
+		if r, _ := utf8.DecodeLastRune(buf[:from]); isWordRune(first) && isWordRune(r) {
+			return false
+		}
+	}
+	if to < len(buf) {
+		last, _ := utf8.DecodeLastRune(buf[from:to])
+		if r, _ := utf8.DecodeRune(buf[to:]); isWordRune(last) && isWordRune(r) {
+			return false
+		}
+	}
+	return true
+}
+
+func isWordRune(r rune) bool {
+	return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r)
 }
 
 // Warnings returns the names of values shorter than ShortLen bytes. They are
@@ -409,7 +468,7 @@ func (w *StreamWriter) Close() error {
 }
 
 func (w *StreamWriter) state() *state {
-	if w.r == nil || w.r.s == nil || w.r.s.wiped {
+	if w.r == nil || w.r.s == nil || w.r.s.wiped || w.r.s.wholeWord {
 		return nil
 	}
 	return w.r.s
