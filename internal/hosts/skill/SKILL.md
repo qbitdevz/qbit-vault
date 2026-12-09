@@ -27,7 +27,9 @@ qbit-vault is the user's local secrets broker. You can run commands that need a 
 
 The user answers qbit-vault's dialogs in their own language. Always send `locale` with every `secret_request`, `secret_list`, `secret_exec`, `secret_exec_start`, `secret_manage` and `secret_check` call: the BCP 47 tag of the language you are speaking with the user in (`es-ES`, `en-GB`; a plain `es` or `en` is fine). qbit-vault writes every dialog itself, in English or Spanish, from its own texts: you choose only the language and never supply dialog text. Also write the `reason` in that same language, because the user reads it word for word in the dialog and it is never translated.
 
-Secret names, scopes (`once`, `session`, `project`), layers (`global`, `project`), host names and paths stay exactly as they are in every language, so what the user approves is what you and the audit log name. A `locale` qbit-vault does not know is ignored, never an error: send your best tag.
+Secret names, scopes (`once`, `session`, `project`, `all_projects`), layers (`global`, `project`), host names and paths stay exactly as they are in every language, so what the user approves is what you and the audit log name. A `locale` qbit-vault does not know is ignored, never an error: send your best tag.
+
+The user, not you, can allow a global secret in every repository ("all_projects"); never suggest it as a default: the dialog offers it only for a secret with a binaries allowlist.
 
 ## When a service rejects the credential
 
@@ -88,7 +90,7 @@ Every refusal carries a `hint`: fixed text saying what to do next. Follow it. A 
 | `dump_command` / `encoded_script` | A PowerShell `-EncodedCommand` script cannot be checked. Pass the script as plain text. |
 | `dump_command` / `custom_rule` | The command matches a rule in the user's `dumpguard.yaml`, which is not shown. Ask the user. |
 | `scope_binary` | The secret is limited to other programs. Tell the user; they can change its allowlist. |
-| `scope_not_allowed` | The secret is sensitive: only a one-time (`once`) grant is possible. |
+| `scope_not_allowed` | The secret is sensitive (only a one-time (`once`) grant is possible), or the all-projects permission was asked for a project secret or outside a repository. |
 | `rate_limited` | You asked again too soon after a decline. Back off; do not retry now, tell the user what is blocked. |
 | `invalid_name` | The name is not valid (capital letters, digits and `_`, starting with a letter) or appears twice. Fix it and call again. |
 | `no_project` | You asked for the project layer outside a repository. Use the global layer, or work from the repository. |
