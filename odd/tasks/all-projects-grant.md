@@ -1,12 +1,12 @@
-# Feature: an "all projects" permission for global secrets (design proposal)
+# Feature: an "all projects" permission for global secrets
 
-**Status: proposal, not approved. Date: 2026-12-09. No code, spec or contract file is changed by this document.**
+**Status: approved 2026-12-09 (option A, narrowed). Implementation specification. This document changes no code, spec or contract file; T1 changes the spec files first.**
 
 Problem: a secret in the global layer (`GITHUB_TOKEN`) is meant to be used from any repository, but the widest
 permission the user can give is `project`, which for a global secret is bound to the one repository where the dialog
 was answered. The user must answer the same dialog again in every other repository (or pick `once` every command).
 The user asked for a permission "in all projects"; it widens what a grant means, so the spec, contract, threat model,
-skill and dialogs change together and the maintainer decides first.
+skill and dialogs change together, and the maintainer decided first.
 
 ## Current model (evidence)
 
@@ -16,134 +16,154 @@ skill and dialogs change together and the maintainer decides first.
 - A project grant of a **global** secret is bound to the repository root the user approved it in: `Request.ProjectRoot`
   (`grants.go:131-135`), set from `repoRoot()` (`internal/cli/capture.go:27-33`, `:39-56`), stored in `Grant.ProjectRoot`
   (`grants.go:196-201`), and matched by exact equality with the cwd's repository root, so a nested repository does not
-  inherit it (`covers`, `grants.go:299-306`). Outside a repository `Validate` refuses it (`ErrNeedsProject`, `:155-157`).
+  inherit it (`covers`, `grants.go:299-306`). Outside a repository `Validate` refuses it (`ErrNeedsProject`, `:155-157`;
+  message `project scope needs a repository: run it inside one`, `internal/cli/grants.go:112`).
 - A paused project layer (origin remote changed, R-LAYER-06) makes `grantCwdOf` return `pausedCwd`, which no project
   grant covers (`internal/cli/exec.go:310-335`).
-- No scope reaches several repositories. PRD non-goals say so on purpose: "the broadest v1 grant is 'this
-  repository until revoked', chosen by the user in the prompt" (`docs/PRD.md:48`); R-GRANT-02 (`PRD.md:108`): "A global
-  secret approved 'always' is approved for that one repository; another repository asks once."
+- PRD today: "the broadest v1 grant is 'this repository until revoked'" (`docs/PRD.md:48`); R-GRANT-02 (`PRD.md:108`):
+  "A global secret approved 'always' is approved for that one repository; another repository asks once."
 - The agent's dialog offers `Once` (preselected), `Always: in this project, until you revoke it` and `Don't allow`
   (`agentScopes`, `capture.go:83-93`; labels `internal/prompt/i18n/catalog_cli_en.go:11-14`, ES `catalog_cli_es.go:5-8`);
   the `replace` dialog mirrors them (`manage.go:151-166`, `replaceOption` `:355-363`). `sensitive` records accept `once`
   only (`Validate`, `grants.go:152`; refusal `scope_not_allowed`, CONTRACT.md `:353`).
-- Cost today: using one global secret in N repositories costs N dialogs for `project` (one per repository, the first use
-  in each), or one dialog per command with `once`; outside a repository only `once`/`session` exist, so the dialog repeats
-  every session. Grants never sync (`docs/REMOTE_SYNC.md:16`, R-SYNC-08 `PRD.md:181`), so the count is per device.
-- Contract status: 1.0.0 is released (`ROADMAP.md:15`, tags up to `v1.9.0`) although `CONTRACT.md:3` still reads
-  "draft 1.0.0-draft.2 ... frozen on the first stable release; afterwards only additive changes under the same major,
-  published as capability rows". Precedent: `secret_files`, `dialog_locale`, `last_use`, `value_revert` (`CONTRACT.md:310-322`).
-  A new enum value is additive on the wire but not for a client that validates `scope` against a closed enum (see
-  Contract impact).
+- Grants never sync (`docs/REMOTE_SYNC.md:16`, R-SYNC-08 `PRD.md:181`). The TUI grants pane lists and revokes grants,
+  with a 7-wide scope column (`internal/tui/grants.go:102`); it has no create action.
+- Contract status: 1.0.0 is released (`ROADMAP.md:15`) although `CONTRACT.md:3` still reads "draft 1.0.0-draft.2";
+  additive changes after the release are published as capability rows (precedent: `secret_files`, `dialog_locale`,
+  `last_use`, `value_revert`, `CONTRACT.md:310-322`).
 
-## Options
+## Options considered (decided: A, narrowed)
 
-| | A. New scope `all_projects` | B. "Remember for all projects" box that writes N grants lazily | C. CLI-only policy: `grant NAME --global --scope all_projects`, never in the agent dialog | D. Do nothing, improve copy |
-| --- | --- | --- | --- | --- |
-| What | A fourth scope, valid for global-layer, non-sensitive records, one grant without root, until revoked. Offered next to `project` in the agent dialog and in `grant`/`set --grant`. | Dialog checkbox; the broker then creates a project grant in each repository on first use, without asking again. | Same scope as A, but only the user's own command (TTY or prompt token) can create it. The agent dialog is unchanged. | Keep three scopes; reword the dialog and the `grant_required` hint so the user knows it is per repository. |
-| Contract | Additive: enum value in schema `:9`, broker `scopes`, `policy.scopes`, capability row `all_projects_scope: 1` (`capabilities` stays `1.1`). Clients with a closed enum break on `policy.scopes`/`grant.scope` unless they read the row first. | None on the wire, but `grant.scope` would lie (`project` for a repository the user never saw). | Same enum change as A (the scope shows in `list.grant`, `grants`, audit), but `suggested_scope` and the dialog never use it. | None. |
-| Invariant 6 (every grant explicit; no "remember forever" unless the user chooses it in the prompt) | Kept: one explicit choice, its own labelled option, never preselected. | **Broken**: grants for repositories the user never approved are created without a user action at that moment (auto-approval). | Kept (explicit TTY confirmation or prompt token). Weaker only through R9 (an agent can fake a TTY). | Kept. |
-| Invariant 4 (per-child injection) and 5 (redaction) | Unchanged: the grant only decides *whether* a child gets the value; injection and redaction paths are untouched. | Same. | Same. | Same. |
-| Cross-repo exfiltration (L18, R18, T1) | **Weakens** the boundary: an injected agent in an untrusted repository can use a credential approved elsewhere, limited only by `binaries` and the dump guard (`hosts` is advisory, R1). Mitigations in the recommendation. | Same weakening, hidden, and not revocable as one decision. | Same weakening, but only after a deliberate command by the user; the agent cannot even ask. | None. |
-| Revocation / listing | One grant, one row in `grants`; `revoke NAME` already removes every layer's grants (`RevokeName`, `grants.go:489`). Needs a display name (TUI scope column is 7 wide, `internal/tui/grants.go:102`). | N rows that look unrelated; revoking means finding each. | As A. | Unchanged. |
-| Audit | `grant` event carries `scope: all_projects`; each `exec` still records its `cwd`, so cross-repository use is visible. | N `grant` events without a prompt. | As A. | Unchanged. |
-| Sync | None: grants are per device and never sync. A new device asks again. | Same. | Same. | Same. |
-| Skill / model-facing | `SKILL.md:30` scope list, `policy.scopes`, `suggested_scope` enum, refusal table; the model can only *suggest* the scope, the user chooses. | Skill must explain a behavior the model cannot see. | Skill gains one sentence (the user may allow it everywhere with `grant`); `suggested_scope` unchanged. | Copy only. |
-| dumpguard / allowlist | Independent. `binaries` (R-EXEC-07) is the main remaining limit, so it matters more. | Same. | Same. | Same. |
-| Fixes the user's problem | Yes, in the dialog. | Yes, but unsafe. | Yes, with a command instead of a click. | No. |
+- **A. New scope `all_projects`** (chosen): one explicit grant, no root, global non-sensitive records, until revoked.
+  Keeps invariant 6 (explicit, never preselected); weakens L18 (cross-repository use), recorded as residual R27.
+- **B. "Remember for all projects" box that writes N project grants lazily**: rejected; it creates grants for
+  repositories the user never saw (breaks invariant 6) and `grant.scope` would lie.
+- **C. CLI-only**: folded into A; the CLI and the dialog share `grants.Validate`.
+- **D. Do nothing, improve copy**: rejected; it does not fix the problem.
+- Downgrade is safe: an older binary reading a grant with an unknown scope matches nothing (`covers` falls through to
+  `false`, `grants.go:293-309`), so the secret just asks again.
 
-## Recommendation
+## Decisions (maintainer, 2026-12-09; answers quoted from their form)
 
-**A, narrowed**, with C's CLI path as the same code (the CLI already shares `grants.Validate` with the dialog):
-
-1. Scope name `all_projects`; global-layer, non-sensitive records only; never preselected; one extra labelled option.
-2. It applies only **inside a repository whose layer is not paused**, the same places `project` applies. A paused
-   repository (origin changed: the classic "same path, different repo" case, R18/R21) never gets it, and outside a
-   repository the dialog is unchanged (`once`/`session`).
-3. In the agent dialog it is offered **only when the secret has a non-empty `binaries` allowlist**; `grant` from the CLI
-   may create it without one but prints a fixed warning. This keeps the cross-repository blast radius at "the approved
-   programs", which is the one control that survives an injected agent.
-4. Until revoked, like `project` (no TTL in v1; see Q1). `replace`, `mv`, `rm`, `edit --sensitive=true` drop it as they
-   drop every non-once grant (`DropRecord`, `DropNonOnce`); a new record id never inherits it (R-GRANT-01, L19).
-5. Rationale: the user's need is one decision for one credential; the wildcard is the only safe way to give it
-   (B hides N decisions behind one and breaks invariant 6; D leaves the problem). The residual risk is recorded as a new
-   threat-model residual (R25) and a note on L18 instead of being hidden.
-
-Downgrade is safe: an older binary reading a grant with an unknown scope matches nothing (`covers` falls through to
-`false`, `grants.go:293-309`), so the secret just asks again.
-
-## Open questions for the maintainer
-
-- Q1. Expiry: until revoked (recommended, consistent with `project`), or a default cap such as 30 days with `--ttl`?
-- Q2. May the **agent dialog** offer it (recommended, with the `binaries` condition), or CLI/TUI only (option C)?
-- Q3. Require a non-empty `binaries` allowlist for the dialog only (recommended), for the CLI too, or not at all?
-- Q4. Outside a repository: keep refusing it (recommended; "all projects" means repositories) or allow anywhere?
-- Q5. Name: `all_projects` (recommended; reads clearly in the audit log), `everywhere`, or `global`?
-- Q6. `policy.scopes` and `list.grant.scope` return the new value to every client; is the capability row enough for hosts
-  with a closed enum, or must `policy.scopes` hide it until the client sends `capabilities` first?
-- Q7. Should `PRD.md:48` non-goal ("the broadest v1 grant is this repository") be rewritten, or kept with an exception?
+- D1. ¿Cuánto dura el permiso? "Hasta que lo revoques, como 'project' (recomendado)": no TTL, no expiry.
+- D2. ¿Dónde se puede dar? "Diálogo del agente + CLI/TUI (recomendado)": the agent's dialogs and the user's commands;
+  the TUI lists and revokes it (it has no create action today and gets none).
+- D3. ¿Exige lista de binarios permitidos (`binaries`) en el secreto? "Solo para ofrecerlo en el diálogo; la CLI avisa
+  sin exigir (recomendado)".
+- D4. ¿Fuera de un repositorio? "No aplica fuera de un repo (recomendado)": refused on creation, not covering there.
+- D5. Nombre del scope: "all_projects (recomendado)".
+- D6. Clientes que validan scopes contra una lista cerrada: "Alcanza con una fila de capability (all_projects_scope: 1)".
+- D7. Non-goal del PRD ("el permiso más amplio de v1 es este repositorio"): "Reescribirlo con el nuevo límite".
 
 ## Specs
 
-- S1. R-GRANT-02 gains: `all_projects` (every non-paused repository on this device until revoked; global, non-`sensitive`
-  records only). `grants.ParseScope("all_projects")` returns `(ScopeAllProjects, true)`; any other unknown string
-  stays `("", false)`.
-- S2. `Validate` refuses, as `scope_not_allowed`: a `sensitive` record (existing rule), a project-layer record with
-  `scope_not_allowed: all_projects scope applies to global secrets only`, and a call outside a repository with
-  `scope_not_allowed: all_projects scope needs a repository: run it inside one`. No session is required; `--ttl`
-  with it is `invalid_ttl`.
-- S3. `Add` stores `Grant{Scope: "all_projects", Session: "", ExpiresAt: nil, ProjectRoot: ""}`, replacing an identical
-  (name, layer, record id, scope) grant. `Check` and `Lookup` cover a record when the grant matches name, global
-  layer and record id **and** the cwd is a repository root that is not `pausedCwd`; `Lookup` ranks
-  `project > all_projects > session > once`. A repository whose layer is paused gets `grant_required` with the existing
-  paused message, unchanged.
-- S4. A project grant and an `all_projects` grant coexist; revoking one leaves the other. `revoke NAME`, `revoke --all`,
-  `DropRecord`, `DropNonOnce`, `DropLayer` remove it as they remove any non-once grant; `revoke --session-only` does not
-  (no session).
-- S5. Dialog options (the new row sits between `project` and `Don't allow`; `once` stays preselected; `session` is
-  still hidden when `project` is offered):
+Term: a cwd is *applicable* when it resolves to a repository root whose project layer is not paused.
+
+- S1. Scope (D5). `internal/grants` gains `ScopeAllProjects Scope = "all_projects"`; `ParseScope("all_projects")` returns
+  `(ScopeAllProjects, true)`; every other unknown string stays `("", false)`.
+- S2. Records that accept it (D1, D4). `Validate`, after the existing name/layer/scope checks and in this order: a
+  `sensitive` record is `scope_not_allowed` with the existing message (rule unchanged: only `once`); a project-layer
+  record is `scope_not_allowed: all_projects scope applies to global secrets only`; a request with no repository
+  (`ProjectRoot == ""`) is `scope_not_allowed: all_projects scope needs a repository: run it inside one` with the
+  existing hint `Run it inside a repository, or ask for another scope.` Only a global, non-sensitive record with a
+  repository passes. No session is required (as `project`). `--ttl` with it is `ErrInvalidTTL` (CLI: usage error
+  `ttlHelp`, exit 2), as for `project`. Every refusal leaves `grants.enc` and its write counter unchanged.
+- S3. `Add` stores `Grant{Scope: "all_projects", Session: "", ExpiresAt: nil, ProjectRoot: ""}` bound to (name, global
+  layer, record id) (R-GRANT-01); an identical grant replaces the first (no duplicate row). The repository where it was
+  approved is not stored.
+- S4. Coverage. `covers` (the one predicate behind `Check`, `Lookup`, `list.grant` and `check`): an `all_projects` grant
+  covers a non-sensitive global record when the cwd is applicable, whatever the repository (a nested repository too),
+  with or without `--session` (`exec` without `--session` accepts it as it accepts `project`). It never covers: a
+  project-layer record of the same name (R-GRANT-01); a paused repository (the existing paused `grant_required`
+  message and hint are unchanged); a cwd outside any repository, where `exec` answers `grant_required` with message
+  `NAME has an all_projects grant, but it applies only inside a repository; call secret_request` and `list` shows
+  `grant: null` with `grant_note` `the all-projects grant applies only inside a repository; call secret_request`.
+  `Lookup` ranks `project > all_projects > session > once`. `covers` must learn whether the cwd is a repository root;
+  the parameter shape is the implementer's, the behavior is as written here.
+- S5. Revocation, listing, sync, downgrade. A `project` and an `all_projects` grant of one secret coexist; revoking
+  one leaves the other. `revoke NAME`, `revoke --all`, `DropRecord`, `DropNonOnce` and `DropLayer` (so `replace`, `mv`,
+  `rm`, `edit --sensitive=true`, `revert`, `accept-origin`) remove it; `revoke --session-only` does not (no session).
+  `grants` lists one row per grant: human `NAME  LAYER  SCOPE  SESSION ...` with `all_projects` in SCOPE and `-` for
+  session, expiry and remaining; `--json` `{"name":…,"layer":"global","scope":"all_projects","session":null,"expires_at":null,"remaining":null}`
+  with no root. Grants never sync (R-SYNC-08): a new device asks again; the grants row of `REMOTE_SYNC.md` § what syncs
+  says "an `all_projects` grant too". An older binary ignores the grant (S1, downgrade rule); a `grants.enc` written
+  without the new scope decodes unchanged.
+- S6. CLI (D2, D3). `grant NAME --global --scope all_projects` and `set NAME --global --grant all_projects` accept it
+  with the same confirmation as `project` (TTY y/N, or `--from-prompt-token`). Usage and flag help list
+  `once|session|project|all_projects` (`internal/cli/grants.go:331,394`; `docs/CLI.md` rows `set`, `grant`; `expires_at` is
+  `null` for `project` and `all_projects`). When the record's `binaries` list is empty the command prints, on stderr
+  and before the confirmation, `warning: NAME has no binaries allowlist: any command in any repository can receive it`
+  (NAME is the secret name) and proceeds normally: it warns, never requires; exit code unchanged. `prompt --scopes`
+  does not accept it (the unknown-scope error is unchanged).
+- S7. Agent dialogs (D2, D3), `request` and `manage` replace. A new option sits between `project` and `Don't allow`;
+  `once` stays preselected; `session` stays hidden when `project` is offered; the new option is never preselected.
+  Catalog keys `scope.all_projects`, `opt.replace_all_projects`:
   - EN `Always: in all projects, until you revoke it`; ES `Siempre (all_projects): en todos los proyectos, hasta que lo revoques`.
-  - `replace` variants: EN `Replace, always in all projects`; ES `Reemplazar y permitir siempre en todos los proyectos (all_projects)`.
-  - Offered only if the record is global, not sensitive, the cwd is in a repository, and `len(binaries) > 0` (Q3).
-  - Existing strings (`scope.once`, `scope.session`, `scope.project`, `opt.deny`, `opt.replace_*`) are byte-identical.
-- S6. `qbit-vault grant NAME --global --scope all_projects` and `set --grant` accept it with the same confirmation rules
-  as `project` (TTY y/N or `--from-prompt-token`); with an empty `binaries` list it first prints the fixed warning
-  `warning: NAME has no binaries allowlist: any command in any repository can receive it`. `--scope` help lists
-  `once|session|project|all_projects`.
-- S7. Contract: schema `scope` enum, broker `scopes` and `policy.scopes` include `all_projects`; `capabilities` adds
-  `"all_projects_scope": 1`, version string stays `1.1`; a broker without the row answers
-  `invalid request: suggested_scope` / `invalid request: scope` for the value. `grant.expires_at` is `null` for it.
-  `list.grant` for an applicable grant is `{ "scope": "all_projects", "expires_at": null }`. New `scope_not_allowed`
-  messages of S2 are listed in § Refusals. `PRD.md` R-GRANT-02, the "approved for that one repository" sentence of R-GRANT-02
-  and `PRD.md:48` are updated (Q7).
-- S8. Audit: the `grant` record carries `scope: "all_projects"` and no root; each `exec started` record still names
-  `cwd` and the layer (R-AUD-01), so use across repositories is readable with `qbit-vault audit`. No value, ever (inv. 1).
-- S9. Threat model: L8 and L18 mention the new scope; new residual **R25** "A global secret allowed in all projects can be
-  used by an injected agent in any repository on the device, limited by `binaries` and the dump guard; revoke with
-  `revoke NAME`"; the checklist question "does the change add a way to create or widen a grant" is answered "no: the
-  option is an explicit user choice, never created by MCP (L8)".
-- S10. Skill (`internal/hosts/skill/SKILL.md`): scope list `once`, `session`, `project`, `all_projects`; one sentence that
-  the user, not the agent, can allow a global secret in every repository and that the agent cannot suggest it as a default;
-  the `scope_not_allowed` row adds "or the all-projects permission was asked for a project secret or outside a repository".
-  The skill test that checks every tool and refusal stays green.
-- S11. Sync: grants stay local; no change to `REMOTE_SYNC.md` except a sentence in the grants row of § what syncs.
-- S12. Invariants kept and tested: the leak battery covers the new dialog and `grant` output (no value, `TESTSECRET_`
-  fixtures); MCP cannot create the grant (`not_model_callable`); a replaced value, a moved record or a sensitive flag
-  drops it; an `all_projects` grant never covers a project record of the same name (R-GRANT-01).
-- S13. PRESERVE: `once`, `session` and `project` behave exactly as before (including the exact-root binding of a global
-  project grant and the paused-layer rule); a stored `grants.enc` without the new scope decodes unchanged.
+  - `replace`: EN `Replace, always in all projects`; ES `Reemplazar y permitir siempre en todos los proyectos (all_projects)`.
+  - Offered only when the record is global, not `sensitive`, the cwd is applicable (S4) and `len(binaries) > 0`;
+    otherwise the dialog is byte-identical to today's.
+  - Existing strings (`scope.once`, `scope.session`, `scope.project`, `opt.deny`, `opt.replace_*`) are unchanged; the
+    EN/ES parity test and the L38 same-arguments test cover the new keys.
+  - `suggested_scope: "all_projects"` is a hint only: the dialog never preselects it.
+- S8. TUI (D2). `scopeW` in `internal/tui/grants.go:102` becomes 12 (was 7) so `all_projects` shows whole and `nameW`
+  shrinks by 5 (the name truncates first); the detail line `scope` shows `all_projects`; revoke (one, all) works as for
+  any grant; no create action. The 80-column golden screens still fit.
+- S9. Contract (D6), additive, same major, `CONTRACT.md:3` untouched. Schema `$defs/scope` enum becomes
+  `["once","session","project","all_projects"]` (it serves `suggested_scope`, `grant.scope`, `list.grant.scope` and the
+  `grant` op); broker `scopes` and `policy.scopes` list `"all_projects"` (`CONTRACT.md:117`, `policy.go:39`);
+  `capabilities` adds the row `"all_projects_scope": 1` (version string stays `1.1`), with this paragraph after the
+  `dialog_locale` one: `all_projects_scope: 1` is a capability row (additive, same major): the scope `all_projects`
+  exists (`grant`, `list.grant`, `policy.scopes`). A host that does not find the row must not send it (an older broker
+  answers `invalid request: scope` or `invalid request: suggested_scope`). The `capabilities` version string stays `1.1`.
+  `policy.scopes` is not filtered per client: a host with a closed enum reads the row first. `list.grant` for an
+  applicable grant is `{ "scope": "all_projects", "expires_at": null }`. § Refusals, `scope_not_allowed` row: `project`/`session`
+  asked for a `sensitive` secret, or `all_projects` asked for a project secret or outside a repository`; the repository
+  case reuses the hint `Run it inside a repository, or ask for another scope.` The capabilities example response and the
+  conformance fixtures gain the row.
+- S10. PRD (D7). The non-goal at `docs/PRD.md:48` becomes `Auto-approval policies ("always allow X without asking"). Grants are explicit; the broadest v1 grant is "all projects on this device until revoked", for a global, non-sensitive secret, chosen by the user in the prompt or with their own command.`
+  R-GRANT-02 adds `all_projects` (every repository whose project layer is not paused, on this device, until revoked; global,
+  non-`sensitive` records only; never outside a repository) and its sentence `A global secret approved "always" is approved for that one repository; another repository asks once.`
+  becomes `A global secret approved "always: in this project" is approved for that one repository; another repository asks once; approved "always: in all projects" it is approved for every repository on this device.`
+- S11. Audit. The `grant` record is `Event: grant, Names: [NAME], Layer: global, Scope: all_projects`: no root, no
+  expiry; `revoke` records are unchanged; each `exec` `started` record keeps `cwd` and layer, so use across repositories
+  is readable with `qbit-vault audit`. Never a value (invariant 1). R-AUD-01 needs no change.
+- S12. Threat model. L8 and L18 mention the new scope; R18 gains one clause: an `all_projects` grant is tied to no path,
+  so path reuse does not change it. New residual **R27** (R25 and R26 are taken): `R27. A global secret allowed in all projects.`
+  An injected agent in any repository on the device can use it, limited only by `binaries` and the dump guard (`hosts`
+  is advisory, R1), until the user runs `revoke NAME`; the dialog offers it only with a `binaries` allowlist, the CLI
+  only warns without one. The checklist answer to "does the change add a way to create or widen a grant" stays "no: an
+  explicit user choice, never created by MCP (L8)".
+- S13. Skill (`internal/hosts/skill/SKILL.md`, scope list at line 30, refusal row at line 91): scopes `once`, `session`,
+  `project`, `all_projects`; one added sentence `The user, not you, can allow a global secret in every repository ("all_projects"); never suggest it as a default: the dialog offers it only for a secret with a binaries allowlist.`;
+  the `scope_not_allowed` row becomes `The secret is sensitive (only a one-time (once) grant is possible), or the all-projects permission was asked for a project secret or outside a repository.`
+  The skill test that checks every tool and handled refusal stays green; the skill ships in the same release.
+- S14. Unchanged and tested: MCP cannot create the grant (`not_model_callable`); the leak battery (`TESTSECRET_`
+  fixtures) covers the new dialog options, the warning, `grant`, `grants` and `list` output; the dump guard, redaction,
+  per-child injection and the `binaries` check (R-EXEC-07) behave exactly as for `project`; a replaced value, a moved
+  or removed record or `--sensitive=true` drops the grant and a new record id never inherits it (R-GRANT-01, L19).
+- S15. PRESERVE: `once`, `session`, `project` behave exactly as before (the exact-root binding of a global project
+  grant, no inheritance by a nested repository, the paused-layer rule, `session` hidden next to `project`, dialog
+  strings byte-identical when `all_projects` is not offered); other unknown scopes are still rejected.
 
-## Tasks (sketch; each PR ≤ 400 changed lines, code + tests + docs together)
+## Tasks
 
-| ID | Specs | Route | Change | Status |
-| --- | --- | --- | --- | --- |
-| T1 | S1-S4, S12, S13 | worker | `internal/grants`: `ScopeAllProjects`, `ParseScope`, `Validate`, `Add`, `covers`, `Lookup` rank, tests incl. paused cwd, sensitive, project layer, revoke/drop; no CLI yet (~250 lines) | todo |
-| T2 | S7 | worker | broker and schema: enum, `scopes`, `policy.scopes`, capability row, conformance tests; CONTRACT.md § scopes, § capabilities, § Refusals (~200) | todo |
-| T3 | S5, S6, S8 | worker | CLI/dialog: `agentScopes`/`scopeLabels`/`replaceOption`, `grant`/`set --grant`, EN/ES catalogs, `binaries` condition, warning, TUI scope column, leak test (~350) | todo |
-| T4 | S9-S11 | inline | PRD R-GRANT-02 and non-goals, THREAT_MODEL L8/L18/R25, SKILL.md, REMOTE_SYNC.md sentence, CLI.md, ROADMAP, CHANGELOG (~150) | todo |
+Each task is one reviewable slice (about 400 changed lines or less, code + tests + docs together), ordered by
+dependency. Risk: AGENTS.md definition-of-done item **2** (security: grant semantics, threat model, leak battery) and
+item **3** (contract: schema, CONTRACT.md, capability row).
 
-Order: T1, T2, T3, T4 (T4 may land with T3). Release as the next minor; no tag is moved.
+| ID | Title | Specs | Route | Risk item | Commit |
+| --- | --- | --- | --- | --- | --- |
+| T1 | Spec docs: PRD R-GRANT-02 and non-goal, CONTRACT.md (scopes, capability row, Refusals), THREAT_MODEL L8/L18/R18/R27, REMOTE_SYNC, CLI.md | S5 (sync), S9 (text), S10, S12 | inline | 2, 3 | |
+| T2 | `internal/grants`: scope, `ParseScope`, `Validate`, `Add`, `covers` (repo/paused aware), `Lookup` rank, drop/revoke and PRESERVE tests | S1-S5, S14, S15 | worker | 2 | |
+| T3 | CLI: `grant`/`set --grant`, warning, help, `grantErr`, `grants` output, `exec`/`list` messages and note, audit | S4 (messages), S5, S6, S11 | worker | 2 | |
+| T4 | Agent and replace dialogs: `agentScopes`/`scopeLabels`/`replaceOption`, EN/ES catalogs, `binaries` condition, SKILL.md, dialog leak test | S7, S13, S14 | worker | 2 | |
+| T5 | TUI: scope column 12 wide, detail line, golden screens | S8 | worker | none | |
+| T6 | Broker and schema enum, `scopes`/`policy.scopes`, capability row, conformance fixtures, e2e (two repositories, paused, outside a repository), CHANGELOG, ROADMAP | S9, S14 | worker | 3 | |
+
+Order: T1, T2, T3, T4; T5 and T6 follow T2 in either order. T4 and T6 ship in the same release, so a host never sees
+the scope without its capability row. Release as the next minor; no tag is moved.
 
 ## Log
 
 - L1. User (Spanish, verbatim): "si el proyecto es global cual deberia usar para reemplazar esto que estaba mal y poder utilizarla en cualquier proyecto?" Chosen answer: "Agregar permiso 'en todos los proyectos': nuevo scope para secretos globales. Cambia el contrato, CONTRACT.md, PRD, threat model, skill y el diálogo; es un cambio de spec y de seguridad, a diseñar primero." Asked for the spec proposal first, to review before implementing.
-- L2. Findings while writing: `CONTRACT.md:3` still says draft.2 although 1.0.0 shipped (the additive-capability-row rule is already used after it); the TUI scope column is 7 characters wide; a grant with an unknown scope is inert in older binaries (downgrade-safe).
+- L2. 2026-12-09. Maintainer's answers (Spanish, verbatim from their form): 1. ¿Cuánto dura el permiso?: "Hasta que lo revoques, como 'project' (recomendado)". 2. ¿Dónde se puede dar?: "Diálogo del agente + CLI/TUI (recomendado)". 3. ¿Exige lista de binarios permitidos (binaries) en el secreto?: "Solo para ofrecerlo en el diálogo; la CLI avisa sin exigir (recomendado)". 4. ¿Fuera de un repositorio?: "No aplica fuera de un repo (recomendado)". 5. Nombre del scope: "all_projects (recomendado)". 6. Clientes que validan scopes contra una lista cerrada: "Alcanza con una fila de capability (all_projects_scope: 1)". 7. Non-goal del PRD ("el permiso más amplio de v1 es este repositorio"): "Reescribirlo con el nuevo límite". Notas: none.
