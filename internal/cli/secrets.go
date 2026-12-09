@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/qbitdevz/qbit-vault/internal/audit"
+	"github.com/qbitdevz/qbit-vault/internal/broker"
 	"github.com/qbitdevz/qbit-vault/internal/grants"
 	"github.com/qbitdevz/qbit-vault/internal/prompt"
 	"github.com/qbitdevz/qbit-vault/internal/prompt/i18n"
@@ -684,9 +686,10 @@ func newEdit(g *globals) *cobra.Command {
 	var (
 		lf   layerFlags
 		meta metaFlags
+		kind string
 	)
 	cmd := &cobra.Command{
-		Use:   "edit NAME [--global|--project] [--description D] [--sensitive=true|false] [--binaries a,b] [--hosts h]",
+		Use:   "edit NAME [--global|--project] [--description D] [--sensitive=true|false] [--binaries a,b] [--hosts h] [--kind secret|text]",
 		Short: "Change a secret's metadata (never its value)",
 		Args:  nameArg,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -695,8 +698,11 @@ func newEdit(g *globals) *cobra.Command {
 				return err
 			}
 			f := cmd.Flags()
-			if !f.Changed("description") && !f.Changed("sensitive") && !f.Changed("binaries") && !f.Changed("hosts") {
-				return usageError{"nothing to change; pass --description, --sensitive, --binaries or --hosts"}
+			if !f.Changed("description") && !f.Changed("sensitive") && !f.Changed("binaries") && !f.Changed("hosts") && !f.Changed("kind") {
+				return usageError{"nothing to change; pass --description, --sensitive, --binaries, --hosts or --kind"}
+			}
+			if f.Changed("kind") && !slices.Contains(broker.FieldKinds, kind) {
+				return usageError{"invalid --kind: must be secret or text"}
 			}
 			if err := checkName(name); err != nil {
 				return err
@@ -716,13 +722,21 @@ func newEdit(g *globals) *cobra.Command {
 			}
 			defer e.Record.Value.Wipe()
 			meta.apply(cmd, &e.Record)
+			// The kind is the user's call, never the agent's: only this command
+			// changes it (secret_manage has no such field). A text entry is
+			// skipped by the user-prompt and pre-write guards, nothing else.
+			detail := ""
+			if f.Changed("kind") && kind != kindOf(e.Record) {
+				detail = "kind: " + kindOf(e.Record) + " -> " + kind
+				e.Record.Kind = kind
+			}
 			// Becoming sensitive drops the record's session and project grants.
 			res, err := s.v.EditWithGrants(e.Layer, name, e.Record, newGrantsEditor())
 			if err != nil {
 				return mapErr(err, name)
 			}
 			g.noteGrantsReset(cmd.ErrOrStderr(), res.Reset)
-			g.record(cmd.ErrOrStderr(), audit.Record{Event: audit.EventEdit, Names: []string{name}, Layer: auditLayer(e.Layer)})
+			g.record(cmd.ErrOrStderr(), audit.Record{Event: audit.EventEdit, Names: []string{name}, Layer: auditLayer(e.Layer), Detail: detail})
 			remoteState := g.pushAfterCmd(cmd, s)
 			if g.JSON {
 				return writeJSON(cmd.OutOrStdout(), editBody{OK: true, Name: name, Layer: layerName(e.Layer), Project: projectOf(e.Layer), Updated: true, GrantsDropped: res.Changed, Remote: remoteState})
@@ -733,6 +747,7 @@ func newEdit(g *globals) *cobra.Command {
 	}
 	lf.bind(cmd)
 	meta.bind(cmd)
+	cmd.Flags().StringVar(&kind, "kind", "", "secret (default: the prompt and write guards block its value) or text (an identifier that is not secret; they let it through)")
 	return cmd
 }
 
