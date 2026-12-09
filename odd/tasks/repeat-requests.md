@@ -60,6 +60,10 @@ so the vault opened the SAVE form; `internal` refusals carry no op or cause, so 
   the name the caller asked for (the alias). Grants belong to the record, so a grant given through the alias or the
   name covers both. `list` and `describe` show a record's aliases; `rm` removes them; `rename` keeps them; export,
   import and sync carry them. Audit records name what the caller asked for and the record name.
+- S12. MCP results of next-step refusals are not errors. A tool result whose broker answer is a refusal of type
+  `grant_required` or `unknown_secret` carries `isError: false` (the text is unchanged: `ok:false` with the typed
+  refusal and its hint); every other refusal, an invalid request and a panic keep `isError: true`. CONTRACT.md says so
+  in the MCP section, with a capability row `next_step_not_error: 1`, so hosts stop showing these as failures.
 
 ## Tasks
 
@@ -73,6 +77,7 @@ so the vault opened the SAVE form; `internal` refusals carry no op or cause, so 
 | T6 | `rename` command | S10 | worker | 1, 3 | |
 | T7 | Save warning for non-conforming names | S9 | worker | none | |
 | T8 | Aliases (vault body, resolve, exec name, list/describe, rm/rename, export/import/sync) | S11 | worker | 1, 2, 3 | |
+| T9 | MCP isError false for grant_required and unknown_secret | S12 | worker | 3 | |
 
 ## Log
 
@@ -80,3 +85,4 @@ so the vault opened the SAVE form; `internal` refusals carry no op or cause, so 
 - L2. Evidence (audit, names only): vault created 2026-12-06 22:10; no SSH name ever stored in it; DOKPLOY_* stored 12-09 08:27, TEC5_DEV_DOKPLOY_* asked and stored 19:32; `internal` refusals at 12-07 23:12 (x3), 12-09 17:13, 19:29 without op. Claude Code has no per-request timer for stdio MCP servers, so the "longer timeout" option was dropped.
 - L3. 2026-12-09. T1 752ad2d (similar names sorted; a one-token stored name such as `URL` counts as a suffix), T3 aa68f90 (no_dialog detected by message until a dedicated hint exists), T2 c3279ea inline.
 - L4. 2026-12-09. User: "ok, lo de la mejora de los nombres de las variables me parece genial, deberia seguir una norma, criterio o convencion para evitar que el agente no encuentre o duplique credenciales. ya que que te vuelva a pedir credenciales o secretos que ya le pasaste es muy tedioso". Answers: format "SERVICIO_INSTANCIA_DATO (recomendado)"; enforcement "Regla en la skill, Aviso del vault al guardar, Alias de nombres, Documento de convención"; migration "Te paso los comandos y vos renombrás"; rename "Sí: `rename VIEJO NUEVO` (recomendado)"; alias injection "Con el nombre pedido (recomendado)"; Dokploy same instance: "No sé" — secret_check: DOKPLOY_URL (19 chars) and TEC5_DEV_DOKPLOY_URL (15) differ, API keys differ: two instances.
+- L5. 2026-12-09. User (screenshot of a red "Failed" secret_check result with grant_required): "esto tambien quiero que lo soluciones, cada vez que ejecuta tira ese failed". Chosen: "Los que indican el próximo paso (recomendado)".
