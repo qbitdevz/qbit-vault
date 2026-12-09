@@ -268,9 +268,8 @@ func TestGrantUsageAndRefusals(t *testing.T) {
 		code  int
 		stder string
 	}{
-		{"no scope", []string{"--session", sessA, "grant", "A_KEY"}, 2, usageErr("choose --scope once, session or project")},
-		{"bad scope", []string{"--session", sessA, "grant", "A_KEY", "--scope", "forever"}, 2, usageErr("invalid scope: must be once, session or project")},
-		{"all_projects is not offered yet", []string{"--session", sessA, "grant", "A_KEY", "--scope", "all_projects"}, 2, usageErr("invalid scope: must be once, session or project")},
+		{"no scope", []string{"--session", sessA, "grant", "A_KEY"}, 2, usageErr("choose --scope once, session, project or all_projects")},
+		{"bad scope", []string{"--session", sessA, "grant", "A_KEY", "--scope", "forever"}, 2, usageErr("invalid scope: must be once, session, project or all_projects")},
 		{"no session", []string{"grant", "A_KEY", "--scope", "session"}, 2, usageErr("--session is required for the once and session scopes")},
 		{"ttl with once", []string{"--session", sessA, "grant", "A_KEY", "--scope", "once", "--ttl", "5m"}, 2, usageErr("--ttl applies to the session scope only")},
 		{"ttl too short", []string{"--session", sessA, "grant", "A_KEY", "--scope", "session", "--ttl", "59s"}, 2, usageErr(ttlHelp)},
