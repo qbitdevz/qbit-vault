@@ -39,12 +39,13 @@ so the vault opened the SAVE form; `internal` refusals carry no op or cause, so 
 
 | ID | Title | Specs | Route | Risk | Commit |
 | --- | --- | --- | --- | --- | --- |
-| T1 | Similar names in the SAVE form and the declined refusal, EN/ES, docs | S1, S2, S6 | worker | 2 | |
-| T2 | Skill rules | S3 | inline | 3 | |
-| T3 | Refusal op/cause in the audit | S4 | worker | none | |
+| T1 | Similar names in the SAVE form and the declined refusal, EN/ES, docs | S1, S2, S6 | worker | 2 | 752ad2d |
+| T2 | Skill rules | S3 | inline | 3 | c3279ea |
+| T3 | Refusal op/cause in the audit | S4 | worker | none | aa68f90 |
 | T4 | Keep the SAVE form alive after a cancelled call | S5, S6 | worker | 1, 2 | |
 
 ## Log
 
 - L1. User (Spanish, verbatim): "algo que note y no puedo solucionar hace rato es que el agente se olvida y me vuelve a pedir para guardar en el vault credenciales que en su momento ya les pase. no se si es error del agente o del vault" and "es como que nunca le hubiese pasado. me vuelve a pedir para almacenarla. me paso con dokploy dev y credenciales ssh que ya se los habia pasado". Chosen: "Plan completo (recomendado)".
 - L2. Evidence (audit, names only): vault created 2026-12-06 22:10; no SSH name ever stored in it; DOKPLOY_* stored 12-09 08:27, TEC5_DEV_DOKPLOY_* asked and stored 19:32; `internal` refusals at 12-07 23:12 (x3), 12-09 17:13, 19:29 without op. Claude Code has no per-request timer for stdio MCP servers, so the "longer timeout" option was dropped.
+- L3. 2026-12-09. T1 752ad2d (similar names sorted; a one-token stored name such as `URL` counts as a suffix), T3 aa68f90 (no_dialog detected by message until a dedicated hint exists), T2 c3279ea inline.
