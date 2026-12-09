@@ -4,6 +4,10 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-09
+
+A global secret can be allowed in every project, and a stored identifier can stop being treated as a secret without typing it again.
+
 ### Added
 
 - Allow a global secret in every project (`odd/tasks/all-projects-grant.md`). A new grant scope, `all_projects`, lets one global, non-`sensitive` secret (`GITHUB_TOKEN`) be used from any repository on this device until you revoke it, so you no longer answer the same dialog again in each repository. You choose it yourself: `grant NAME --global --scope all_projects`, `set NAME --global --grant all_projects`, or `Always: in all projects, until you revoke it` in the agent's dialog (offered only for a secret with a `binaries` allowlist; the command only warns without one, and `once` stays preselected). It never applies outside a repository or in one whose project layer is paused, never to a project or `sensitive` secret, and `revoke NAME` removes it. `grants`, `list` and the TUI show it; grants never sync, so another device asks again. The model still cannot create it (`not_model_callable`). Capability row `all_projects_scope: 1` (additive, same contract major; the schema scope enum and `policy.scopes` gain `all_projects`; a host with a closed scope list reads the row first). It widens the exposure of that secret to an injected agent in any repository, limited only by `binaries` and the dump guard: `docs/THREAT_MODEL.md` R27.
