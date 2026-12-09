@@ -76,7 +76,14 @@ func responseExit(out []byte) int {
 // cliBackend implements broker.Backend with the command code. Each call gets
 // its own globals bound to the envelope's session; layers and grants are
 // resolved from the envelope's cwd, never the process one.
-type cliBackend struct{ g *globals }
+//
+// detach is set only by a server that outlives its calls (the MCP server); a
+// one-shot process (`broker`) leaves it nil and a cancelled call ends its
+// dialogs.
+type cliBackend struct {
+	g      *globals
+	detach *detacher
+}
 
 // Refused audits a refusal answered over the broker or MCP exactly like a CLI
 // refusal (cli.go): event `refusal`, the reason code, the secret name when

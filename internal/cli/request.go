@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/qbitdevz/qbit-vault/internal/audit"
@@ -58,7 +59,14 @@ func (b *cliBackend) Request(ctx context.Context, e broker.Envelope, r broker.Re
 	if err != nil {
 		return broker.RequestResponse{}, asRefusal(err)
 	}
-	defer s.close()
+	// After a hand-off (S5) the detached store owns the session, the dialog
+	// turn and the typed values: this call must not release them.
+	handedOff := false
+	defer func() {
+		if !handedOff {
+			s.close()
+		}
+	}()
 	cmd := quiet()
 
 	// Refused before any name is resolved, so the answer cannot tell whether
@@ -120,8 +128,10 @@ func (b *cliBackend) Request(ctx context.Context, e broker.Envelope, r broker.Re
 		fields[i] = a
 	}
 	defer func() {
-		for _, a := range fields {
-			clear(a.value)
+		if !handedOff {
+			for _, a := range fields {
+				clear(a.value)
+			}
 		}
 	}()
 	ask, err := g.backend()
@@ -134,7 +144,11 @@ func (b *cliBackend) Request(ctx context.Context, e broker.Envelope, r broker.Re
 	if err != nil {
 		return broker.RequestResponse{}, err
 	}
-	defer release()
+	defer func() {
+		if !handedOff {
+			release()
+		}
+	}()
 	// Stored names the form of each new name points the user to (S1), and
 	// the agent after a decline (S2): only what this cwd resolves.
 	similar := similarStored(s.v, e.Cwd, fresh)
@@ -192,60 +206,118 @@ func (b *cliBackend) Request(ctx context.Context, e broker.Envelope, r broker.Re
 			reqs[i].Field, reqs[i].Fields = i+1, len(fresh)
 		}
 	}
-	// One form where the backend has one (R-CAP-08), else one box per field.
-	var secs []secret.Secret
-	if fm, ok := ask.(prompt.Former); ok && len(fresh) > 1 {
-		var ferr error
-		if secs, ferr = fm.Form(reqs); ferr != nil && !errors.Is(ferr, prompt.ErrNoForm) {
-			return broker.RequestResponse{}, fail(ferr)
-		}
-		defer func() {
-			for _, s := range secs {
-				s.Wipe()
+	// The values of the new names: one form where the backend has one
+	// (R-CAP-08), else one box per field; each value is checked and reviewed,
+	// then the same-value question closes the capture. Dialog errors come back
+	// as they are, a refusal as the refusal.
+	capture := func(ask prompt.Backend) error {
+		var secs []secret.Secret
+		if fm, ok := ask.(prompt.Former); ok && len(fresh) > 1 {
+			var ferr error
+			if secs, ferr = fm.Form(reqs); ferr != nil && !errors.Is(ferr, prompt.ErrNoForm) {
+				return ferr
 			}
-		}()
-	}
-	for i, a := range fresh {
-		var sec secret.Secret
-		if secs != nil {
-			sec = secs[i]
-		} else {
-			var err error
-			if sec, err = ask.Secret(reqs[i]); err != nil {
-				return broker.RequestResponse{}, fail(err)
+			defer func() {
+				for _, s := range secs {
+					s.Wipe()
+				}
+			}()
+		}
+		for i, a := range fresh {
+			var sec secret.Secret
+			if secs != nil {
+				sec = secs[i]
+			} else {
+				var err error
+				if sec, err = ask.Secret(reqs[i]); err != nil {
+					return err
+				}
 			}
+			raw := sec.Reveal()
+			sec.Wipe()
+			a.value = bytes.Clone(bytes.TrimSpace(raw))
+			clear(raw)
+			switch {
+			case len(a.value) == 0:
+				return refusal.New(refusal.Internal, "").WithMessage("empty value")
+			case len(a.value) > maxValueBytes:
+				return refusal.New(refusal.Internal, "").WithMessage("value too large")
+			}
+			reviewed, err := reviewValue(ask, loc, a.f.Name, a.value)
+			clear(a.value)
+			if err != nil {
+				return err
+			}
+			a.value = reviewed
 		}
-		raw := sec.Reveal()
-		sec.Wipe()
-		a.value = bytes.Clone(bytes.TrimSpace(raw))
-		clear(raw)
-		switch {
-		case len(a.value) == 0:
-			return broker.RequestResponse{}, refusal.New(refusal.Internal, "").WithMessage("empty value")
-		case len(a.value) > maxValueBytes:
-			return broker.RequestResponse{}, refusal.New(refusal.Internal, "").WithMessage("value too large")
-		}
-		reviewed, err := reviewValue(ask, loc, a.f.Name, a.value)
-		clear(a.value)
-		if err != nil {
-			return broker.RequestResponse{}, fail(err)
-		}
-		a.value = reviewed
-	}
 
-	// The same value twice, or the value of another secret of the layer: one
-	// question for the whole form, after every box and before anything is
-	// stored. Declining is declining the capture, with the usual cooldown.
-	typed := make([]typedValue, len(fresh))
-	for i, a := range fresh {
-		typed[i] = typedValue{name: a.f.Name, layer: layer, value: a.value}
+		// The same value twice, or the value of another secret of the layer: one
+		// question for the whole form, after every box and before anything is
+		// stored. Declining is declining the capture, with the usual cooldown.
+		typed := make([]typedValue, len(fresh))
+		for i, a := range fresh {
+			typed[i] = typedValue{name: a.f.Name, layer: layer, value: a.value}
+		}
+		found, ferr := s.sameValues(typed)
+		if ferr != nil {
+			return asRefusal(mapErr(ferr, ""))
+		}
+		return confirmSameValues(ask, loc, found)
 	}
-	found, ferr := s.sameValues(typed)
-	if ferr != nil {
-		return broker.RequestResponse{}, asRefusal(mapErr(ferr, ""))
+	failCapture := func(err error) error {
+		var rf refusal.Refusal
+		if errors.As(err, &rf) {
+			return rf
+		}
+		return fail(err)
 	}
-	if err := confirmSameValues(ask, loc, found); err != nil {
-		return broker.RequestResponse{}, fail(err)
+	var captureErr error
+	if det := b.detachable(ask, len(fresh) > 0); det != nil && det.start() {
+		// The call may end while the form is open: the form then goes on
+		// without it (S5). It runs on goroutines bound to the server, not to
+		// the call; the call waits for it or for its own end, whichever is first.
+		dask, derr := g.backendIn(det.ctx)
+		if derr != nil {
+			return broker.RequestResponse{}, refusal.New(refusal.Internal, "").WithMessage(msgNoPrompt)
+		}
+		outcome := make(chan error, 1)
+		go func() {
+			defer det.done()
+			outcome <- capture(dask)
+		}()
+		handOff := func() bool {
+			if !det.start() {
+				return false // the server is stopping
+			}
+			handedOff = true
+			dg := *g
+			dg.ctx = det.ctx
+			go func() {
+				defer det.done()
+				dg.storeAfterCall(s, release, fresh, layer, outcome)
+			}()
+			return true
+		}
+		select {
+		case captureErr = <-outcome:
+			if captureErr == nil && g.callGone() {
+				outcome <- nil // the user submitted as the call ended
+				if handOff() {
+					return broker.RequestResponse{}, errCallCancelled()
+				}
+				<-outcome
+			}
+		case <-g.ctx.Done():
+			if handOff() {
+				return broker.RequestResponse{}, errCallCancelled()
+			}
+			captureErr = <-outcome
+		}
+	} else {
+		captureErr = capture(ask)
+	}
+	if captureErr != nil {
+		return broker.RequestResponse{}, failCapture(captureErr)
 	}
 
 	// One scope for all: only those every field allows.
@@ -341,6 +413,71 @@ func (b *cliBackend) Request(ctx context.Context, e broker.Envelope, r broker.Re
 		out.Ref, out.Layer = out.Refs[0].Ref, out.Refs[0].Layer
 	}
 	return out, nil
+}
+
+// auditStoredAfterCall is the detail of the capture a form stored once its
+// call had ended.
+const auditStoredAfterCall = "stored after the call ended"
+
+// detachable is the detacher that may keep the SAVE form of this call alive
+// after the call ends, or nil: a one-shot process cannot outlive its call, the
+// terminal backend shares its screen with the host that cancelled (its input
+// would go to both), and there is no form without a new name. Permission
+// dialogs and the unlock dialog never detach.
+func (b *cliBackend) detachable(ask prompt.Backend, hasForm bool) *detacher {
+	if b.detach == nil || !hasForm || ask.Name() == prompt.TerminalName || b.detach.ctx.Err() != nil {
+		return nil
+	}
+	return b.detach
+}
+
+// storeAfterCall finishes a SAVE form whose call ended (S5): it waits for the
+// form (bound to the server, and so to the dialog timeout of its backend and
+// the server's life), and when the user submitted it stores the values with
+// the same PutMissing as a live call, which never replaces: a name stored
+// meanwhile is skipped. It creates no grant and issues no prompt token. When
+// the user cancels or the form times out nothing is stored and, as for any
+// cancelled call, nothing is audited or cooled down. It owns the session, the
+// dialog turn and the typed values from the hand-off and gives them all back.
+func (g *globals) storeAfterCall(s *session, release func(), fresh []*asked, layer vault.Layer, outcome <-chan error) {
+	defer s.close()
+	defer release()
+	defer func() {
+		for _, a := range fresh {
+			clear(a.value)
+		}
+	}()
+	if err := <-outcome; err != nil {
+		return
+	}
+	names := namesOf(fresh)
+	recs := make(map[string]vault.Record, len(fresh))
+	for _, a := range fresh {
+		recs[a.f.Name] = vault.Record{Value: secret.New(a.f.Name, a.value), Kind: a.f.Kind, Description: a.f.Description}
+	}
+	defer func() {
+		for _, rec := range recs {
+			rec.Value.Wipe()
+		}
+	}()
+	for len(names) > 0 {
+		one := make(map[string]vault.Record, len(names))
+		for _, n := range names {
+			one[n] = recs[n]
+		}
+		err := s.v.PutMissing(layer, names, one)
+		var exists vault.ExistsError
+		if errors.As(err, &exists) {
+			// Stored while the form was open: it wins, the rest still goes in.
+			names = slices.DeleteFunc(names, func(n string) bool { return n == exists.Name })
+			continue
+		}
+		if err != nil {
+			return // nothing was written
+		}
+		g.record(io.Discard, audit.Record{Event: audit.EventCapture, Names: names, Layer: auditLayer(layer), By: "agent", Detail: auditStoredAfterCall})
+		return
+	}
 }
 
 func namesOf(as []*asked) []string {

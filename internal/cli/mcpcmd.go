@@ -35,10 +35,14 @@ func newMCPCmd(g *globals) *cobra.Command {
 			// it: a signal ends the server as a closed stdin does, and the
 			// deferred Shutdown kills every job's process tree on the way out,
 			// also when the server panics.
-			jobs := mcp.NewJobs(&cliBackend{g: g})
-			defer jobs.Shutdown()
 			ctx, stop := signal.NotifyContext(commandContext(cmd), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 			defer stop()
+			// This process outlives a cancelled call, so a SAVE form the user
+			// is typing into stays open (S5); it ends with the server.
+			detach := newDetacher(ctx)
+			defer detach.stop()
+			jobs := mcp.NewJobs(&cliBackend{g: g, detach: detach})
+			defer jobs.Shutdown()
 			srv := mcp.NewServer(jobs, mcp.Options{Session: session, Cwd: os.Getwd, Version: Version})
 			t := &sdk.IOTransport{Reader: io.NopCloser(stdinOf(cmd)), Writer: nopWriteCloser{cmd.OutOrStdout()}}
 			err := srv.Run(ctx, t)
