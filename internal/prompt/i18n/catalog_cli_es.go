@@ -2,11 +2,12 @@ package i18n
 
 func init() {
 	add(es, map[string]string{
-		"scope.once":    "Una vez (once): solo el siguiente comando",
-		"scope.session": "Sesión (session): hasta que el agente se reinicie (máx. %[1]s)",
-		"scope.project": "Siempre (project): en este proyecto, hasta que lo revoques",
-		"opt.deny":      "No permitir",
-		"opt.save_only": "Guardar sin permitir todavía",
+		"scope.once":         "Una vez (once): solo el siguiente comando",
+		"scope.session":      "Sesión (session): hasta que el agente se reinicie (máx. %[1]s)",
+		"scope.project":      "Siempre (project): en este proyecto, hasta que lo revoques",
+		"scope.all_projects": "Siempre (all_projects): en todos los proyectos, hasta que lo revoques",
+		"opt.deny":           "No permitir",
+		"opt.save_only":      "Guardar sin permitir todavía",
 
 		"q.allow":            "%[1]s quiere usar %[2]s.\nMotivo: %[3]s",
 		"q.allow_saved":      "%[1]s (%[2]s, ya guardado)",
@@ -36,6 +37,7 @@ func init() {
 		"opt.replace_once":           "Reemplazar y permitir una vez (once)",
 		"opt.replace_session":        "Reemplazar y permitir en esta sesión (session, máx. %[1]s)",
 		"opt.replace_project":        "Reemplazar y permitir siempre en este proyecto (project)",
+		"opt.replace_all_projects":   "Reemplazar y permitir siempre en todos los proyectos (all_projects)",
 		"opt.replace_project_global": "Reemplazar y permitir siempre en este repositorio (otros proyectos preguntan una vez)",
 		"note.replace_global":        "El valor nuevo se usa en todos los proyectos; la opción de abajo solo decide qué puede hacer el agente con él.",
 		"note.replace_project":       "El valor nuevo se usa solo en este proyecto; la opción de abajo solo decide qué puede hacer el agente con él.",
