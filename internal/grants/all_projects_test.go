@@ -387,7 +387,7 @@ func TestAllProjectsGrantsEncodeAndDecodeUnchanged(t *testing.T) {
 func TestOldGrantsBodyDecodesUnchanged(t *testing.T) {
 	body := []byte(`{"grants":[` +
 		`{"id":"g_1","name":"A","layer":"global","record_id":"rec-1","session":"` + sessA + `","scope":"session","created_at":"2026-11-03T12:00:00Z","expires_at":"2026-11-04T00:00:00Z","consumed":false},` +
-		`{"id":"g_2","name":"B","layer":"global","record_id":"rec-1","session":"","scope":"project","created_at":"2026-11-03T12:00:00Z","expires_at":null,"consumed":false,"project_root":"` + rootOf("shop") + `"},` +
+		`{"id":"g_2","name":"B","layer":"global","record_id":"rec-1","session":"","scope":"project","created_at":"2026-11-03T12:00:00Z","expires_at":null,"consumed":false,"project_root":` + jsonString(t, rootOf("shop")) + `},` +
 		`{"id":"g_3","name":"C","layer":"global","record_id":"rec-1","session":"` + sessA + `","scope":"once","created_at":"2026-11-03T12:00:00Z","expires_at":"2026-11-03T12:10:00Z","consumed":false}],` +
 		`"tokens":[],"cooldowns":[]}`)
 	s, err := Decode(body)
@@ -496,4 +496,14 @@ func TestPreservedScopeRulesAndUnknownScopesStayRejected(t *testing.T) {
 	if ErrNeedsProject.Error() != "scope_not_allowed: project scope needs a repository: run it inside one" {
 		t.Fatalf("ErrNeedsProject changed: %q", ErrNeedsProject)
 	}
+}
+
+// jsonString is s as a JSON string literal: a Windows path has backslashes.
+func jsonString(t *testing.T, s string) string {
+	t.Helper()
+	b, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }
