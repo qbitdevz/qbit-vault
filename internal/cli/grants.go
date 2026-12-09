@@ -111,6 +111,10 @@ func grantErr(err error, name string) error {
 	switch {
 	case errors.Is(err, grants.ErrNeedsProject):
 		return refusal.New(refusal.ScopeNotAllowed, name).WithMessage("project scope needs a repository: run it inside one").WithHint(refusal.HintNeedsRepository)
+	case errors.Is(err, grants.ErrAllProjectsNeedsRepo):
+		return refusal.New(refusal.ScopeNotAllowed, name).WithMessage("all_projects scope needs a repository: run it inside one").WithHint(refusal.HintNeedsRepository)
+	case errors.Is(err, grants.ErrAllProjectsGlobalOnly):
+		return refusal.New(refusal.ScopeNotAllowed, name).WithMessage("all_projects scope applies to global secrets only")
 	case errors.Is(err, grants.ErrScopeNotAllowed):
 		return refusal.New(refusal.ScopeNotAllowed, name)
 	case errors.Is(err, grants.ErrBadToken):
@@ -135,15 +139,18 @@ type grantFlags struct {
 
 // parse validates the flags that need no vault. scope is already the parsed
 // scope. session is the host session (--session), required except for the
-// project scope.
+// project and all_projects scopes.
 func (gf grantFlags) parse(cmd *cobra.Command, scope, session string) (grants.Scope, time.Duration, error) {
 	sc, ok := grants.ParseScope(scope)
-	if !ok || sc == grants.ScopeAllProjects { // the CLI offers all_projects from T3 on
-		return "", 0, usageError{"invalid scope: must be once, session or project"}
+	if !ok {
+		return "", 0, usageError{"invalid scope: must be once, session, project or all_projects"}
 	}
 	f := cmd.Flags()
 	var ttl time.Duration
 	if f.Lookup("ttl") != nil && f.Changed("ttl") {
+		if sc == grants.ScopeAllProjects {
+			return "", 0, usageError{ttlHelp} // it has no expiry to set (S2)
+		}
 		if sc != grants.ScopeSession {
 			return "", 0, usageError{"--ttl applies to the session scope only"}
 		}
@@ -152,10 +159,19 @@ func (gf grantFlags) parse(cmd *cobra.Command, scope, session string) (grants.Sc
 			return "", 0, usageError{ttlHelp}
 		}
 	}
-	if sc != grants.ScopeProject && session == "" {
+	if sc != grants.ScopeProject && sc != grants.ScopeAllProjects && session == "" {
 		return "", 0, usageError{"--session is required for the once and session scopes"}
 	}
 	return sc, ttl, nil
+}
+
+// warnNoBinaries tells the user, before the question, that an all_projects
+// grant of a secret with no binaries allowlist lets any command in any
+// repository receive it. It warns and never requires (S6).
+func warnNoBinaries(stderr io.Writer, scope grants.Scope, name string, binaries []string) {
+	if scope == grants.ScopeAllProjects && len(binaries) == 0 {
+		_, _ = io.WriteString(stderr, "warning: "+name+" has no binaries allowlist: any command in any repository can receive it\n")
+	}
 }
 
 // confirm obtains the explicit user action behind a grant (R-GRANT-03, L5):
@@ -191,7 +207,11 @@ func (g *globals) confirm(cmd *cobra.Command, s *session, req grants.Request, la
 	}
 	loc := g.loc()
 	who := loc.T("grant.this_project")
-	if req.Scope != grants.ScopeProject {
+	switch req.Scope {
+	case grants.ScopeProject:
+	case grants.ScopeAllProjects:
+		who = loc.T("val.all_projects")
+	default:
 		who = req.Session
 	}
 	it := layerItem(loc, req.Name, layer)
@@ -328,7 +348,7 @@ func newGrant(g *globals) *cobra.Command {
 		gf grantFlags
 	)
 	cmd := &cobra.Command{
-		Use:   "grant NAME [--global|--project] --scope once|session|project [--ttl 12h] [--from-prompt-token T]",
+		Use:   "grant NAME [--global|--project] --scope once|session|project|all_projects [--ttl 12h] [--from-prompt-token T]",
 		Short: "Allow a secret to be injected (asks you to confirm)",
 		Args:  nameArg,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -337,7 +357,7 @@ func newGrant(g *globals) *cobra.Command {
 				return err
 			}
 			if gf.scope == "" {
-				return usageError{"choose --scope once, session or project"}
+				return usageError{"choose --scope once, session, project or all_projects"}
 			}
 			scope, ttl, err := gf.parse(cmd, gf.scope, g.Session)
 			if err != nil {
@@ -365,9 +385,13 @@ func newGrant(g *globals) *cobra.Command {
 			}
 			req := grants.Request{Name: name, Layer: e.Layer.Key(), RecordID: e.Record.ID, Scope: scope, TTL: ttl, Sensitive: e.Record.Sensitive}
 			fromToken := cmd.Flags().Changed("from-prompt-token")
-			if scope != grants.ScopeProject {
+			switch {
+			case scope == grants.ScopeAllProjects:
+				// Binds no repository: it only has to be asked for inside one.
+				req.ProjectRoot = g.repoRoot()
+			case scope != grants.ScopeProject:
 				req.Session = g.Session
-			} else if !e.Layer.Project && !fromToken {
+			case !e.Layer.Project && !fromToken:
 				// Confirmed right here, in this repository: bind the grant to it.
 				// A token from another call never binds a global secret.
 				req.ProjectRoot = g.repoRoot()
@@ -375,6 +399,7 @@ func newGrant(g *globals) *cobra.Command {
 			if err := grants.Validate(req); err != nil {
 				return grantErr(err, name)
 			}
+			warnNoBinaries(cmd.ErrOrStderr(), req.Scope, name, e.Record.Binaries)
 			hash, err := g.confirm(cmd, s, req, e.Layer, gf.token, cmd.Flags().Changed("from-prompt-token"))
 			if err != nil {
 				return err
@@ -391,7 +416,7 @@ func newGrant(g *globals) *cobra.Command {
 		},
 	}
 	lf.bind(cmd)
-	cmd.Flags().StringVar(&gf.scope, "scope", "", "once, session or project")
+	cmd.Flags().StringVar(&gf.scope, "scope", "", "once, session, project or all_projects")
 	cmd.Flags().DurationVar(&gf.ttl, "ttl", 0, "session scope lifetime, 1m to 24h (default 12h)")
 	cmd.Flags().StringVar(&gf.token, "from-prompt-token", "", "confirm with a token issued by the prompt backend instead of a terminal")
 	return cmd

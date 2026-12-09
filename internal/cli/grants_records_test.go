@@ -25,8 +25,7 @@ func TestSetGrantNeedsPromptToken(t *testing.T) {
 	}{
 		{"grant without token", []string{"--session", sessA, "set", "NEW_KEY", "--global", "--stdin", "--grant", "session"}, "--grant requires --from-prompt-token"},
 		{"token without grant", []string{"--session", sessA, "set", "NEW_KEY", "--global", "--stdin", "--from-prompt-token", "x"}, "--from-prompt-token requires --grant"},
-		{"bad scope", []string{"--session", sessA, "set", "NEW_KEY", "--global", "--stdin", "--grant", "forever", "--from-prompt-token", "x"}, "invalid scope: must be once, session or project"},
-		{"all_projects is not offered yet", []string{"--session", sessA, "set", "NEW_KEY", "--global", "--stdin", "--grant", "all_projects", "--from-prompt-token", "x"}, "invalid scope: must be once, session or project"},
+		{"bad scope", []string{"--session", sessA, "set", "NEW_KEY", "--global", "--stdin", "--grant", "forever", "--from-prompt-token", "x"}, "invalid scope: must be once, session, project or all_projects"},
 		{"no session", []string{"set", "NEW_KEY", "--global", "--stdin", "--grant", "session", "--from-prompt-token", "x"}, "--session is required for the once and session scopes"},
 	}
 	for _, tt := range tests {
