@@ -122,3 +122,42 @@ func TestWholeWordShortPunctuationEdgeNeedsNoBoundary(t *testing.T) {
 		}
 	}
 }
+
+// A preceding escape (%XX, \n, \uXXXX) is punctuation, and so is an
+// encoded value's own trailing %XX: neither counts as a word character.
+func TestWholeWordShortEscapesAreBoundaries(t *testing.T) {
+	tk := "[REDACTED:PW]"
+	r := newWord(t, sec("PW", "p@ss!"))
+	for in, want := range map[string]string{
+		"q=hello%20p%40ss%21": "q=hello%20" + tk,
+		"p%40ss%21x":          tk + "x",
+		`"line\np@ss!"`:       `"line\n` + tk + `"`,
+		`"\u00e9p@ss!"`:       `"\u00e9` + tk + `"`,
+		"hello%2p%40ss%21":    "hello%2p%40ss%21", // not a whole escape: "2p" is inside a word
+		"xp%40ss%21":          "xp%40ss%21",
+	} {
+		out, _ := r.Bytes([]byte(in))
+		if string(out) != want {
+			t.Errorf("%q: got %q, want %q", in, out, want)
+		}
+	}
+}
+
+func TestWholeWordShortSharedPatternBothOrders(t *testing.T) {
+	for _, vs := range [][]secret.Secret{
+		{sec("SHORT", "abcdef"), sec("LONG", `"abcdef"`)},
+		{sec("LONG", `"abcdef"`), sec("SHORT", "abcdef")},
+	} {
+		if _, n := newWord(t, vs...).Bytes([]byte("xabcdefy")); n != 1 {
+			t.Fatalf("shared pattern lost substring match")
+		}
+	}
+}
+
+func TestWholeWordShortStreamCloseFailsClosed(t *testing.T) {
+	var sink bytes.Buffer
+	w := newWord(t, sec("API_KEY", shortVal)).Writer(&sink)
+	if err := w.Close(); !errors.Is(err, ErrWiped) || sink.Len() != 0 {
+		t.Fatalf("close err=%v sink=%d", err, sink.Len())
+	}
+}

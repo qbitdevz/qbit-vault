@@ -57,6 +57,13 @@ func TestHookUserPromptShortValueMatchesOnlyWholeWords(t *testing.T) {
 		"él:admin",
 		"line one\nadmin\nline three",
 		"basic " + base64.StdEncoding.EncodeToString([]byte(shortAdmin)),
+		// An escape before or after the value is punctuation, not a word:
+		// pasted JSON, a query string, a percent-encoded value.
+		`{"k":"line\nadmin"}`,
+		`{"k":"\u00e9admin"}`,
+		`{"k":"admin\tx"}`,
+		"q=hello%20admin",
+		"pw%3Aadmin&x",
 	}
 	for _, p := range block {
 		code, out, errs := userPrompt(w, p)

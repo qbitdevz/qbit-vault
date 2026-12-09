@@ -335,19 +335,46 @@ func (s *state) scan(buf []byte, final bool, out []byte) (res []byte, consumed, 
 func standsAlone(buf []byte, from, to int) bool {
 	// A side only needs a boundary when the match ends in a word character
 	// there: "p@ss!" followed by a letter is not inside a word.
-	if from > 0 {
+	// An escape (%XX, \n, \uXXXX) right before the match, or an encoded
+	// match that ends in its own %XX or \uXXXX, is punctuation, not a word.
+	if from > 0 && !endsWithEscape(buf[:from]) {
 		first, _ := utf8.DecodeRune(buf[from:to])
 		if r, _ := utf8.DecodeLastRune(buf[:from]); isWordRune(first) && isWordRune(r) {
 			return false
 		}
 	}
-	if to < len(buf) {
+	if to < len(buf) && !endsWithEscape(buf[from:to]) {
 		last, _ := utf8.DecodeLastRune(buf[from:to])
 		if r, _ := utf8.DecodeRune(buf[to:]); isWordRune(last) && isWordRune(r) {
 			return false
 		}
 	}
 	return true
+}
+
+// endsWithEscape reports whether b ends with a percent escape (%XX), a
+// one-letter backslash escape (\n, \t, \r, \b, \f) or a \uXXXX escape.
+func endsWithEscape(b []byte) bool {
+	n := len(b)
+	if n >= 3 && b[n-3] == '%' && isHex(b[n-2]) && isHex(b[n-1]) {
+		return true
+	}
+	if n >= 2 && b[n-2] == '\\' && bytes.IndexByte([]byte("ntrbf"), b[n-1]) >= 0 {
+		return true
+	}
+	if n >= 6 && b[n-6] == '\\' && b[n-5] == 'u' {
+		for _, c := range b[n-4:] {
+			if !isHex(c) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+func isHex(c byte) bool {
+	return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F'
 }
 
 func isWordRune(r rune) bool {
