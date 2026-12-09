@@ -147,7 +147,7 @@ func TestErrorsNeverEchoInput(t *testing.T) {
 
 func TestCapabilities(t *testing.T) {
 	got := string(Handle(context.Background(), []byte(env("capabilities", "")), &fake{}, TransportHost))
-	want := `{"ok":true,"contract":"qbit-vault.secrets-broker/v1","capabilities":"1.1","ops":["request","list","exec","manage","check","grant","revoke","capabilities"],"layers":["global","project"],"prompt_backends":["zenity","tty"],"field_kinds":["secret","text"],"max_fields":8,"keychain":"secret-service","streaming":true,"sync":false,"refusal_hints":1,"dialog_locale":1,"secret_check":1,"value_revert":1,"last_use":1,"secret_files":1}` + "\n"
+	want := `{"ok":true,"contract":"qbit-vault.secrets-broker/v1","capabilities":"1.1","ops":["request","list","exec","manage","check","grant","revoke","capabilities"],"layers":["global","project"],"prompt_backends":["zenity","tty"],"field_kinds":["secret","text"],"max_fields":8,"keychain":"secret-service","streaming":true,"sync":false,"refusal_hints":1,"dialog_locale":1,"secret_check":1,"value_revert":1,"last_use":1,"secret_files":1,"all_projects_scope":1}` + "\n"
 	if got != want {
 		t.Fatalf("got  %s\nwant %s", got, want)
 	}
@@ -167,7 +167,7 @@ func TestListAddsNormativePolicy(t *testing.T) {
 		t.Fatal("unlinked_match must be null")
 	}
 	p := m["policy"].(map[string]any)
-	if !reflect.DeepEqual(p["layers"], []any{"global", "project"}) || !reflect.DeepEqual(p["scopes"], []any{"once", "session", "project"}) {
+	if !reflect.DeepEqual(p["layers"], []any{"global", "project"}) || !reflect.DeepEqual(p["scopes"], []any{"once", "session", "project", "all_projects"}) {
 		t.Fatalf("policy layers/scopes: %v", p)
 	}
 	f.list.Project = nil
