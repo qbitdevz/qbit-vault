@@ -161,3 +161,22 @@ func TestWholeWordShortStreamCloseFailsClosed(t *testing.T) {
 		t.Fatalf("close err=%v sink=%d", err, sink.Len())
 	}
 }
+
+// Scripts written without spaces have no word boundary to wait for: a short
+// value typed right against them still matches.
+func TestWholeWordShortUnspacedScriptsAreBoundaries(t *testing.T) {
+	tk := "[REDACTED:API_KEY]"
+	r := newWord(t, sec("API_KEY", shortVal))
+	for in, want := range map[string]string{
+		"密码是admin":   "密码是" + tk,
+		"adminです":    tk + "です",
+		"รหัสadmin":  "รหัส" + tk,
+		"パスワードadmin": "パスワード" + tk,
+		"adminé":     "adminé", // a spaced script stays a word
+	} {
+		out, _ := r.Bytes([]byte(in))
+		if string(out) != want {
+			t.Errorf("%q: got %q, want %q", in, out, want)
+		}
+	}
+}

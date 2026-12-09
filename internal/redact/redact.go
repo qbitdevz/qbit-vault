@@ -377,7 +377,15 @@ func isHex(c byte) bool {
 	return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F'
 }
 
+// unspaced are scripts written without spaces between words: a letter of
+// one is not part of a Latin-like word, so it is a boundary.
+var unspaced = []*unicode.RangeTable{unicode.Han, unicode.Hiragana, unicode.Katakana,
+	unicode.Thai, unicode.Lao, unicode.Khmer, unicode.Myanmar, unicode.Tibetan}
+
 func isWordRune(r rune) bool {
+	if unicode.IsOneOf(unspaced, r) {
+		return false
+	}
 	return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r)
 }
 
