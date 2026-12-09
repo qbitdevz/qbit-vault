@@ -138,7 +138,7 @@ type grantFlags struct {
 // project scope.
 func (gf grantFlags) parse(cmd *cobra.Command, scope, session string) (grants.Scope, time.Duration, error) {
 	sc, ok := grants.ParseScope(scope)
-	if !ok {
+	if !ok || sc == grants.ScopeAllProjects { // the CLI offers all_projects from T3 on
 		return "", 0, usageError{"invalid scope: must be once, session or project"}
 	}
 	f := cmd.Flags()
