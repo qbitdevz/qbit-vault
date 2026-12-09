@@ -19,7 +19,8 @@ type Record struct {
 	Value secret.Secret
 	// Kind is "secret" (masked at capture) or "text" (visible at capture);
 	// empty means secret. Both are stored, injected and redacted alike; only
-	// the user-prompt hook lets a text value through.
+	// the user-prompt and pre-write guards let a text value through. Only
+	// `qbit-vault edit --kind` changes it after creation.
 	Kind        string
 	Description string
 	Sensitive   bool

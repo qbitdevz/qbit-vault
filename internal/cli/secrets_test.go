@@ -452,7 +452,7 @@ func TestEditErrors(t *testing.T) {
 	w.mustRun(fxVal, "set", "A_KEY", "--global", "--stdin")
 	before := w.snapshot()
 	code, out, errs := w.run("", "edit", "A_KEY")
-	if code != exitcode.Usage || out != "" || errs != usageErr("nothing to change; pass --description, --sensitive, --binaries or --hosts") {
+	if code != exitcode.Usage || out != "" || errs != usageErr("nothing to change; pass --description, --sensitive, --binaries, --hosts or --kind") {
 		t.Fatalf("code=%d out=%q err=%q", code, out, errs)
 	}
 	code, out, _ = w.run("", "--json", "edit", "NOPE_KEY", "--description", "x")

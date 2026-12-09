@@ -51,7 +51,7 @@ A `secret_exec` call lasts only as long as the host's own request timeout allows
 
 ## Background jobs, scripts and subagents
 
-A background job, a script or a subagent command that uses a credential runs through `secret_exec`, so its output and the notification when it ends are redacted. A job that prints a stored value directly (a plain shell command, not `secret_exec`) makes the host drop its completion notice, and the user sees a block naming the secret.
+A background job, a script or a subagent command that uses a credential runs through `secret_exec`, so its output and the notification when it ends are redacted. A job that prints a stored value directly (a plain shell command, not `secret_exec`) makes the host drop its completion notice, and the user sees a block naming the secret. If the blocked value is an identifier that is not secret (a user name, an address list), tell the user they can run `qbit-vault edit NAME --kind text` in their own terminal so it stops blocking prompts; you cannot change a kind yourself.
 
 ## When qbit-vault replaces an output or blocks an edit
 

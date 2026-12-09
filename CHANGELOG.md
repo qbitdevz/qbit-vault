@@ -4,6 +4,10 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Added
+
+- `qbit-vault edit NAME --kind secret|text` changes a stored record's kind in place, keeping its value, id, grants and previous value (#87). An identifier that is not secret (a user name, an address list) and was stored as a `secret`, so it blocked the prompts and file writes that contained it, becomes a `text` entry without removing it or typing the value again; the `user-prompt` hook and `pre-write` then skip it, while `post-bash`, `post-read` and `exec` still redact it. `--kind secret` restores the guards. It is a user action only: `secret_manage` edit still refuses `changes.kind` and the pre-bash hook denies `edit` in the agent's shell. An invalid value is the usage error `invalid --kind: must be secret or text`; the audit record notes `kind: secret -> text`.
+
 ## [1.10.2] - 2026-12-09
 
 Short stored values no longer block ordinary prompts, and the replace dialog says where a new value applies.
