@@ -18,7 +18,7 @@ func grantsPane(b *fakeBackend) tui.Model { return pressAll(newModel(b, false), 
 func TestGrantsListShowsMetadataAndTheSelectedGrantDetail(t *testing.T) {
 	m := grantsPane(newReady())
 	wantView(t, m, "grants", "Active grants", "NAME", "LAYER", "SCOPE", "LEFT",
-		"GITHUB_TOKEN", "global", "session", "11h 42m", "DATABASE_URL", "shop-api", "no expiry", "2 active grants",
+		"GITHUB_TOKEN", "global", "session", "11h 42m", "DATABA…", "shop-api", "no expiry", "2 active grants",
 		"claude-code:7f3a21")
 	m = pressAll(m, keyTab, keyDown)
 	wantView(t, m, "second grant", "DATABASE_URL", "project:shop-api", "scope", "project")
@@ -168,4 +168,98 @@ func TestNoKeyInTheGrantsPaneCreatesAGrantOrStartsACapture(t *testing.T) {
 			t.Errorf("focus %d: the grant list changed without a revoke", focus)
 		}
 	}
+}
+
+// allProjectsGrant is a global secret allowed in every repository: no session,
+// no expiry, no repository root (S8 of odd/tasks/all-projects-grant.md).
+func allProjectsGrant() tui.Grant {
+	return tui.Grant{Name: "NPM_TOKEN", Layer: "global", Key: "global", Scope: "all_projects", Left: "no expiry"}
+}
+
+func readyWithAllProjectsGrant() *fakeBackend {
+	b := newReady()
+	b.grants = append(b.grants, allProjectsGrant())
+	return b
+}
+
+// listRow is the selected Grants list row, cut at the pane border so the
+// detail pane beside it is not part of it.
+func listRow(t *testing.T, view string) string {
+	t.Helper()
+	for _, line := range strings.Split(view, "\n") {
+		if i := strings.Index(line, "▸"); i >= 0 {
+			rest := line[i:]
+			if j := strings.Index(rest, "│"); j >= 0 {
+				rest = rest[:j]
+			}
+			return rest
+		}
+	}
+	t.Fatalf("no selected row in:\n%s", view)
+	return ""
+}
+
+func TestAllProjectsScopeShowsWholeInTheListAndTheDetail(t *testing.T) {
+	for _, width := range []int{80, 100, 120} {
+		m := grantsPane(readyWithAllProjectsGrant())
+		next, _ := m.Update(tea.WindowSizeMsg{Width: width, Height: 40})
+		m = pressAll(next.(tui.Model), keyTab, keyDown, keyDown)
+		v := m.View()
+		row := listRow(t, v)
+		if !strings.Contains(row, " global   all_projects") {
+			t.Errorf("width %d: the list row does not show all_projects whole after the layer: %q", width, row)
+		}
+		if strings.Contains(row, "all_proj…") {
+			t.Errorf("width %d: the scope was truncated: %q", width, row)
+		}
+		wantView(t, m, "all_projects grant", "scope     all_projects", "3 active grants", "r revoke")
+		if strings.Contains(v, "claude-code") {
+			t.Errorf("width %d: an all_projects grant shows a session line:\n%s", width, v)
+		}
+		for _, line := range strings.Split(v, "\n") {
+			if l := strings.TrimSpace(line); strings.HasPrefix(l, "┌") || strings.HasPrefix(l, "│") || strings.HasPrefix(l, "└") {
+				if n := len([]rune(line)); n > width {
+					t.Errorf("width %d: pane row is %d columns wide: %q", width, n, line)
+				}
+			}
+		}
+	}
+}
+
+func TestAllProjectsTruncatesTheNameBeforeTheScope(t *testing.T) {
+	b := newReady()
+	g := allProjectsGrant()
+	g.Name = "A_VERY_LONG_SECRET_NAME_FOR_ALL"
+	b.grants = []tui.Grant{g}
+	m := grantsPane(b)
+	next, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 40})
+	row := listRow(t, next.View())
+	if !strings.Contains(row, "…") || !strings.Contains(row, "all_projects") {
+		t.Errorf("the name should truncate and the scope stay whole: %q", row)
+	}
+}
+
+func TestRevokeWorksForAnAllProjectsGrant(t *testing.T) {
+	b := readyWithAllProjectsGrant()
+	m := grantsPane(b)
+	m = pressAll(m, keyTab, keyDown, keyDown, runeKey('r'))
+	want := []tui.GrantRef{{Name: "NPM_TOKEN", Key: "global"}}
+	if !reflect.DeepEqual(b.revoked, want) {
+		t.Fatalf("RevokeGrant got %+v, want %+v", b.revoked, want)
+	}
+	wantView(t, m, "after revoke", "revoked 1 grant (NPM_TOKEN)", "2 active grants")
+	if strings.Contains(m.View(), "all_projects") {
+		t.Errorf("the revoked all_projects grant is still listed:\n%s", m.View())
+	}
+}
+
+func TestRevokeAllCountsAnAllProjectsGrant(t *testing.T) {
+	b := readyWithAllProjectsGrant()
+	m := pressAll(grantsPane(b), runeKey('R'))
+	wantView(t, m, "confirmation", "Revoke all 3 grants?")
+	m = pressAll(m, runeKey('y'))
+	if b.revokedAll != 1 {
+		t.Fatalf("revokedAll = %d, want 1", b.revokedAll)
+	}
+	wantView(t, m, "after revoke all", "revoked 3 grants", "No active grants")
 }

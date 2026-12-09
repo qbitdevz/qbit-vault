@@ -446,7 +446,13 @@ func (b *cliBackend) Grant(ctx context.Context, e broker.Envelope, r broker.Gran
 	scope, _ := grants.ParseScope(r.Scope)
 	req := grants.Request{Name: r.Name, Layer: en.Layer.Key(), RecordID: en.Record.ID, Scope: scope,
 		TTL: time.Duration(r.TTLMS) * time.Millisecond, Sensitive: en.Record.Sensitive}
-	if scope != grants.ScopeProject {
+	switch scope {
+	case grants.ScopeProject:
+	case grants.ScopeAllProjects:
+		// No session; the repository of the envelope's cwd only proves it is
+		// asked inside one (the same Validate as the CLI), and none is stored.
+		req.ProjectRoot = g.repoRoot()
+	default:
 		req.Session = e.Session
 	}
 	if err := grants.Validate(req); err != nil {

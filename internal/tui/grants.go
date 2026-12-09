@@ -99,7 +99,7 @@ func (m Model) grantsBody(w int) []string {
 		rows := []string{"", t.Frost("No active grants."), ""}
 		return append(rows, wrapAll(t.Mist, "An agent that needs a secret asks for it; you approve in a native dialog and the grant shows up here.", w)...)
 	}
-	const layerW, scopeW, leftW = 8, 7, 9
+	const layerW, scopeW, leftW = 8, 12, 9
 	nameW := max(w-2-layerW-scopeW-leftW-3, 6)
 	row := func(a, b, c, d string) string {
 		return pad(trunc(a, nameW), nameW) + " " + pad(trunc(b, layerW), layerW) + " " + pad(trunc(c, scopeW), scopeW) + " " + d
