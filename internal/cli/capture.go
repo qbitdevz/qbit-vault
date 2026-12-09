@@ -32,8 +32,8 @@ func (g *globals) grantRequest(name string, layer vault.Layer, recordID string, 
 			req.ProjectRoot = g.repoRoot()
 		}
 	case grants.ScopeAllProjects:
-		// No session, and no root stored: the repository only proves the grant
-		// was approved inside one (Validate).
+		// No session. The root is only passed so Validate can refuse outside a
+		// repository; Add does not store it for this scope.
 		req.ProjectRoot = g.repoRoot()
 	default:
 		req.Session = g.Session
