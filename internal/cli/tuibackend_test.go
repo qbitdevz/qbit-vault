@@ -1382,3 +1382,21 @@ func TestTUISecretsMarksTheRowsOfAPausedLayer(t *testing.T) {
 		t.Fatalf("no project row listed: %+v", list.Items)
 	}
 }
+
+// A `warning:` line (the naming warning of `set`) never stands in for the
+// error the TUI shows: the first line that is not a warning does.
+func TestTUIErrorSkipsWarningLines(t *testing.T) {
+	for _, tc := range []struct{ name, stderr, want string }{
+		{"warning then error", "warning: This name does not follow the naming convention (SERVICE_INSTANCE_DATA, see docs/NAMING.md).\nerror: A is paused\n", "A is paused"},
+		{"two warnings then error", "warning: one\nwarning: two\nerror: boom\n", "boom"},
+		{"error first", "error: boom\nwarning: late\n", "boom"},
+		{"only a warning", "warning: only\n", "the command did not finish cleanly (exit 1); run 'qbit-vault doctor'"},
+		{"no warning", "error: plain\n", "plain"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tuiError(tc.stderr, exitcode.Failure).Error(); got != tc.want {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

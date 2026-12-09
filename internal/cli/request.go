@@ -98,34 +98,43 @@ func (b *cliBackend) Request(ctx context.Context, e broker.Envelope, r broker.Re
 		}
 	}
 
-	fields := make([]*asked, len(r.Fields))
-	var fresh []*asked
-	for i, f := range r.Fields {
-		a := &asked{f: f}
-		rec, l, rerr := s.v.Resolve(f.Name, e.Cwd)
-		switch {
-		case rerr == nil:
-			rec.Value.Wipe()
-			a.exists, a.layer, a.recordID, a.sensitive = true, l, rec.ID, rec.Sensitive
-			a.binaries = rec.Binaries
-			a.layers = []string{l.Key()}
-		case errors.Is(rerr, vault.ErrNotFound):
-			fresh = append(fresh, a)
-			a.layers = []string{vault.Global().Key()}
-			if inProject {
-				a.layers = append(a.layers, proj.Key())
+	// resolveFields says which names exist and which need a value. It runs
+	// again once this call has the dialog turn: a SAVE form that outlived its
+	// call may have stored them while this call waited (S5).
+	var fields, fresh []*asked
+	resolveFields := func() error {
+		fields, fresh = make([]*asked, len(r.Fields)), nil
+		for i, f := range r.Fields {
+			a := &asked{f: f}
+			rec, l, rerr := s.v.Resolve(f.Name, e.Cwd)
+			switch {
+			case rerr == nil:
+				rec.Value.Wipe()
+				a.exists, a.layer, a.recordID, a.sensitive = true, l, rec.ID, rec.Sensitive
+				a.binaries = rec.Binaries
+				a.layers = []string{l.Key()}
+			case errors.Is(rerr, vault.ErrNotFound):
+				fresh = append(fresh, a)
+				a.layers = []string{vault.Global().Key()}
+				if inProject {
+					a.layers = append(a.layers, proj.Key())
+				}
+			default:
+				return asRefusal(mapErr(rerr, f.Name))
 			}
-		default:
-			return broker.RequestResponse{}, asRefusal(mapErr(rerr, f.Name))
+			on, err := g.coolingDownIn(s, f.Name, a.layers)
+			if err != nil {
+				return asRefusal(err)
+			}
+			if on {
+				return refusal.New(refusal.RateLimited, f.Name)
+			}
+			fields[i] = a
 		}
-		on, err := g.coolingDownIn(s, f.Name, a.layers)
-		if err != nil {
-			return broker.RequestResponse{}, asRefusal(err)
-		}
-		if on {
-			return broker.RequestResponse{}, refusal.New(refusal.RateLimited, f.Name)
-		}
-		fields[i] = a
+		return nil
+	}
+	if err := resolveFields(); err != nil {
+		return broker.RequestResponse{}, err
 	}
 	defer func() {
 		if !handedOff {
@@ -149,6 +158,9 @@ func (b *cliBackend) Request(ctx context.Context, e broker.Envelope, r broker.Re
 			release()
 		}
 	}()
+	if err := resolveFields(); err != nil {
+		return broker.RequestResponse{}, err
+	}
 	// Stored names the form of each new name points the user to (S1), and
 	// the agent after a decline (S2): only what this cwd resolves.
 	similar := similarStored(s.v, e.Cwd, fresh)
@@ -201,7 +213,8 @@ func (b *cliBackend) Request(ctx context.Context, e broker.Envelope, r broker.Re
 		a.layer = layer
 		reqs[i] = prompt.SecretRequest{Name: a.f.Name, Reason: r.Reason, Host: hostOf(e.Session), Session: e.Session,
 			Project: layerRequest(layer), Label: a.f.Label, Visible: a.f.Kind == "text",
-			Description: a.f.Description, Stored: stored, Similar: similar.shown(a.f.Name)}
+			Description: a.f.Description, Stored: stored, Similar: similar.shown(a.f.Name),
+			OffConvention: !followsNamingConvention(a.f.Name)}
 		if len(fresh) > 1 {
 			reqs[i].Field, reqs[i].Fields = i+1, len(fresh)
 		}
@@ -278,6 +291,7 @@ func (b *cliBackend) Request(ctx context.Context, e broker.Envelope, r broker.Re
 		// the call; the call waits for it or for its own end, whichever is first.
 		dask, derr := g.backendIn(det.ctx)
 		if derr != nil {
+			det.done()
 			return broker.RequestResponse{}, refusal.New(refusal.Internal, "").WithMessage(msgNoPrompt)
 		}
 		outcome := make(chan error, 1)
@@ -419,6 +433,10 @@ func (b *cliBackend) Request(ctx context.Context, e broker.Envelope, r broker.Re
 // call had ended.
 const auditStoredAfterCall = "stored after the call ended"
 
+// auditStoreFailed is the detail of the capture whose store failed after its
+// call had ended: the user submitted the form and nothing was saved.
+const auditStoreFailed = "store after the call ended failed"
+
 // detachable is the detacher that may keep the SAVE form of this call alive
 // after the call ends, or nil: a one-shot process cannot outlive its call, the
 // terminal backend shares its screen with the host that cancelled (its input
@@ -473,7 +491,10 @@ func (g *globals) storeAfterCall(s *session, release func(), fresh []*asked, lay
 			continue
 		}
 		if err != nil {
-			return // nothing was written
+			// Nothing was written (a busy lock, a paused layer): the user typed
+			// it and it is gone, so say so, with the names only.
+			g.record(io.Discard, audit.Record{Event: audit.EventCapture, Names: names, Layer: auditLayer(layer), By: "agent", Detail: auditStoreFailed})
+			return
 		}
 		g.record(io.Discard, audit.Record{Event: audit.EventCapture, Names: names, Layer: auditLayer(layer), By: "agent", Detail: auditStoredAfterCall})
 		return

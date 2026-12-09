@@ -101,16 +101,16 @@ func TestSyncEnabledMutationsPushAndAnotherDeviceSeesThem(t *testing.T) {
 		return out
 	}
 
-	out := push(fxVal+"_1", "set", "S1", "--global", "--stdin")
-	if want := `{"ok":true,"name":"S1","layer":"global","project":null,"replaced":false,"remote":"synced"}` + "\n"; out != want {
+	out := push(fxVal+"_1", "set", "S1_KEY", "--global", "--stdin")
+	if want := `{"ok":true,"name":"S1_KEY","layer":"global","project":null,"replaced":false,"remote":"synced"}` + "\n"; out != want {
 		t.Fatalf("set json = %q", out)
 	}
-	push("", "edit", "S1", "--global", "--description", "edited")
+	push("", "edit", "S1_KEY", "--global", "--description", "edited")
 	a.inRepo()
-	push(fxVal+"_2", "set", "S2", "--project", "--stdin")
-	push("", "mv", "S2", "--to", "global", "--yes")
+	push(fxVal+"_2", "set", "S2_KEY", "--project", "--stdin")
+	push("", "mv", "S2_KEY", "--to", "global", "--yes")
 	a.outRepo()
-	push("", "rm", "S2", "--global", "--yes")
+	push("", "rm", "S2_KEY", "--global", "--yes")
 	code, out, errs := a.runEnv(map[string]string{"IMP_A": fxVal + "_imp"}, "", "--json", "import", "--from-env", "IMP_A", "--global", "--yes")
 	if code != 0 || !strings.HasSuffix(out, `"source_removed":false,"remote":"synced"}`+"\n") || !strings.Contains(errs, "hint: unset IMP_A") {
 		t.Fatalf("import: code=%d out=%q err=%q", code, out, errs)
@@ -122,7 +122,7 @@ func TestSyncEnabledMutationsPushAndAnotherDeviceSeesThem(t *testing.T) {
 
 	// relink: a project layer follows its repository to a new directory.
 	a.inRepo()
-	push(fxVal+"_3", "set", "S3", "--project", "--stdin")
+	push(fxVal+"_3", "set", "S3_KEY", "--project", "--stdin")
 	moved := filepath.Join(t.TempDir(), "moved")
 	if err := os.MkdirAll(filepath.Join(moved, ".git"), 0o700); err != nil {
 		t.Fatal(err)
@@ -176,16 +176,16 @@ func TestSyncPushFailureKeepsTheChangeAndRetries(t *testing.T) {
 	_, tp, a, b := syncPair(t)
 	tp.down.Store(true)
 
-	code, out, errs := a.run(fxVal+"_p", "--json", "set", "P1", "--global", "--stdin")
-	want := `{"ok":true,"name":"P1","layer":"global","project":null,"replaced":false,"remote":"pending"}` + "\n"
+	code, out, errs := a.run(fxVal+"_p", "--json", "set", "P1_KEY", "--global", "--stdin")
+	want := `{"ok":true,"name":"P1_KEY","layer":"global","project":null,"replaced":false,"remote":"pending"}` + "\n"
 	if code != 0 || out != want || errs != wantUnreachable {
 		t.Fatalf("json: code=%d out=%q err=%q", code, out, errs)
 	}
-	if !readState(t, a).PendingPush || a.value("P1") != fxVal+"_p" {
+	if !readState(t, a).PendingPush || a.value("P1_KEY") != fxVal+"_p" {
 		t.Fatalf("state=%+v", readState(t, a))
 	}
-	code, out, errs = a.run(fxVal+"_q", "set", "P2", "--global", "--stdin")
-	if code != 0 || out != "stored P2 (global)\n" || errs != wantUnreachable {
+	code, out, errs = a.run(fxVal+"_q", "set", "P2_KEY", "--global", "--stdin")
+	if code != 0 || out != "stored P2_KEY (global)\n" || errs != wantUnreachable {
 		t.Fatalf("human: code=%d out=%q err=%q", code, out, errs)
 	}
 
@@ -196,7 +196,7 @@ func TestSyncPushFailureKeepsTheChangeAndRetries(t *testing.T) {
 		t.Fatal("the pending push was not retried by a read")
 	}
 	b.mustRun("", "remote", "sync")
-	if b.value("P1") != fxVal+"_p" || b.value("P2") != fxVal+"_q" {
+	if b.value("P1_KEY") != fxVal+"_p" || b.value("P2_KEY") != fxVal+"_q" {
 		t.Fatal("B did not receive the changes made while the server was down")
 	}
 }
@@ -313,8 +313,8 @@ func TestSyncOffSwitchMarksPendingAndMakesNoCall(t *testing.T) {
 	env := map[string]string{envNoRemote: "1"}
 	tp.n.Store(0)
 
-	code, out, errs := a.runEnv(env, fxVal+"_o", "--json", "set", "O1", "--global", "--stdin")
-	want := `{"ok":true,"name":"O1","layer":"global","project":null,"replaced":false,"remote":"pending"}` + "\n"
+	code, out, errs := a.runEnv(env, fxVal+"_o", "--json", "set", "O1_KEY", "--global", "--stdin")
+	want := `{"ok":true,"name":"O1_KEY","layer":"global","project":null,"replaced":false,"remote":"pending"}` + "\n"
 	if code != 0 || out != want || errs != "" {
 		t.Fatalf("code=%d out=%q err=%q", code, out, errs)
 	}
@@ -333,11 +333,11 @@ func TestSyncOffSwitchMarksPendingAndMakesNoCall(t *testing.T) {
 
 func TestVaultWithoutSyncMakesNoCallAndAddsNothing(t *testing.T) {
 	w := newWorld(t)
-	code, out, errs := w.run(fxVal, "--json", "set", "N1", "--global", "--stdin")
-	if want := `{"ok":true,"name":"N1","layer":"global","project":null,"replaced":false}` + "\n"; code != 0 || out != want || errs != "" {
+	code, out, errs := w.run(fxVal, "--json", "set", "N1_KEY", "--global", "--stdin")
+	if want := `{"ok":true,"name":"N1_KEY","layer":"global","project":null,"replaced":false}` + "\n"; code != 0 || out != want || errs != "" {
 		t.Fatalf("set: code=%d out=%q err=%q", code, out, errs)
 	}
-	if out := w.mustRun("", "list"); !strings.Contains(out, "N1") {
+	if out := w.mustRun("", "list"); !strings.Contains(out, "N1_KEY") {
 		t.Fatalf("list = %q", out)
 	}
 	if _, err := os.Stat(filepath.Join(w.home, "remote")); !os.IsNotExist(err) {
@@ -349,12 +349,12 @@ func TestSyncRefusedRoundIsWarnedNotSwallowed(t *testing.T) {
 	_, _, a, _ := syncPair(t)
 	a.editState(func(st *vault.Remote) { st.LastVersion += 5 }) // the server now looks older than what was seen
 
-	code, out, errs := a.run(fxVal+"_r", "--json", "set", "RB", "--global", "--stdin")
-	want := `{"ok":true,"name":"RB","layer":"global","project":null,"replaced":false,"remote":"pending"}` + "\n"
+	code, out, errs := a.run(fxVal+"_r", "--json", "set", "RB_KEY", "--global", "--stdin")
+	want := `{"ok":true,"name":"RB_KEY","layer":"global","project":null,"replaced":false,"remote":"pending"}` + "\n"
 	if code != 0 || out != want || errs != wantRollback {
 		t.Fatalf("code=%d out=%q err=%q", code, out, errs)
 	}
-	if !readState(t, a).PendingPush || a.value("RB") != fxVal+"_r" {
+	if !readState(t, a).PendingPush || a.value("RB_KEY") != fxVal+"_r" {
 		t.Fatalf("the local change must stay: %+v", readState(t, a))
 	}
 

@@ -285,8 +285,8 @@ func TestSetMenuOffersAllProjects(t *testing.T) {
 	w := newWorld(t)
 	w.inRepo()
 	f := withBackend(t, answers(val("TESTSECRET_menu"), pick(3)))
-	code, out, errs := w.run("", "--session", sessA, "set", "A", "--global", apBinariesFlag, apBinariesValue, "--grant", "session")
-	if want := "stored A (global)\ngranted A (global): all_projects, until revoked\n"; code != 0 || out != want || errs != "" {
+	code, out, errs := w.run("", "--session", sessA, "set", "A_KEY", "--global", apBinariesFlag, apBinariesValue, "--grant", "session")
+	if want := "stored A_KEY (global)\ngranted A_KEY (global): all_projects, until revoked\n"; code != 0 || out != want || errs != "" {
 		t.Fatalf("code=%d out=%q err=%q", code, out, errs)
 	}
 	if len(f.Calls) != 2 {
@@ -297,7 +297,7 @@ func TestSetMenuOffersAllProjects(t *testing.T) {
 	if opts(m.Options...) != opts(wantOpts...) || m.Default != 1 {
 		t.Fatalf("options=%q default=%d", m.Options, m.Default)
 	}
-	if e, raw := w.listRaw(w.mkRepo("blog"), "A"); e["grant"] == nil || e["grant"].(map[string]any)["scope"] != "all_projects" {
+	if e, raw := w.listRaw(w.mkRepo("blog"), "A_KEY"); e["grant"] == nil || e["grant"].(map[string]any)["scope"] != "all_projects" {
 		t.Fatalf("list: %s", raw)
 	}
 	noFixtures(t, "set", out+errs+m.Q+w.auditText())
@@ -310,8 +310,8 @@ func TestSetMenuAllProjectsFlagAndMissingConditions(t *testing.T) {
 	w := newWorld(t)
 	w.inRepo()
 	f := withBackend(t, answers(val("TESTSECRET_menu2"), pick(3)))
-	code, out, errs := w.run("", "--session", sessA, "set", "B", "--global", apBinariesFlag, apBinariesValue, "--grant", "all_projects")
-	if want := "stored B (global)\ngranted B (global): all_projects, until revoked\n"; code != 0 || out != want || errs != "" {
+	code, out, errs := w.run("", "--session", sessA, "set", "B_KEY", "--global", apBinariesFlag, apBinariesValue, "--grant", "all_projects")
+	if want := "stored B_KEY (global)\ngranted B_KEY (global): all_projects, until revoked\n"; code != 0 || out != want || errs != "" {
 		t.Fatalf("code=%d out=%q err=%q", code, out, errs)
 	}
 	if m := f.Calls[1]; m.Default != 3 || len(m.Options) != 5 {
@@ -320,8 +320,8 @@ func TestSetMenuAllProjectsFlagAndMissingConditions(t *testing.T) {
 
 	// No allowlist: the older menu, byte for byte.
 	f = withBackend(t, answers(val("TESTSECRET_menu3"), pick(3)))
-	code, out, errs = w.run("", "--session", sessA, "set", "C", "--global", "--grant", "project")
-	if code != 0 || out != "stored C (global)\n" || errs != "" {
+	code, out, errs = w.run("", "--session", sessA, "set", "C_KEY", "--global", "--grant", "project")
+	if code != 0 || out != "stored C_KEY (global)\n" || errs != "" {
 		t.Fatalf("code=%d out=%q err=%q", code, out, errs)
 	}
 	if m := f.Calls[1]; opts(m.Options...) != opts(apOnceEN, "Session: until the agent restarts (max 12h)", apProjectEN, apSaveOnlyEN) || m.Default != 2 {
