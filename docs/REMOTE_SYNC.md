@@ -13,7 +13,7 @@ qbit-vault can keep the same vault on several machines through **`qbit-vault-ser
 | Project roots | per device, inside the encrypted body; each device writes only its own entry | paths differ between machines |
 | Tombstones and conflicts | yes, encrypted | deletions propagate; nothing is lost silently |
 | Device roster (labels, public keys, revocations) | yes, encrypted | devices authenticate each other through it, not through the server |
-| Grants (`grants.enc`), pending prompt tokens | **no** | a permission is a decision about one machine and one session |
+| Grants (`grants.enc`), pending prompt tokens | **no**, an `all_projects` grant too | a permission is a decision about one machine and one session |
 | Audit log (`audit.jsonl`) | **no**; only an encrypted digest of its head (§ 8) | R-AUD-03 |
 | `config.yaml`, `bindings.yaml`, `dumpguard.yaml`, `state.json` | **no** | machine settings |
 

@@ -50,7 +50,7 @@ Request, several fields in one prompt:
 | `name` | one of `name`, `fields` | `^[A-Z][A-Z0-9_]{0,63}$`; shorthand for `fields: [{name}]` |
 | `fields[]` | one of `name`, `fields` | 1–8 entries, names unique (a duplicate is `invalid_name`). Each `{name, kind?, label?, description?}`: `kind` `secret` (default; masked) or `text` (visible while typed); `label` ≤ 40 chars shown next to the box (default the name); `description` ≤ 200 chars, stored on a new record. Labels and descriptions are shown escaped, like `reason` |
 | `reason` | yes | 8–200 chars, shown verbatim to the user; MUST NOT be empty or generic (`"needed"` is refused with `reason_too_vague` by a minimal heuristic: < 3 words) |
-| `suggested_scope` | no | `once` \| `session` \| `project`; a hint only, the user chooses |
+| `suggested_scope` | no | `once` \| `session` \| `project` \| `all_projects`; a hint only, the user chooses |
 | `suggested_layer` | no | `global` \| `project`; a hint only, the user chooses. `project` outside a repository → `no_project` |
 | `locale` | no | BCP 47 tag of the conversation language (`es-ES`), see § Dialog language |
 
@@ -67,7 +67,7 @@ Response:
   "grant": { "scope": "session", "expires_at": "2026-10-16T09:12:00Z" } }
 ```
 
-A single-`name` request also carries `ref` and `layer` of that one field, so draft.1 callers keep working. `layer` is per field because a field already stored keeps its own layer. `expires_at` is `null` for `project`. For `once`, each field's grant is consumed by the next `exec` in the same session that references that name.
+A single-`name` request also carries `ref` and `layer` of that one field, so draft.1 callers keep working. `layer` is per field because a field already stored keeps its own layer. `expires_at` is `null` for `project` and `all_projects`. For `once`, each field's grant is consumed by the next `exec` in the same session that references that name.
 
 ### `list` — enumerate handles (model-callable)
 
@@ -88,7 +88,7 @@ Response:
   "policy": { "…": "see below" } }
 ```
 
-`grant` is the grant `exec` would accept for this secret from `cwd` and this session (the same check, run without spending a `once` grant): `null` when none applies. A grant that exists but does not apply here is never shown as active. In that case the optional `grant_note` says why and what to do: `a project grant exists for another directory; call secret_request` (a project grant of a global secret covers only the repository it was approved in) or `the grant is for an earlier value of this secret; call secret_request` (the value was replaced), or, when the caller's repository has project secrets that are paused because its origin remote changed (a project grant of a global secret does not apply then), `the project secrets of this repository are paused because its origin changed; ask the user to run 'qbit-vault accept-origin'`. The field is absent when there is nothing to say; clients that do not know it ignore it (added in 1.1.0, additive, issue #42).
+`grant` is the grant `exec` would accept for this secret from `cwd` and this session (the same check, run without spending a `once` grant): `null` when none applies. A grant that exists but does not apply here is never shown as active. In that case the optional `grant_note` says why and what to do: `a project grant exists for another directory; call secret_request` (a project grant of a global secret covers only the repository it was approved in) or `the grant is for an earlier value of this secret; call secret_request` (the value was replaced), or, outside any repository, for an `all_projects` grant (which applies only inside one), `the all-projects grant applies only inside a repository; call secret_request`, or, when the caller's repository has project secrets that are paused because its origin remote changed (a project grant of a global secret does not apply then), `the project secrets of this repository are paused because its origin changed; ask the user to run 'qbit-vault accept-origin'`. The field is absent when there is nothing to say; clients that do not know it ignore it (added in 1.1.0, additive, issue #42).
 
 `last_used_at`, `last_exit_code` and `last_ok_at` are the last use of the secret on this device (§ Last use); each is absent for a secret never used here.
 
@@ -114,7 +114,7 @@ Returns the secrets that resolve from `cwd`: every secret of the current project
     "Re-ask for a name the user declined during its cooldown.",
     "Configure sync, pair or revoke devices, or link a project layer; only the user can." ],
   "layers": ["global", "project"],
-  "scopes": ["once", "session", "project"],
+  "scopes": ["once", "session", "project", "all_projects"],
   "cooldowns": [ { "name": "AWS_SECRET_ACCESS_KEY", "until": "…" } ] }
 ```
 
@@ -304,7 +304,7 @@ Response:
   "layers": ["global","project"],
   "prompt_backends": ["pi-ui","osascript","powershell","zenity","kdialog","tty"],
   "field_kinds": ["secret","text"], "max_fields": 8,
-  "keychain": "secret-service", "streaming": true, "sync": false, "refusal_hints": 1, "dialog_locale": 1, "secret_check": 1, "value_revert": 1, "last_use": 1, "secret_files": 1 }
+  "keychain": "secret-service", "streaming": true, "sync": false, "refusal_hints": 1, "dialog_locale": 1, "secret_check": 1, "value_revert": 1, "last_use": 1, "secret_files": 1, "all_projects_scope": 1 }
 ```
 
 `refusal_hints: 1` is a capability row (additive, same major): the broker puts a `hint` on every refusal (and a `rule` on `dump_command`), see § Refusals. A host that does not find the row must not depend on those fields. The `capabilities` version string is unchanged.
@@ -321,6 +321,8 @@ Response:
 
 `dialog_locale: 1` is a capability row (additive, same major, issue #63): `request`, `list`, `exec`, `manage` and `check` accept the optional `locale` field below. A host that does not find the row must not send it (an older broker refuses an unknown field). The `capabilities` version string stays `1.1`.
 
+`all_projects_scope: 1` is a capability row (additive, same major): the scope `all_projects` exists (`grant`, `list.grant`, `policy.scopes`). A host that does not find the row must not send it (an older broker answers `invalid request: scope` or `invalid request: suggested_scope`). The `capabilities` version string stays `1.1`. `policy.scopes` is not filtered per client: a host with a closed enum reads the row first. `list.grant` for an applicable grant is `{ "scope": "all_projects", "expires_at": null }`.
+
 ## Previous value
 
 Replacing a stored value (`manage` `replace`, `qbit-vault set` over one, an import over one) keeps the value it replaced, once, with the record, for **7 days** (issue #62; where and how it is stored: `STORAGE.md` § Previous value). The model never sees it. It learns only that one is recoverable (`previous_until` in `list`) and may **propose** `manage` `revert`; the user confirms in a dialog, or runs `qbit-vault revert NAME` themselves. A revert swaps the two values and restarts the 7 days for the one it set aside; it gives the record a new id and drops its grants like a replace, so a permission never carries over to a different value. A second replace discards the older previous value, removing the secret removes it, and after 7 days it is gone for every reader. `secret_check` describes only the current value and is not extended. `exec` injects and redacts only current values; the hooks' guards also redact a recoverable previous value.
@@ -335,7 +337,7 @@ For each secret `list` may add three optional fields, the last use **on this dev
 
 - **Resolution.** The request's `locale`, then the environment variable `QBIT_VAULT_LOCALE`, then the system locale (POSIX `LC_ALL`, `LC_MESSAGES`, `LANG`; on Windows the user's first preferred display language), then English. A tag is matched by its primary language subtag, case-insensitive: `es`, `es-AR` and `ES_es.UTF-8` are Spanish.
 - **Fallback.** A string that names no shipped language, is malformed or is longer than 35 characters is ignored and the next step decides; it is never refused, shown, logged, audited or echoed. A value that is not a JSON string is the usual `invalid request: locale`.
-- **What stays as sent.** Secret names, scopes (`once`, `session`, `project`), layers (`global`, `project`), host names and paths appear unchanged in every language, so what the user approves is what the agent and the audit log name. The agent's `reason` is shown verbatim, never translated; an agent should write it in the language it sends in `locale`.
+- **What stays as sent.** Secret names, scopes (`once`, `session`, `project`, `all_projects`), layers (`global`, `project`), host names and paths appear unchanged in every language, so what the user approves is what the agent and the audit log name. The agent's `reason` is shown verbatim, never translated; an agent should write it in the language it sends in `locale`.
 - **Not dialogs.** Responses, refusals (`message`, `hint`), the audit log and the CLI's plain output stay English; only dialogs the user answers are localized.
 
 ## Refusals
@@ -350,7 +352,7 @@ A refusal is `{ "ok": false, "refusal": { "type": "<type>", "name": "<secret nam
 | `rate_limited` | Re-request inside the cooldown | no | Back off |
 | `reason_too_vague` | `request.reason` fails the heuristic | yes | Model rephrases with a concrete reason |
 | `invalid_name` | Name fails the regex, or appears twice in `fields` | no | Fix the name |
-| `scope_not_allowed` | `project`/`session` asked for a `sensitive` secret | no | Offer `once` |
+| `scope_not_allowed` | `project`/`session` asked for a `sensitive` secret, or `all_projects` asked for a project secret or outside a repository | no | Offer `once` |
 | `scope_binary` | Command's binary not in the secret's `binaries` | no | Tell the user; user may edit the allowlist |
 | `no_project` | `layer: "project"` or `suggested_layer: "project"` while `cwd` is not inside a repository | no | Use `global`, or run from the repository |
 | `dump_command` | Command matches the dump-guard list. Carries `rule`, `hint` and, when known, `segment` (below) | no | Tell the model which rule stopped it and what to do instead; an unlocked vault and a valid grant never override the guard |
@@ -399,7 +401,7 @@ Eleven cases replace the hint of their type with another fixed text:
 - `internal` for a held vault (`vault is busy`): `Another qbit-vault command holds the vault; retry in a moment.`
 - `internal` for an invalid request field (`invalid request: <field>`): `Fix the request and call again.`
 - `internal` for a call cancelled before the user answered: `The call was cancelled before the user answered; call again only if the task still needs it.`
-- `scope_not_allowed` for a project grant outside a repository: `Run it inside a repository, or ask for another scope.`
+- `scope_not_allowed` for a project grant outside a repository, and for `all_projects` outside a repository: `Run it inside a repository, or ask for another scope.`
 - `grant_required` from the command line `qbit-vault exec` run without `--session`, when no project grant applies (the `message` is `<NAME> has no project grant; a once or session grant needs --session <host>:<id>`): `Without --session only a project grant applies; a once or session grant needs --session <host>:<id>, the id of the session it was granted to. Ask the user for a project grant, or pass --session.` The broker always has a session, so an MCP or broker call never gets this one.
 - `internal` for `exec_start` with four jobs already running (`too many running jobs`, retryable): `Four jobs are already running; wait for one to end with secret_exec_status, or stop one with secret_exec_stop, then start again.`
 - `internal` for a `manage` `revert` of a secret with no recoverable previous value (`NAME has no previous value to restore`): `There is no previous value to restore: the secret was never replaced, the replaced value is older than 7 days, or it was removed. Ask the user for the right value with secret_manage replace.`
