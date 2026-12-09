@@ -4,6 +4,10 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Changed
+
+- The dialog an agent's `secret_manage` replace opens now says where the new value applies: `The new value is used in every project; the choice below only sets what the agent may do with it.` for a global secret, `... is used only in this project; ...` for a project one. For a global secret the project answer reads `Replace, always in this repository (other projects ask once)`, since the permission is bound to the repository while the value is shared. Only the text changes: same answers, order, default, grants and audit.
+
 ### Fixed
 
 - Docs: on KDE Plasma 6 the master key does not show in KWalletManager, which lists only entries of the older KWallet API, not Secret Service items such as qbit-vault's (1.10.1 said it could be found in KWallet). `docs/STORAGE.md` says so and points to `qbit-vault doctor` or Seahorse; the doctor examples show `KWallet (ksecretd)`, the Plasma 6 provider.
