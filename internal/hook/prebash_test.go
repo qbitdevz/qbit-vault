@@ -80,6 +80,8 @@ var denyCommands = []string{
 	"qbit-vault mv A_KEY --to global",
 	"qbit-vault edit A_KEY --description x",
 	"qbit-vault relink /a /b",
+	"qbit-vault rename OLD_KEY NEW_KEY",
+	"qbit-vault rename OLD_KEY NEW_KEY --yes",
 	"qbit-vault link label",
 	"qbit-vault import --from-env A_KEY",
 	"qbit-vault restore --from ID",

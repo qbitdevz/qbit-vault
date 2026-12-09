@@ -602,8 +602,11 @@ func TestUnknownEvent(t *testing.T) {
 	if !ValidEvent(EventCheck) || EventCheck != "check" {
 		t.Error("check is not valid")
 	}
-	if len(events) != 21 {
-		t.Fatalf("%d events, want 21", len(events))
+	if !ValidEvent(EventRename) || EventRename != "rename" {
+		t.Error("rename is not valid")
+	}
+	if len(events) != 22 {
+		t.Fatalf("%d events, want 22", len(events))
 	}
 }
 

@@ -43,6 +43,7 @@ Available Commands:
   rekey         Rotate the master key
   relink        Repoint a project layer after moving or re-cloning a repository
   remote        Sync the vault between machines through qbit-vault-server
+  rename        Rename a secret in its layer, keeping its value (its grants end)
   restore       List encrypted backups or restore the vault from one
   revert        Restore the value a secret had before its last replacement (kept 7 days)
   revoke        Revoke grants
