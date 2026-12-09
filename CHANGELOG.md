@@ -10,6 +10,7 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ### Fixed
 
+- The `user-prompt` hook no longer blocks a prompt because a short stored value (under 8 bytes, with an active grant) appears inside a longer word: a `secret` entry `admin` blocked every prompt, subagent task and completion notice containing `administrador` (#87). A short value now blocks only when it stands alone (no letter, digit or underscore touching a side where the value itself begins or ends with one); values of 8 bytes or more match as before. `post-bash`, `post-read`, `pre-write` and `secret_exec` output redaction are unchanged. Tests also pin that a previous value stops blocking prompts and being redacted once its 7 days are over, while still doing so within them.
 - Docs: on KDE Plasma 6 the master key does not show in KWalletManager, which lists only entries of the older KWallet API, not Secret Service items such as qbit-vault's (1.10.1 said it could be found in KWallet). `docs/STORAGE.md` says so and points to `qbit-vault doctor` or Seahorse; the doctor examples show `KWallet (ksecretd)`, the Plasma 6 provider.
 
 ## [1.10.1] - 2026-12-07
