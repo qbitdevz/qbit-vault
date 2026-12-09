@@ -155,7 +155,7 @@ func (b *cliBackend) Manage(ctx context.Context, e broker.Envelope, r broker.Man
 		_, def := scopeLabels(loc, scopes, grants.ScopeOnce, true) // once preselected, even next to session
 		opts := make([]string, 0, len(scopes)+2)
 		for _, sc := range scopes {
-			opts = append(opts, replaceOption(loc, sc))
+			opts = append(opts, replaceOption(loc, sc, en.Layer))
 		}
 		opts = append(opts, loc.T("opt.replace_ask"), loc.T("opt.dont_replace"))
 		var i int
@@ -331,7 +331,7 @@ func applyChanges(loc i18n.Locale, rec *vault.Record, c *broker.ManageChanges) s
 }
 
 func manageQuestion(loc i18n.Locale, who string, r broker.ManageRequest, from, to vault.Layer, targetExists bool, diff string) string {
-	var what string
+	var what, note string // note: the fixed closing line of a replace question
 	switch r.Action {
 	case "move":
 		what = loc.T("what.move", r.Name, whereText(loc, from), whereText(loc, to))
@@ -342,23 +342,32 @@ func manageQuestion(loc i18n.Locale, who string, r broker.ManageRequest, from, t
 		what = loc.T("what.edit", r.Name, whereText(loc, from), prompt.Escape(diff))
 	case "replace":
 		what = loc.T("what.replace", r.Name, whereText(loc, from))
+		if from.Project {
+			note = "\n" + loc.T("note.replace_project")
+		} else {
+			note = "\n" + loc.T("note.replace_global")
+		}
 	case "revert":
 		what = loc.T("what.revert", r.Name, whereText(loc, from), diff) // diff: when the previous value was replaced
 	default:
 		what = loc.T("what.remove", r.Name, whereText(loc, from))
 	}
-	return loc.T("q.manage", who, what, prompt.Escape(r.Reason))
+	return loc.T("q.manage", who, what, prompt.Escape(r.Reason)) + note
 }
 
 // replaceOption is the answer that replaces a value and also gives the agent
-// the permission to use it.
-func replaceOption(loc i18n.Locale, sc grants.Scope) string {
+// the permission to use it. For a global record the project answer says the
+// permission stops at this repository, because the value itself is shared.
+func replaceOption(loc i18n.Locale, sc grants.Scope, from vault.Layer) string {
 	switch sc {
 	case grants.ScopeOnce:
 		return loc.T("opt.replace_once")
 	case grants.ScopeSession:
 		return loc.T("opt.replace_session", ttlText(grants.DefaultSessionTTL))
 	default:
+		if !from.Project {
+			return loc.T("opt.replace_project_global")
+		}
 		return loc.T("opt.replace_project")
 	}
 }

@@ -144,7 +144,7 @@ func TestManageDialogsInSpanish(t *testing.T) {
 	f = withBackend(t, answers(pick(0), val("TESTSECRET_new_c")))
 	w.broker("manage", manageReq(w.outside, `"action":"replace","name":"C","layer":"global","locale":"es"`))
 	c := f.Calls[0]
-	if c.Kind != "choose" || c.Q != "Pi quiere reemplazar el valor de C (todos los proyectos).\nMotivo: "+manageReason {
+	if c.Kind != "choose" || c.Q != "Pi quiere reemplazar el valor de C (todos los proyectos).\nMotivo: "+manageReason+"\n"+noteGlobalES {
 		t.Errorf("replace question=%+v", c)
 	}
 	// Outside a repository the session takes the place of the project scope.

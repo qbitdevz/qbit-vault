@@ -24,7 +24,7 @@ func TestManageReplaceGrantsInTheSameDecision(t *testing.T) {
 		t.Fatalf("dialogs = %+v", f.Calls)
 	}
 	q := f.Calls[0]
-	if q.Q != "Pi wants to replace the value of A (all projects).\nWhy: "+manageReason || q.Default != 0 {
+	if q.Q != "Pi wants to replace the value of A (all projects).\nWhy: "+manageReason+"\n"+noteGlobalEN || q.Default != 0 {
 		t.Fatalf("question = %q default %d", q.Q, q.Default)
 	}
 	// Outside a repository the session takes the place of "always here".
@@ -116,7 +116,7 @@ func TestManageReplaceSensitiveOffersOnceOnly(t *testing.T) {
 	}
 }
 
-// Inside a repository replace offers "always in this project" too, and the
+// Inside a repository replace offers "always in this repository" too, and the
 // grant it makes covers a new agent session there, not another repository.
 func TestManageReplaceInARepositoryCanGrantAlways(t *testing.T) {
 	w := newWorld(t)
@@ -125,7 +125,7 @@ func TestManageReplaceInARepositoryCanGrantAlways(t *testing.T) {
 	if code, m, _ := w.broker("manage", manageReq(w.repo, `"action":"replace","name":"A","layer":"global"`)); code != exitcode.OK {
 		t.Fatalf("code=%d m=%v", code, m)
 	}
-	want := []string{"Replace, allow once", "Replace, always in this project", "Replace, but ask me before each use", "Don't replace"}
+	want := []string{"Replace, allow once", "Replace, always in this repository (other projects ask once)", "Replace, but ask me before each use", "Don't replace"}
 	if strings.Join(f.Calls[0].Options, "|") != strings.Join(want, "|") || f.Calls[0].Default != 0 {
 		t.Fatalf("options=%q default=%d", f.Calls[0].Options, f.Calls[0].Default)
 	}
