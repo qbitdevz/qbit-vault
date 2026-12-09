@@ -92,14 +92,18 @@ func TestEditKindKeepsRecordIDGrantsAndPreviousValue(t *testing.T) {
 	w := editKindWorld(t)
 	w.mustRun(editKindValue+"_new", "set", "SSH_USER", "--global", "--stdin")
 	w.grantTo("claude:abcd1234", "SSH_USER", "session")
+	idBefore := w.recordID("SSH_USER")
 	_, before, _ := w.run("", "--json", "describe", "SSH_USER")
 	w.mustRun("", "edit", "SSH_USER", "--kind", "text")
 	_, after, _ := w.run("", "--json", "describe", "SSH_USER")
+	if idAfter := w.recordID("SSH_USER"); idBefore == "" || idAfter != idBefore {
+		t.Fatalf("record id changed: before=%q after=%q", idBefore, idAfter)
+	}
 	if !strings.Contains(before, `"grants":[{`) || !strings.Contains(after, `"grants":[{`) {
 		t.Fatalf("grants: before=%s after=%s", before, after)
 	}
-	if !strings.Contains(after, "previous") && strings.Contains(before, "previous") {
-		t.Fatalf("previous value marker lost: %s", after)
+	if !strings.Contains(before, "previous") || !strings.Contains(after, "previous") {
+		t.Fatalf("previous value: before=%s after=%s", before, after)
 	}
 	if got := w.value("SSH_USER"); got != editKindValue+"_new" {
 		t.Fatalf("value=%q", got)
