@@ -55,6 +55,9 @@ const (
 	// secret: "file" hands the secret to the command as the path of a private
 	// temporary file (CONTRACT.md § exec).
 	SecretFiles = 1
+	// AllProjectsScope is the capability row for the scope all_projects
+	// (CONTRACT.md § capabilities): `grant`, `list.grant` and `policy.scopes`.
+	AllProjectsScope = 1
 	// MaxSecretFiles is the most secrets of one exec that may be `as: file`.
 	MaxSecretFiles = 8
 	// MaxRequestBytes bounds one request.
@@ -104,7 +107,7 @@ var (
 	envFields = []string{"contract", "op", "v", "session", "cwd", "host"}
 	sessionRE = regexp.MustCompile(`^[a-z0-9-]+:[A-Za-z0-9._-]{4,128}$`)
 	nameRE    = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
-	scopes    = []string{"once", "session", "project"}
+	scopes    = []string{"once", "session", "project", "all_projects"}
 	layers    = []string{"global", "project"}
 	shells    = []string{"auto", "sh", "bash", "cmd", "pwsh"}
 	actions   = []string{"remove", "edit", "move", "replace", "revert"}
@@ -341,6 +344,7 @@ func capabilities(info Info) any {
 		ValueRevert    int      `json:"value_revert"`
 		LastUse        int      `json:"last_use"`
 		SecretFiles    int      `json:"secret_files"`
+		AllProjects    int      `json:"all_projects_scope"`
 		ExecJobs       int      `json:"exec_jobs,omitempty"`
 	}
 	pb := info.PromptBackends
@@ -348,7 +352,7 @@ func capabilities(info Info) any {
 		pb = []string{}
 	}
 	c := caps{OK: true, Contract: Contract, Capabilities: Capabilities, Ops: ops, Layers: layers,
-		PromptBackends: pb, FieldKinds: FieldKinds, MaxFields: MaxFields, Keychain: info.Keychain, Streaming: info.Streaming, RefusalHints: RefusalHints, DialogLocale: DialogLocale, SecretCheck: SecretCheck, ValueRevert: ValueRevert, LastUse: LastUse, SecretFiles: SecretFiles}
+		PromptBackends: pb, FieldKinds: FieldKinds, MaxFields: MaxFields, Keychain: info.Keychain, Streaming: info.Streaming, RefusalHints: RefusalHints, DialogLocale: DialogLocale, SecretCheck: SecretCheck, ValueRevert: ValueRevert, LastUse: LastUse, SecretFiles: SecretFiles, AllProjects: AllProjectsScope}
 	if info.ExecJobs {
 		c.ExecJobs = ExecJobs
 	}

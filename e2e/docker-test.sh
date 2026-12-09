@@ -38,12 +38,16 @@ N_GLOBAL=TESTSECRET_E2E_GLOBAL_KEY
 N_SHARED=TESTSECRET_E2E_SHARED_KEY
 N_PROJECT=TESTSECRET_E2E_PROJECT_KEY
 N_LATE=TESTSECRET_E2E_LATE_KEY
+N_ALLPROJ=TESTSECRET_E2E_ALLPROJ_KEY
+N_PAUSED=TESTSECRET_E2E_PAUSED_KEY
 V_GLOBAL=TESTSECRET_value_global_a1b2c3d4
 V_SHARED=TESTSECRET_value_shared_e5f6a7b8
 V_A_EDIT=TESTSECRET_value_edit_on_A_9a8b7c6d
 V_B_EDIT=TESTSECRET_value_edit_on_B_5e4f3a2b
 V_PROJECT=TESTSECRET_value_project_1c2d3e4f
 V_LATE=TESTSECRET_value_late_0f9e8d7c
+V_ALLPROJ=TESTSECRET_value_allproj_3b7a9c21
+V_PAUSED=TESTSECRET_value_paused_8d4e6f10
 LABEL_A=e2e-laptop-a      # container hostnames: the label register and recovery give a device
 LABEL_B=e2e-device-b-label # typed by the approver
 LABEL_C=e2e-phone-c
@@ -386,10 +390,90 @@ expect_eq "B's vault is unchanged" "$after" "$before"
 qbv b remote sync --json
 expect_rc "B syncs again once the server tells the truth" 0
 
+step "an all_projects grant is used from two repositories, refused outside one and in a paused one"
+# Local to A (QBIT_VAULT_NO_REMOTE): grants never sync, and the extra records
+# must not change what the sync steps above and below assert.
+REPO_ONE=/home/qbv/work/e2e-allproj-one
+REPO_TWO=/home/qbv/checkout/e2e-allproj-two
+REPO_PAUSED=/home/qbv/work/e2e-allproj-paused
+set_origin() { # DIR URL: the repository's origin remote
+  printf '[core]\n\tbare = false\n[remote "origin"]\n\turl = %s\n' "$2" |
+    "${DC[@]}" exec -T a sh -c "mkdir -p $1/.git && cat >$1/.git/config"
+}
+set_origin "$REPO_ONE" git@example.test:acme/one.git
+set_origin "$REPO_TWO" git@example.test:acme/two.git
+set_origin "$REPO_PAUSED" git@example.test:acme/paused.git
+EXECENV=(-e QBIT_VAULT_NO_REMOTE=1)
+set_answers a "$V_ALLPROJ"
+qbv a set "$N_ALLPROJ" --global --binaries sh
+expect_rc "A set the all_projects secret (binaries: sh)" 0
+EXECENV=(-e QBIT_VAULT_NO_REMOTE=1)
+set_answers a "$V_PAUSED"
+WD=$REPO_PAUSED qbv a set "$N_PAUSED" --project
+expect_rc "A saved a project secret in the repository that will be paused" 0
+
+EXECENV=(-e QBIT_VAULT_NO_REMOTE=1)
+set_answers a y
+WD=/tmp qbv a grant "$N_ALLPROJ" --global --scope all_projects
+expect_rc "all_projects is refused outside a repository (typed refusal)" 3
+expect_err "all_projects outside a repository says so" "all_projects scope needs a repository: run it inside one"
+EXECENV=(-e QBIT_VAULT_NO_REMOTE=1)
+set_answers a
+qbv a grants --json
+if grep -qF "$N_ALLPROJ" <<<"$OUT"; then fail "the refused grant stored nothing" "$(snippet "$OUT")"; else pass "the refused grant stored nothing"; fi
+
+EXECENV=(-e QBIT_VAULT_NO_REMOTE=1)
+set_answers a y
+WD=$REPO_ONE qbv a grant "$N_ALLPROJ" --global --scope all_projects
+expect_rc "all_projects grant, answered in the first repository" 0
+expect_out "the grant says all_projects until revoked" "all_projects, until revoked"
+qbv a grants --json
+expect_out "grants lists it with no expiry and no session" "\"name\":\"$N_ALLPROJ\",\"layer\":\"global\",\"project\":null,\"scope\":\"all_projects\",\"session\":null,\"expires_at\":null,\"remaining\":null"
+for r in "$REPO_ONE" "$REPO_TWO"; do
+  EXECENV=(-e QBIT_VAULT_NO_REMOTE=1)
+  set_answers a
+  WD=$r qbv a exec --json --secret "$N_ALLPROJ" -- sh /home/qbv/reveal.sh "$N_ALLPROJ"
+  expect_rc "exec in $r uses the all_projects grant" 0
+  expect_out "exec in $r injected the stored value" "$(sha "$V_ALLPROJ")"
+done
+EXECENV=(-e QBIT_VAULT_NO_REMOTE=1)
+set_answers a
+WD=/tmp qbv a exec --json --secret "$N_ALLPROJ" -- sh /home/qbv/reveal.sh "$N_ALLPROJ"
+if [[ $RC -ne 0 ]] && ! grep -qF "$(sha "$V_ALLPROJ")" <<<"$OUT$ERR"; then
+  pass "exec outside a repository is refused"
+else
+  fail "exec outside a repository is refused" "exit $RC: $(snippet "$OUT$ERR")"
+fi
+if grep -qF "applies only inside a repository" <<<"$OUT$ERR"; then pass "outside a repository the refusal explains the scope"; else fail "outside a repository the refusal explains the scope" "$(snippet "$OUT$ERR")"; fi
+
+# The repository's origin changes: its project layer is paused, and no grant covers it.
+set_origin "$REPO_PAUSED" https://example.test/other/thing.git
+EXECENV=(-e QBIT_VAULT_NO_REMOTE=1)
+set_answers a
+WD=$REPO_PAUSED qbv a exec --json --secret "$N_ALLPROJ" -- sh /home/qbv/reveal.sh "$N_ALLPROJ"
+if [[ $RC -ne 0 ]] && ! grep -qF "$(sha "$V_ALLPROJ")" <<<"$OUT$ERR"; then
+  pass "exec in a paused repository is refused"
+else
+  fail "exec in a paused repository is refused" "exit $RC: $(snippet "$OUT$ERR")"
+fi
+if grep -qF accept-origin <<<"$OUT$ERR"; then pass "the paused refusal names accept-origin"; else fail "the paused refusal names accept-origin" "$(snippet "$OUT$ERR")"; fi
+EXECENV=(-e QBIT_VAULT_NO_REMOTE=1)
+set_answers a
+WD=$REPO_TWO qbv a exec --json --secret "$N_ALLPROJ" -- sh /home/qbv/reveal.sh "$N_ALLPROJ"
+expect_rc "another repository still uses the grant" 0
+
+EXECENV=(-e QBIT_VAULT_NO_REMOTE=1)
+qbv a revoke "$N_ALLPROJ"
+expect_rc "revoke removes the all_projects grant" 0
+EXECENV=(-e QBIT_VAULT_NO_REMOTE=1)
+WD=$REPO_ONE qbv a exec --json --secret "$N_ALLPROJ" -- sh /home/qbv/reveal.sh "$N_ALLPROJ"
+if [[ $RC -ne 0 ]]; then pass "after revoke the first repository asks again"; else fail "after revoke the first repository asks again" "exit $RC"; fi
+
 step "leak scan (R-SYNC-02): the server's /data, every HTTP exchange, the client homes"
 {
   printf 'value-global\t%s\nvalue-shared\t%s\nvalue-edit-a\t%s\nvalue-edit-b\t%s\nvalue-project\t%s\nvalue-late\t%s\n' \
     "$V_GLOBAL" "$V_SHARED" "$V_A_EDIT" "$V_B_EDIT" "$V_PROJECT" "$V_LATE"
+  printf 'value-allproj\t%s\nvalue-paused\t%s\n' "$V_ALLPROJ" "$V_PAUSED"
   printf 'passphrase\t%s\n' "$PASSPHRASE"
   [[ -n $RECOVERY_KEY ]] && printf 'recovery-key\t%s\nrecovery-key-flat\t%s\n' "$RECOVERY_KEY" "${RECOVERY_KEY//-/}"
   [[ -n ${NEW_KEY:-} ]] && printf 'recovery-key-2\t%s\nrecovery-key-2-flat\t%s\n' "$NEW_KEY" "${NEW_KEY//-/}"
@@ -398,6 +482,7 @@ step "leak scan (R-SYNC-02): the server's /data, every HTTP exchange, the client
 {
   cat "$WORK/values.needles"
   printf 'name-global\t%s\nname-shared\t%s\nname-project\t%s\nname-late\t%s\n' "$N_GLOBAL" "$N_SHARED" "$N_PROJECT" "$N_LATE"
+  printf 'name-allproj\t%s\nname-paused\t%s\n' "$N_ALLPROJ" "$N_PAUSED"
   printf 'project-path-a\t%s\nproject-path-b\t%s\nproject-label\t%s\n' "$PROJECT_PATH_A" "$PROJECT_PATH_B" "$PROJECT_LABEL"
   printf 'label-a\t%s\nlabel-b\t%s\nlabel-c\t%s\n' "$LABEL_A" "$LABEL_B" "$LABEL_C"
 } >"$WORK/all.needles"

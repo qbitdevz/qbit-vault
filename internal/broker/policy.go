@@ -36,7 +36,7 @@ func policy(inProject bool, cooldowns []Cooldown) Policy {
 		Can:       append([]string(nil), PolicyCan...),
 		Cannot:    append([]string(nil), PolicyCannot...),
 		Layers:    layers,
-		Scopes:    []string{"once", "session", "project"},
+		Scopes:    []string{"once", "session", "project", "all_projects"},
 		Cooldowns: cooldowns,
 	}
 }

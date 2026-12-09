@@ -137,6 +137,13 @@ User request (2026-12-01, `odd/tasks/secret-files.md`): hand a stored secret to 
 - **Built.** `exec --secret-file ENV=NAME` and `as: "file"` in `secret_exec` / `secret_exec_start` (capability row `secret_files: 1`): an owner-only file under `<home>/run/` written right before the command starts, overwritten and removed when it ends, a sweep of leftovers and the `doctor` check `run`; reading it with a reader program is refused (`value_print`).
 - **Not built.** Memory-only files (memfd) and pipes (v2 candidates); SSD wiping guarantees.
 
+## All-projects grant — in progress (unreleased)
+
+User request (2026-12-09, `odd/tasks/all-projects-grant.md`): a permission "in all projects" for a global secret, so it is not asked again in every repository. Ships in the next minor.
+
+- **Built.** The scope `all_projects` (grants model, `grant` / `set --grant`, `grants`, `list`, the broker `grant` op, the agent and replace dialogs for a secret with a `binaries` allowlist, the TUI column), the capability row `all_projects_scope: 1`, the schema enum and `policy.scopes`, and the sync battery case (two repositories, outside a repository, a paused one).
+- **Not built.** An expiry (it lasts until revoked) and creating it from MCP (user-only, `not_model_callable`); residual risk R27 in `THREAT_MODEL.md`.
+
 ## v2 candidates (not scheduled)
 
 - Egress control for exec children (per-command network namespace / proxy) to close R1.
