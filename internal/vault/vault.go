@@ -219,9 +219,12 @@ func moveIn(b *body, name string, from, to Layer, overwrite bool) error {
 	}
 	dst := b.secrets(to, true)
 	_, exists := dst[name]
-	if (exists && !overwrite) || (!exists && aliasClaimed(dst, name)) {
+	// A clash with an alias is settled before the one with a secret of the same
+	// name: overwriting that secret never resolves it, so it is refused whatever
+	// the caller said about overwriting.
+	if !exists && aliasClaimed(dst, name) {
 		b.dropEmptyProject(to)
-		return ExistsError{Name: name}
+		return ExistsError{Name: name, Alias: true}
 	}
 	// The record brings its aliases: none may be a name or an alias of the
 	// target layer (the record it overwrites goes, with its aliases).
@@ -234,8 +237,12 @@ func moveIn(b *body, name string, from, to Layer, overwrite bool) error {
 	for _, a := range w.Aliases {
 		if a == name || nameTakenIn(rest, a) {
 			b.dropEmptyProject(to)
-			return ExistsError{Name: a}
+			return ExistsError{Name: a, Alias: true}
 		}
+	}
+	if exists && !overwrite {
+		b.dropEmptyProject(to)
+		return ExistsError{Name: name}
 	}
 	dst[name] = w
 	delete(src, name)

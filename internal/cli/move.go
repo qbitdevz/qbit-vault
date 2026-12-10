@@ -73,8 +73,20 @@ func newMv(g *globals) *cobra.Command {
 				return err
 			}
 			defer s.close()
+			// An alias moves its record; a name that is not stored in the
+			// layer is left to the move to refuse as before.
+			if rn, rerr := s.v.RecordName(from, name); rerr == nil {
+				name = rn
+			}
 			// The moved record's grants no longer apply (R-LAYER-05).
 			res, err := s.v.MoveWithGrants(name, from, dest, yes, newGrantsEditor())
+			var clash vault.ExistsError
+			if errors.As(err, &clash) && clash.Alias {
+				// The record's name, or one of its aliases, is an alias in the
+				// target layer or the alias is a name there: overwriting a
+				// same-named secret never settles it, so nothing is asked.
+				return usageError{clash.Name + " already exists in " + layerName(dest)}
+			}
 			if errors.Is(err, vault.ErrExists) {
 				// Overwriting asks on the controlling terminal (L4); with none,
 				// --yes is required.

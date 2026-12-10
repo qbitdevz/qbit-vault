@@ -822,8 +822,10 @@ func sharedLayer(recs []vault.Entry) string {
 	return layer
 }
 
-// vaultNames lists every secret name in the vault: all of them are removed
-// from the child's inherited environment (R-EXEC-01).
+// vaultNames lists every secret name in the vault, and every alias of one: all
+// of them are removed from the child's inherited environment (R-EXEC-01,
+// THREAT_MODEL L6), so a stale value in the parent's environment under an alias
+// never reaches a command that did not ask for it.
 func (g *globals) vaultNames(s *session) ([]string, error) {
 	all, err := s.v.ListAll()
 	if err != nil {
@@ -833,9 +835,11 @@ func (g *globals) vaultNames(s *session) ([]string, error) {
 	seen := map[string]bool{}
 	var names []string
 	for _, e := range all {
-		if !seen[e.Name] {
-			seen[e.Name] = true
-			names = append(names, e.Name)
+		for _, n := range grantNames(e) { // the record's name, then its aliases
+			if !seen[n] {
+				seen[n] = true
+				names = append(names, n)
+			}
 		}
 	}
 	return names, nil
