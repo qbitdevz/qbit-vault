@@ -7,9 +7,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/qbitdevz/qbit-vault/internal/broker"
 	"github.com/qbitdevz/qbit-vault/internal/grants"
 	"github.com/qbitdevz/qbit-vault/internal/prompt"
 	"github.com/qbitdevz/qbit-vault/internal/prompt/i18n"
+	"github.com/qbitdevz/qbit-vault/internal/redact"
 	"github.com/qbitdevz/qbit-vault/internal/vault"
 )
 
@@ -208,6 +210,38 @@ func layerRequest(layer vault.Layer) string {
 		return layer.Label
 	}
 	return ""
+}
+
+// defaultKind is the kind a new name is preselected as (S6): the hint of the
+// requester when it is a kind, else text for a name that says it holds an
+// identifier (redact.IdentifierName), else secret. It only preselects; the
+// user answers the Kind question.
+func defaultKind(name, hint string) string {
+	switch {
+	case slices.Contains(broker.FieldKinds, hint):
+		return hint
+	case redact.IdentifierName(name):
+		return "text"
+	}
+	return "secret"
+}
+
+// askKind asks the user what kind of value the new name is, with pre
+// selected, and returns "secret" or "text". A text entry is not checked in
+// prompts, so the choice is always the user's.
+func askKind(ask prompt.Backend, loc i18n.Locale, name, pre string) (string, error) {
+	def := slices.Index(broker.FieldKinds, pre)
+	if def < 0 {
+		def = 0
+	}
+	i, err := ask.Choose(loc.T("q.kind", name), []string{loc.T("opt.kind_secret"), loc.T("opt.kind_text")}, def)
+	if err != nil {
+		return "", err
+	}
+	if i < 0 || i >= len(broker.FieldKinds) {
+		return "", prompt.ErrCancelled
+	}
+	return broker.FieldKinds[i], nil
 }
 
 // askValue asks for a masked value and checks it (R-CAP-04), then offers to

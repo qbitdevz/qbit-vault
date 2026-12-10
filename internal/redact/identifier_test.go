@@ -67,3 +67,22 @@ func TestRedactorKeepsTheIdentifierVerdictPerName(t *testing.T) {
 		t.Error("nil redactor")
 	}
 }
+
+// IdentifierName is the name half of IdentifierLike: it needs no value, so a
+// short or long value never changes the answer.
+func TestIdentifierNameIgnoresTheValue(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		want bool
+	}{
+		{"SSH_USER", true}, {"APP_URL", true}, {"AWS_REGION", true}, {"USER", true},
+		{"API_KEY", false}, {"USER_TOKEN", false}, {"HOSTING", false}, {"SSHUSER", false}, {"", false},
+	} {
+		if got := IdentifierName(c.name); got != c.want {
+			t.Errorf("IdentifierName(%q) = %v, want %v", c.name, got, c.want)
+		}
+		if got := IdentifierLike(c.name, 40); got != c.want {
+			t.Errorf("IdentifierLike(%q, 40) = %v, want %v", c.name, got, c.want)
+		}
+	}
+}

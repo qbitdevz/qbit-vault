@@ -44,6 +44,11 @@ type Fake struct {
 	Script      []Answer
 	Calls       []Call
 	Unavailable bool
+	// Skip, when set, is asked about every Choose: a question it returns true
+	// for is answered with its default, never scripted and never recorded. For
+	// tests of something else that must not script a question they do not
+	// care about.
+	Skip func(q string, options []string) bool
 }
 
 // Name implements prompt.Backend.
@@ -73,6 +78,9 @@ func (f *Fake) Secret(req prompt.SecretRequest) (secret.Secret, error) {
 
 // Choose implements prompt.Backend.
 func (f *Fake) Choose(q string, options []string, def int) (int, error) {
+	if f.Skip != nil && !f.Unavailable && f.Skip(q, options) {
+		return def, nil
+	}
 	a, err := f.pop(Call{Kind: "choose", Q: q, Options: append([]string(nil), options...), Default: def})
 	if err != nil {
 		return 0, err

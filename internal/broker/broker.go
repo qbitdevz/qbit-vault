@@ -509,21 +509,20 @@ func requestRequest(m fields) (RequestRequest, error) {
 		if err := secretName(m, "name", &n); err != nil {
 			return r, err
 		}
-		r.Fields, r.Single = []Field{{Name: n, Kind: "secret"}}, true
+		r.Fields, r.Single = []Field{{Name: n}}, true
 	default:
 		if strict(m["fields"], &r.Fields) != nil || len(r.Fields) == 0 || len(r.Fields) > MaxFields {
 			return r, invalid("fields")
 		}
 		seen := map[string]bool{}
-		for i, f := range r.Fields {
+		for _, f := range r.Fields {
 			if !nameRE.MatchString(f.Name) || seen[f.Name] {
 				return r, refusal.New(refusal.InvalidName, "")
 			}
 			seen[f.Name] = true
-			if f.Kind == "" {
-				r.Fields[i].Kind = "secret"
-			}
-			if !in(r.Fields[i].Kind, FieldKinds) {
+			// An absent kind stays empty: it is a hint for the Kind choice the
+			// user sees, and "no hint" is not "secret".
+			if f.Kind != "" && !in(f.Kind, FieldKinds) {
 				return r, invalid("fields")
 			}
 			if _, ok := labelOK(f.Label); !ok || utf8.RuneCountInString(f.Description) > maxDescription {

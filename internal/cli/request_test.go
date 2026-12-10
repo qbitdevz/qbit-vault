@@ -285,6 +285,9 @@ func TestRequestSeveralFieldsUsesOneFormWhereThereIsOne(t *testing.T) {
 
 func withFormBackend(t *testing.T, f *prompttest.FormFake) {
 	t.Helper()
+	if f.Skip == nil {
+		f.Skip = isKindQuestion
+	}
 	old := newPrompt
 	newPrompt = func(*globals) (prompt.Backend, error) { return f, nil }
 	t.Cleanup(func() { newPrompt = old })
