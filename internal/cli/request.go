@@ -501,27 +501,46 @@ func (g *globals) storeAfterCall(s *session, release func(), fresh []*asked, lay
 			rec.Value.Wipe()
 		}
 	}()
-	for len(names) > 0 {
+	stored, err := putMissingRetrying(names, func(names []string) error {
 		one := make(map[string]vault.Record, len(names))
 		for _, n := range names {
 			one[n] = recs[n]
 		}
-		err := s.v.PutMissing(layer, names, one)
-		var exists vault.ExistsError
-		if errors.As(err, &exists) {
-			// Stored while the form was open: it wins, the rest still goes in.
-			names = slices.DeleteFunc(names, func(n string) bool { return n == exists.Name })
-			continue
-		}
-		if err != nil {
-			// Nothing was written (a busy lock, a paused layer): the user typed
-			// it and it is gone, so say so, with the names only.
-			g.record(io.Discard, audit.Record{Event: audit.EventCapture, Names: names, Layer: auditLayer(layer), By: "agent", Detail: auditStoreFailed})
-			return
-		}
-		g.record(io.Discard, audit.Record{Event: audit.EventCapture, Names: names, Layer: auditLayer(layer), By: "agent", Detail: auditStoredAfterCall})
+		return s.v.PutMissing(layer, names, one)
+	})
+	if err != nil {
+		// Nothing was written (a busy lock, a paused layer, a clash that no
+		// name of the form explains): the user typed it and it is gone, so
+		// say so, with the names only.
+		g.record(io.Discard, audit.Record{Event: audit.EventCapture, Names: stored, Layer: auditLayer(layer), By: "agent", Detail: auditStoreFailed})
 		return
 	}
+	if len(stored) > 0 {
+		g.record(io.Discard, audit.Record{Event: audit.EventCapture, Names: stored, Layer: auditLayer(layer), By: "agent", Detail: auditStoredAfterCall})
+	}
+}
+
+// putMissingRetrying calls put with names until it succeeds. A name stored
+// while the form was open (ErrExists naming one of the names asked) wins and
+// is dropped, and the rest goes in. It returns the names put, or those it
+// still held with the error when put failed. An ErrExists that names nothing
+// that can be dropped makes no progress, so it ends the loop with that error
+// instead of asking the same question again: every round removes a name or
+// stops.
+func putMissingRetrying(names []string, put func(names []string) error) ([]string, error) {
+	names = slices.Clone(names)
+	for len(names) > 0 {
+		err := put(names)
+		if err == nil {
+			return names, nil
+		}
+		var exists vault.ExistsError
+		if !errors.As(err, &exists) || !slices.Contains(names, exists.Name) {
+			return names, err
+		}
+		names = slices.DeleteFunc(names, func(n string) bool { return n == exists.Name })
+	}
+	return nil, nil
 }
 
 func namesOf(as []*asked) []string {
