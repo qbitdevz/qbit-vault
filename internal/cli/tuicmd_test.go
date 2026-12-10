@@ -41,6 +41,7 @@ Available Commands:
   mcp           Serve the eight secret tools over stdio MCP (host plumbing)
   mv            Move a secret between the global layer and the current project
   prompt        Ask the user to allow a secret and print a prompt token (host plumbing)
+  reclassify    Mark identifier-like secrets as text so they stop blocking prompts
   rekey         Rotate the master key
   relink        Repoint a project layer after moving or re-cloning a repository
   remote        Sync the vault between machines through qbit-vault-server

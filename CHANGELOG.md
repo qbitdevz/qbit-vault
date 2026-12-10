@@ -6,6 +6,7 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ### Added
 
+- `qbit-vault reclassify [--global|--project] [--yes]` marks the `secret` entries that look like identifiers as `text`, so they stop blocking prompts (issue #109): it asks `NAME (<layer>) looks like an identifier. Mark it as text (not checked in prompts, still redacted in output)? [y/N]` for each (in Spanish too), or marks all with `--yes`, in one locked write, each change audited like `edit --kind text`; it prints `marked N as text: A, B` or `nothing to reclassify` (`--json`: `{"ok":true,"marked":[{"name","layer"}],"skipped":N}`). It is user-only: the pre-bash hook denies it and there is no MCP tool.
 - `describe` shows the kind of an entry (`kind: secret` or `kind: text`, and `"kind"` in `--json`), `list` marks `text` entries with `(text)` after the name (and carries `"kind"` on every secret in `--json`), and `doctor` has an informational `identifiers` check that names the `secret` entries that look like identifiers (a name ending in `USER`, `HOST`, `URL`, `ID`, … or a value shorter than 8 bytes), with the `qbit-vault edit NAME --kind text` command to run if one is not secret (issue #109). The check reads a value's length only, never the value.
 
 ### Changed
