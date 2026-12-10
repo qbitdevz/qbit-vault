@@ -28,14 +28,41 @@ which entries are `secret` versus `text`, so cannot fix them with `edit --kind t
 - S5. Docs: docs/CLI.md (describe, list, doctor rows), docs/AGENT_INTEGRATIONS.md user-prompt row, SKILL.md block
   handling (tell the user the exact edit command), CHANGELOG [Unreleased] `### Changed`/`### Added`.
 
+- S6. Default kind at creation. A new name whose last `_` token is in the S4 suffix list is stored as `text`
+  unless told otherwise; any other name stays `secret`. In the `secret_request` SAVE form each new field shows a
+  `Kind` choice (EN `Secret (blocked in prompts)` / `Not secret: user name, URL, email, ID (text)`; ES
+  `Secreto (se bloquea en los prompts)` / `No secreto: usuario, URL, email, ID (text)`), preselected by that rule,
+  editable by the user; an explicit `kind` field in the request is a hint that preselects too, never forces. `set`
+  gains `--kind secret|text` (default by the same rule; the interactive set shows the same choice). Existing records
+  never change kind by this rule.
+- S7. `qbit-vault reclassify [--global|--project] [--yes]`: user-only (pre-bash hook denies it; no MCP tool). Lists the
+  `secret` entries that look like identifiers (S4) in the layers visible from the cwd (or the one named), and for each
+  asks `NAME (<layer>) looks like an identifier. Mark it as text (not checked in prompts, still redacted in output)? [y/N]`
+  on the controlling terminal or the prompt backend (a native dialog may show them as one checklist). `--yes` marks
+  all without asking. Each change is an `edit --kind text` (same audit detail `kind: secret -> text`), one locked
+  write per run. Output: `marked N as text: A, B` or `nothing to reclassify`; `--json`
+  `{"ok":true,"marked":[{"name","layer"}],"skipped":N}`. Never a value.
+- S8. In the general block advice (S2), the `edit … --kind text` hint names the first identifier-like matched name;
+  when none is identifier-like it says `NAME`.
+- S9. The doctor `identifiers` detail and the reclassify question are translated (EN/ES catalogs), like `unused`.
+- S10. Regression battery: the Docker sync battery (e2e/docker-test.sh) or a Go integration test that runs the real
+  `hook user-prompt` binary path gets a case: a short common-word `SSH_USER` stored as `secret`, a subagent-style
+  report mentioning the word alone is blocked with the identifier advice (`qbit-vault edit SSH_USER --kind text`);
+  after `edit --kind text` the same report passes; a name created after S6 (`DB_USER`) is `text` from the start and
+  never blocks.
+
 ## Tasks
 
 | ID | Title | Specs | Route | Risk | Commit |
 | --- | --- | --- | --- | --- | --- |
 | T1 | Kind visible in describe/list + identifier rule + doctor check | S1, S3, S4, S5 | worker | none | f9d387b |
 | T2 | Block message advice | S2, S4, S5 | worker | 3 | 1345ea0 |
+| T3 | Default kind by name at creation (SAVE form choice, set --kind) | S6, S9 | worker | 2 | |
+| T4 | reclassify command + identifier hint wording + i18n | S7, S8, S9 | worker | 2 | |
+| T5 | Regression battery case | S10 | worker | none | |
 
 ## Log
 
 - L1. User (Spanish, verbatim): "ahi estoy viendoi que todavia bloquea cuando encuentra palabras como ssh user y demas y le dije al otro agente de la otra pc quie abra un issue asi lo revisas". Issue #109 (v1.12.0): a subagent report using the user name as a word was blocked and lost; the advice blamed a command; `kind` is not shown in describe/list/doctor.
 - L2. T1 (f9d387b) and T2 (1345ea0) done on fix/identifier-entries. `redact.IdentifierLike(name, len)` is the one S4 rule; the redactor keeps a per-name verdict (`LooksLikeIdentifier`, names and a bool only) that the user-prompt hook reads, so the hook source needed no change; doctor's `identifiers` check (`IdentifiersDetail`) uses the same function and reads value lengths only. Decisions: the doctor text is English only (the i18n catalogs were outside the allowed surfaces); in the non-identifier advice `set NAME` stays a literal placeholder and the `edit` command names the first matched name (sorted), even when mixed matches make that an entry that does not look like an identifier. The shape-based block keeps `BlockAdvice`. Existing exact-text tests updated (doctor/sync/init reports gain `identifiers`, describe/list JSON gain `kind`, block fixtures).
+- L3. 2026-12-10. User: "a futuro no quiero seguir teniendo estos problemas". Answers: default kind "Automático por nombre, editable (recomendado)"; existing entries "Comando para reclasificar en bloque"; prevention "Sí, e2e con reportes de subagentes (recomendado)". Added S6-S10, T3-T5.
