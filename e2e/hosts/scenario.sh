@@ -58,7 +58,7 @@ expect_empty_err() { if [[ -z $ERR ]]; then pass "$1"; else fail "$1" "stderr: $
 expect_eq() { if [[ "$2" == "$3" ]]; then pass "$1"; else fail "$1" "got [$2], want [$3]"; fi; }
 # jqt DESC FILE FILTER: the jq filter must output true.
 jqt() { if [[ $(jq -r "$3" "$2" 2>&1) == true ]]; then pass "$1"; else fail "$1" "jq $3 on $2 => $(jq -c "$3" "$2" 2>&1 | head -c 300)"; fi; }
-has() { if grep -qF -- "$3" "$2"; then pass "$1"; else fail "$1" "$2 lacks [$3]"; fi; }
+has() { if grep -qF -- "$3" "$2"; then pass "$1"; else fail "$1" "$2 lacks [$3]; it holds: $(head -c 600 "$2" | tr '\n' ' ')"; fi; }
 sha() { sha256sum "$1" | cut -d' ' -f1; }
 
 CLAUDE_JSON=$HOME/.claude.json
@@ -328,7 +328,7 @@ expect_eq "7. a further secret_exec needs a new grant (once is consumed)" "$(ref
 
 # one prompt only: the approval of step 4, nothing was asked again
 expect_eq "one prompt in the whole session (the scope choice of step 4)" "$(grep -c '^ASK ' "$QBIT_VAULT_SCRIPTED_TRANSCRIPT")" 1
-has "the only prompt was the scope choice for $TOKEN_NAME" "$QBIT_VAULT_SCRIPTED_TRANSCRIPT" "ASK choose q=\"Allow the agent to use $TOKEN_NAME (all projects)? Why: e2e: measure the length of the test token\""
+has "the only prompt was the scope choice for $TOKEN_NAME" "$QBIT_VAULT_SCRIPTED_TRANSCRIPT" "ASK choose q=\"Claude Code wants to use $TOKEN_NAME (all projects).\\nWhy: e2e: measure the length of the test token\""
 if grep -q '^EXHAUSTED' "$QBIT_VAULT_SCRIPTED_TRANSCRIPT"; then fail "no prompt ran out of scripted answers"; else pass "no prompt ran out of scripted answers"; fi
 
 # audit (D4): the refusals of this MCP session are recorded, names only
