@@ -78,6 +78,7 @@ var hints = map[Type]string{
 // Hints for the cases where the type's own hint would mislead.
 const (
 	HintGrantNotApplying = "A grant exists but does not apply here; call secret_request to ask the user for a new one."
+	HintUnlockCooldown   = "The user cancelled the unlock dialog. Stop and ask the user in the chat before calling a QBit Vault tool again; do not retry in a loop."
 	HintNoUnlockDialog   = "No unlock dialog could be shown; ask the user to run 'qbit-vault unlock' in their terminal, then retry."
 	HintBusy             = "Another qbit-vault command holds the vault; retry in a moment."
 	HintBadRequest       = "Fix the request and call again."
