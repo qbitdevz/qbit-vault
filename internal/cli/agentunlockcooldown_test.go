@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -265,7 +266,9 @@ func TestUnlockCooldownMarkerIsPrivateAndHoldsOnlyATime(t *testing.T) {
 			t.Fatalf("the marker holds %q", bad)
 		}
 	}
-	if fi, _ := os.Stat(w.markerPath()); fi.Mode().Perm() != 0o600 {
+	// POSIX modes only; on Windows the file is private by its DACL
+	// (internal/perm), which the keychain tests check.
+	if fi, _ := os.Stat(w.markerPath()); runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
 		t.Fatalf("mode %v", fi.Mode().Perm())
 	}
 	noFixtures(t, "audit log", w.auditText())
