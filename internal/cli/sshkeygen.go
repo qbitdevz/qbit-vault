@@ -15,7 +15,6 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/qbitdevz/qbit-vault/internal/audit"
-	"github.com/qbitdevz/qbit-vault/internal/prompt"
 	"github.com/qbitdevz/qbit-vault/internal/secret"
 	"github.com/qbitdevz/qbit-vault/internal/vault"
 )
@@ -95,15 +94,6 @@ func generateSSHPair(name, comment string) (sshPair, error) {
 		public:      line,
 		fingerprint: ssh.FingerprintSHA256(sshPub),
 	}, nil
-}
-
-// sshLayerText names a layer in the replace question the way the other
-// questions do: "all projects" or "project LABEL".
-func sshLayerText(l vault.Layer) string {
-	if l.Project {
-		return "project " + prompt.Escape(l.Label)
-	}
-	return "all projects"
 }
 
 func newSSHKeygen(g *globals) *cobra.Command {
@@ -199,7 +189,8 @@ func newSSHKeygen(g *globals) *cobra.Command {
 				if err != nil {
 					return orInstead(err, usageError{"confirmation required; pass --yes"})
 				}
-				q := "Replace the SSH key " + name + " in " + sshLayerText(layer) + "? The old key stops working where it was installed."
+				loc := g.loc()
+				q := loc.T("q.ssh_replace", name, whereText(loc, layer))
 				if err := confirmChange(ask, q, usageError{"confirmation required; pass --yes"}); err != nil {
 					return err
 				}

@@ -94,6 +94,7 @@ func init() {
 		"q.rename":          "Rename %[1]s to %[2]s in %[3]s? Its permissions end.",
 		"q.reclassify":      "%[1]s (%[2]s) looks like an identifier. Mark it as text (not checked in prompts, still redacted in output)?",
 		"q.revert":          "Restore the previous value of %[1]s (%[2]s), the one replaced on %[3]s? The current value becomes the previous one, and the permissions given for %[1]s end.",
+		"q.ssh_replace":     "Replace the SSH key %[1]s in %[2]s? The old key stops working where it was installed.",
 		"q.restore":         "Restore the vault from %[1]s? The current vault is backed up first.",
 		"q.update":          "Update QBit Vault %[1]s to %[2]s?",
 		"q.uninstall":       "Revert the qbit-vault registrations in %[1]s? The vault stays.",
