@@ -58,6 +58,10 @@ const (
 	// AllProjectsScope is the capability row for the scope all_projects
 	// (CONTRACT.md § capabilities): `grant`, `list.grant` and `policy.scopes`.
 	AllProjectsScope = 1
+	// NextStepNotError is the capability row for the MCP server's result kind:
+	// a refusal that names the next step (grant_required, unknown_secret) is
+	// not an error result (CONTRACT.md § capabilities).
+	NextStepNotError = 1
 	// MaxSecretFiles is the most secrets of one exec that may be `as: file`.
 	MaxSecretFiles = 8
 	// MaxRequestBytes bounds one request.
@@ -345,6 +349,7 @@ func capabilities(info Info) any {
 		LastUse        int      `json:"last_use"`
 		SecretFiles    int      `json:"secret_files"`
 		AllProjects    int      `json:"all_projects_scope"`
+		NextStep       int      `json:"next_step_not_error"`
 		ExecJobs       int      `json:"exec_jobs,omitempty"`
 	}
 	pb := info.PromptBackends
@@ -352,7 +357,7 @@ func capabilities(info Info) any {
 		pb = []string{}
 	}
 	c := caps{OK: true, Contract: Contract, Capabilities: Capabilities, Ops: ops, Layers: layers,
-		PromptBackends: pb, FieldKinds: FieldKinds, MaxFields: MaxFields, Keychain: info.Keychain, Streaming: info.Streaming, RefusalHints: RefusalHints, DialogLocale: DialogLocale, SecretCheck: SecretCheck, ValueRevert: ValueRevert, LastUse: LastUse, SecretFiles: SecretFiles, AllProjects: AllProjectsScope}
+		PromptBackends: pb, FieldKinds: FieldKinds, MaxFields: MaxFields, Keychain: info.Keychain, Streaming: info.Streaming, RefusalHints: RefusalHints, DialogLocale: DialogLocale, SecretCheck: SecretCheck, ValueRevert: ValueRevert, LastUse: LastUse, SecretFiles: SecretFiles, AllProjects: AllProjectsScope, NextStep: NextStepNotError}
 	if info.ExecJobs {
 		c.ExecJobs = ExecJobs
 	}

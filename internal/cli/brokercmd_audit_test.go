@@ -2,6 +2,7 @@ package cli
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/qbitdevz/qbit-vault/internal/audit"
@@ -61,7 +62,7 @@ func TestBrokerRefusalsAreAudited(t *testing.T) {
 		if r.Refusal != st.typ || !slices.Equal(r.Names, st.names) {
 			t.Errorf("%s: record %+v, want %s %v", st.name, r, st.typ, st.names)
 		}
-		if r.By != "agent" || r.Command != "" || r.Reason != "" || r.Detail != "" || r.Cwd != "" || r.Outcome != "" {
+		if r.By != "agent" || r.Command != "" || r.Reason != "" || !strings.HasPrefix(r.Detail, "op: ") || r.Cwd != "" || r.Outcome != "" {
 			t.Errorf("%s: the record carries more than the reason code: %+v", st.name, r)
 		}
 	}

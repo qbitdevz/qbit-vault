@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"sync"
 
 	"github.com/qbitdevz/qbit-vault/internal/exitcode"
 	"github.com/qbitdevz/qbit-vault/internal/keychain"
@@ -23,15 +24,59 @@ var newPrompt = func(g *globals) (prompt.Backend, error) { return prompt.Select(
 // (docs/CLI.md § Dialog language). Anything that names no language is skipped.
 func (g *globals) loc() i18n.Locale { return i18n.Resolve(g.dialogLocale, g.getenv) }
 
-func (g *globals) backend() (prompt.Backend, error) {
+func (g *globals) backend() (prompt.Backend, error) { return g.backendIn(g.ctx) }
+
+// backendIn is backend with its dialogs bound to ctx instead of the call's.
+func (g *globals) backendIn(ctx context.Context) (prompt.Backend, error) {
 	b, err := newPrompt(g)
-	if err == nil && g.ctx != nil {
-		b = prompt.Bind(g.ctx, b)
+	if err == nil && ctx != nil {
+		b = prompt.Bind(ctx, b)
 	}
 	if err == nil {
 		b = prompt.BindLocale(b, g.loc())
 	}
 	return b, err
+}
+
+// detacher is what a long-lived server (the MCP server) gives its backend so
+// a SAVE form can outlive the call that opened it (S5): the form and the
+// store that follows it run on goroutines bound to ctx, which ends with the
+// server, and stop waits for them. A one-shot process has none (nil), since it
+// exits with its call.
+type detacher struct {
+	ctx    context.Context
+	cancel context.CancelFunc
+	mu     sync.Mutex
+	closed bool
+	wg     sync.WaitGroup
+}
+
+func newDetacher(parent context.Context) *detacher {
+	ctx, cancel := context.WithCancel(parent)
+	return &detacher{ctx: ctx, cancel: cancel}
+}
+
+// start registers one goroutine; false once the server is stopping.
+func (d *detacher) start() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.closed {
+		return false
+	}
+	d.wg.Add(1)
+	return true
+}
+
+func (d *detacher) done() { d.wg.Done() }
+
+// stop ends every open detached form (the host that asked is gone) and waits
+// for the goroutines to leave, so the process does not exit under a store.
+func (d *detacher) stop() {
+	d.mu.Lock()
+	d.closed = true
+	d.mu.Unlock()
+	d.cancel()
+	d.wg.Wait()
 }
 
 // errCallCancelled is what a call answers when its client cancelled it (or

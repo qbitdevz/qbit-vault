@@ -25,7 +25,11 @@ type dialogState struct {
 	endedOnce             sync.Once
 	returned              chan struct{} // closed when the first Secret call has returned to its caller
 	returnedOnce          sync.Once
-	answerDespiteCancel   bool // the user answers in the same instant the call is cancelled
+	answerDespiteCancel   bool    // the user answers in the same instant the call is cancelled
+	chooseBlocks          bool    // the Choose dialog (a permission question) stays open like a Secret one
+	userCancels           bool    // the user cancels the Secret dialog instead of typing a value
+	terminal              bool    // the backend names itself the terminal one
+	typed                 *string // what the user types, when not the fixture of the name
 	boundContextsReceived int
 }
 
@@ -40,7 +44,12 @@ func newBlocking() blockingBackend {
 	return blockingBackend{st: &dialogState{opened: make(chan string, 16), release: make(chan struct{}), ended: make(chan struct{}), returned: make(chan struct{})}}
 }
 
-func (blockingBackend) Name() string { return "fake" }
+func (b blockingBackend) Name() string {
+	if b.st.terminal {
+		return prompt.TerminalName
+	}
+	return "fake"
+}
 
 func (b blockingBackend) WithContext(ctx context.Context) prompt.Backend {
 	b.st.mu.Lock()
@@ -50,7 +59,10 @@ func (b blockingBackend) WithContext(ctx context.Context) prompt.Backend {
 	return b
 }
 
-func (b blockingBackend) Secret(req prompt.SecretRequest) (secret.Secret, error) {
+// hold is one open dialog: it stays until the test releases it or the context
+// it was bound to ends. It reports false when that context ended it and the
+// user did not answer despite it.
+func (b blockingBackend) hold(label string) bool {
 	st := b.st
 	st.mu.Lock()
 	st.active++
@@ -62,7 +74,7 @@ func (b blockingBackend) Secret(req prompt.SecretRequest) (secret.Secret, error)
 		st.mu.Unlock()
 		st.returnedOnce.Do(func() { close(st.returned) })
 	}()
-	st.opened <- req.Name
+	st.opened <- label
 	ctx := b.ctx
 	if ctx == nil {
 		ctx = context.Background()
@@ -72,14 +84,29 @@ func (b blockingBackend) Secret(req prompt.SecretRequest) (secret.Secret, error)
 	case <-ctx.Done():
 		st.endedOnce.Do(func() { close(st.ended) })
 		if !st.answerDespiteCancel {
-			return secret.Secret{}, prompt.ErrCancelled
+			return false
 		}
+	}
+	return true
+}
+
+func (b blockingBackend) Secret(req prompt.SecretRequest) (secret.Secret, error) {
+	if !b.hold(req.Name) || b.st.userCancels {
+		return secret.Secret{}, prompt.ErrCancelled
+	}
+	if b.st.typed != nil {
+		return secret.New(req.Name, []byte(*b.st.typed)), nil
 	}
 	return secret.New(req.Name, []byte("TESTSECRET_mcp_dialog_"+req.Name)), nil
 }
 
-func (blockingBackend) Choose(string, []string, int) (int, error) { return 0, nil }
-func (blockingBackend) Confirm(string) (bool, error)              { return true, nil }
+func (b blockingBackend) Choose(string, []string, int) (int, error) {
+	if b.st.chooseBlocks && !b.hold("choose") {
+		return 0, prompt.ErrCancelled
+	}
+	return 0, nil
+}
+func (blockingBackend) Confirm(string) (bool, error) { return true, nil }
 func (blockingBackend) Passphrase(prompt.PassphraseRequest) (secret.Secret, error) {
 	return secret.Secret{}, prompt.ErrNoTerminal
 }
@@ -186,44 +213,48 @@ func notClosed(t *testing.T, ch <-chan struct{}, what string) {
 	}
 }
 
-// S6.1: a client that cancels the call closes the dialog, and nothing is
-// stored, granted or audited as a capture or a grant afterwards.
-func TestMCPCancelClosesTheDialogAndStoresNothing(t *testing.T) {
+// S6.1: a client that cancels the call closes a permission dialog (the name
+// is already stored), and nothing is granted or audited as a grant afterwards.
+// The SAVE form of a new name is the one dialog that outlives its call
+// (request_cancel_test.go).
+func TestMCPCancelClosesThePermissionDialogAndGrantsNothing(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		answers bool
 	}{{"dialog ends with the call", false}, {"user answers as the call is cancelled", true}} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := newWorld(t)
+			w.setSecret("A", "TESTSECRET_stored_A", "--global")
 			t.Chdir(w.outside)
 			before := w.snapshot()
 			grantsBefore := w.grantsState()
 			b := newBlocking()
+			b.st.chooseBlocks = true
 			b.st.answerDespiteCancel = tc.answers
 			useBlocking(t, b)
 			s := w.startMCP()
 
 			s.send(requestCall(10, "A", ""))
-			if got := waitChan(t, b.st.opened, "the dialog"); got != "A" {
-				t.Fatalf("dialog for %q", got)
+			if got := waitChan(t, b.st.opened, "the dialog"); got != "choose" {
+				t.Fatalf("dialog %q", got)
 			}
 			s.send(cancelCall(10))
 			waitChan(t, b.st.ended, "the dialog ending with the call")
 			// finish() only waits for the server loop to stop, not for an
 			// in-flight handler. So wait for the dialog call to return to the
 			// handler, then for a ping answered after it, before asserting
-			// that nothing was stored.
+			// that nothing was granted.
 			waitChan(t, b.st.returned, "the dialog call returning")
 			s.barrier(11)
 			out, errs := s.finish()
 
 			if w.snapshot() != before {
-				t.Fatal("a cancelled request stored a value")
+				t.Fatal("a cancelled request changed the stored values")
 			}
 			if w.grantsState() != grantsBefore {
 				t.Fatal("a cancelled request created a grant")
 			}
-			if w.auditHas(`"event":"capture"`) || w.auditHas(`"event":"grant"`) {
+			if len(w.captures()) != 0 || w.auditHas(`"event":"grant"`) {
 				t.Fatalf("a cancelled request was audited as a capture or grant: %s", w.auditText())
 			}
 			if w.auditHas(`"outcome":"issued"`) {

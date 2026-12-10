@@ -1,0 +1,90 @@
+# Feature: stop asking the user to store credentials they already gave
+
+Status: approved 2026-12-09 ("Plan completo"). Branch feat/repeat-requests.
+Problem: agents ask the user to store a credential again. Evidence from the maintainer's vault: the agent asked for
+`TEC5_DEV_DOKPLOY_URL`/`_API_KEY` (names from the tec5-infra skill) while `DOKPLOY_URL`/`DOKPLOY_API_KEY` were stored,
+so the vault opened the SAVE form; `internal` refusals carry no op or cause, so they cannot be diagnosed.
+
+## Specs
+
+- S1. SAVE dialog shows similar stored names. When `secret_request` opens the form for names that do not resolve from
+  the cwd, each such name lists the stored names visible from the cwd (global layer and this repository's layer only,
+  never another project's) that look similar: compared case-insensitively on `_`-separated tokens, two names are
+  similar when one name's tokens are a suffix of the other's (`DOKPLOY_URL` and `TEC5_DEV_DOKPLOY_URL`) or both end
+  with the same two tokens (`DEV_DOKPLOY_URL` and `PROD_DOKPLOY_URL`); a name is never similar to itself; at most 3
+  per name, sorted. The form adds one line per name that has any, exactly:
+  EN `Already stored with a similar name: DOKPLOY_URL (global). If it is the same credential, cancel and tell the agent to use that name.`
+  ES `Ya guardado con un nombre parecido: DOKPLOY_URL (global). Si es la misma credencial, cancelá y decile al agente que use ese nombre.`
+  (several names joined with `, `, each with its layer label as `list` shows it). No line when there is none: the
+  form is byte-identical to today's.
+- S2. The agent learns it. When that form is cancelled or declined, the `user_declined` refusal message ends with
+  `; similar stored names: DOKPLOY_URL, DOKPLOY_API_KEY` (names only, sorted, deduplicated). Without similar names the
+  refusal is unchanged.
+- S3. Skill (internal/hosts/skill/SKILL.md): before `secret_request`, call `secret_list` and reuse a stored name for
+  the same credential even when another skill or document suggests a different name; if unsure, ask the user which
+  stored name to use. After `internal` or `vault_locked`, call `secret_list` before asking the user to store anything:
+  a failed or cancelled call never removes a stored value. On a `user_declined` that names similar stored names, ask
+  the user whether to use them.
+- S4. Diagnosis. Every refusal audit record carries the operation in `detail` as `op: <op>` (request, list, exec,
+  check, manage, grant, ...), and an `internal` refusal also its cause: `op: request; cause: cancelled` with cause one
+  of `cancelled` (the call ended before the user answered), `no_dialog`, `busy`, `error`. Never a value or a path.
+- S5. Typed input is not lost. When the caller cancels `secret_request` while its SAVE form is open, the form stays
+  open; if the user submits it, the values are stored (no grant is created) and audited as `capture` with detail
+  `stored after the call ended`; the next call finds them. If the user cancels, nothing is stored. The call's own
+  answer stays the existing cancelled `internal` refusal.
+- S6. Unchanged: names that resolve get the permission grid as today; no value ever reaches the agent; leak battery
+  covers the new dialog line, refusal text and audit detail.
+
+- S7. Naming convention, `docs/NAMING.md` (linked from README, SKILL.md and CLI.md `set`): names are UPPER_SNAKE
+  (`A-Z`, `0-9`, `_`). When a program reads a fixed variable, use that name (`GITHUB_TOKEN`, `AWS_ACCESS_KEY_ID`).
+  Otherwise `SERVICE_INSTANCE_DATA`: the service first, then the instance only when there is more than one (an
+  environment, organization or host written as one token: `DOKPLOY_TEC5DEV_URL`, `SSH_TEC5DEV_USER`), then the data
+  from this list: `URL`, `HOST`, `PORT`, `USER`, `PASSWORD`, `TOKEN`, `API_KEY`, `KEY`, `SECRET`, `ID`, `EMAIL`.
+  Every secret gets a description naming the service, the instance and the account (`Dokploy tec5 dev: API key of
+  user deploy`). Examples include the maintainer's Dokploy and SSH cases.
+- S8. Skill: build new names with S7 and always send a description in `secret_request`; S3 still wins (reuse a
+  stored name before inventing one).
+- S9. Save warning. The SAVE form adds one line per new name that is not UPPER_SNAKE with at least two tokens, exactly
+  EN `This name does not follow the naming convention (SERVICE_INSTANCE_DATA, see docs/NAMING.md).`
+  ES `Este nombre no sigue la convención de nombres (SERVICIO_INSTANCIA_DATO, ver docs/NAMING.md).`
+  and `set` prints the EN line on stderr as `warning: …`; it never blocks. No line for a conforming name.
+- S10. `qbit-vault rename OLD NEW [--global|--project] [--yes]`: user-only (pre-bash hook denies it; no MCP tool),
+  renames a record in its layer keeping value, metadata, previous value and aliases; its grants are dropped (they
+  are bound to the name) and the JSON carries `grants_dropped`; NEW must be a valid name not used by a secret or
+  alias in that layer (`NEW already exists in <layer>`); asks `Rename OLD to NEW in <layer>? Its permissions end.`
+  unless `--yes`; audited `rename` with detail `OLD -> NEW`; syncs as a change of the record; one locked write.
+- S11. Aliases. `qbit-vault alias NAME ALIAS [--global|--project]` and `qbit-vault unalias ALIAS`: user-only. An
+  alias is another name of one record in the same layer; it cannot equal a secret or alias name in that layer, and
+  the name rules for injected variables apply to it. Everywhere a name is accepted (`secret_request`, `secret_exec`,
+  `secret_check`, `list` resolve, `exec --secret`), an alias resolves to its record; `exec` injects the value under
+  the name the caller asked for (the alias). Grants belong to the record, so a grant given through the alias or the
+  name covers both. `list` and `describe` show a record's aliases; `rm` removes them; `rename` keeps them; export,
+  import and sync carry them. Audit records name what the caller asked for and the record name.
+- S12. MCP results of next-step refusals are not errors. A tool result whose broker answer is a refusal of type
+  `grant_required` or `unknown_secret` carries `isError: false` (the text is unchanged: `ok:false` with the typed
+  refusal and its hint); every other refusal, an invalid request and a panic keep `isError: true`. CONTRACT.md says so
+  in the MCP section, with a capability row `next_step_not_error: 1`, so hosts stop showing these as failures.
+
+## Tasks
+
+| ID | Title | Specs | Route | Risk | Commit |
+| --- | --- | --- | --- | --- | --- |
+| T1 | Similar names in the SAVE form and the declined refusal, EN/ES, docs | S1, S2, S6 | worker | 2 | 752ad2d |
+| T2 | Skill rules | S3 | inline | 3 | c3279ea |
+| T3 | Refusal op/cause in the audit | S4 | worker | none | aa68f90 |
+| T4 | Keep the SAVE form alive after a cancelled call | S5, S6 | worker | 1, 2 | 7e1336d |
+| T5 | NAMING.md + skill convention rules | S7, S8 | inline | 3 | |
+| T6 | `rename` command | S10 | worker | 1, 3 | |
+| T7 | Save warning for non-conforming names | S9 | worker | none | |
+| T8 | Aliases (vault body, resolve, exec name, list/describe, rm/rename, export/import/sync) | S11 | worker | 1, 2, 3 | |
+| T9 | MCP isError false for grant_required and unknown_secret | S12 | worker | 3 | |
+
+## Log
+
+- L1. User (Spanish, verbatim): "algo que note y no puedo solucionar hace rato es que el agente se olvida y me vuelve a pedir para guardar en el vault credenciales que en su momento ya les pase. no se si es error del agente o del vault" and "es como que nunca le hubiese pasado. me vuelve a pedir para almacenarla. me paso con dokploy dev y credenciales ssh que ya se los habia pasado". Chosen: "Plan completo (recomendado)".
+- L2. Evidence (audit, names only): vault created 2026-12-06 22:10; no SSH name ever stored in it; DOKPLOY_* stored 12-09 08:27, TEC5_DEV_DOKPLOY_* asked and stored 19:32; `internal` refusals at 12-07 23:12 (x3), 12-09 17:13, 19:29 without op. Claude Code has no per-request timer for stdio MCP servers, so the "longer timeout" option was dropped.
+- L3. 2026-12-09. T1 752ad2d (similar names sorted; a one-token stored name such as `URL` counts as a suffix), T3 aa68f90 (no_dialog detected by message until a dedicated hint exists), T2 c3279ea inline.
+- L4. 2026-12-09. User: "ok, lo de la mejora de los nombres de las variables me parece genial, deberia seguir una norma, criterio o convencion para evitar que el agente no encuentre o duplique credenciales. ya que que te vuelva a pedir credenciales o secretos que ya le pasaste es muy tedioso". Answers: format "SERVICIO_INSTANCIA_DATO (recomendado)"; enforcement "Regla en la skill, Aviso del vault al guardar, Alias de nombres, Documento de convención"; migration "Te paso los comandos y vos renombrás"; rename "Sí: `rename VIEJO NUEVO` (recomendado)"; alias injection "Con el nombre pedido (recomendado)"; Dokploy same instance: "No sé" — secret_check: DOKPLOY_URL (19 chars) and TEC5_DEV_DOKPLOY_URL (15) differ, API keys differ: two instances.
+- L5. 2026-12-09. User (screenshot of a red "Failed" secret_check result with grant_required): "esto tambien quiero que lo soluciones, cada vez que ejecuta tira ese failed". Chosen: "Los que indican el próximo paso (recomendado)".
+- L6. 2026-12-09. Independent verifier on T1-T4: S1, S2, S4, S6 met. S5 BLOCKER: request.go checks which names exist before taking the dialog turn, so a retry sent while a detached form is open opens a second SAVE form and then fails with internal 'changed while it was being asked'; fix by re-resolving after the turn. Latent hang: a failure building the detached backend (request.go ~279) returns without det.done(), so mcp never exits. Advisories: CLI (by user) refusals have no op; a failed detached store drops input silently; signals during shutdown are swallowed. Fix as T4b after T7 (same file).
+- L7. 2026-12-09. User: "si son 2 instancias distintas dejala, porque hoy tec5 tiene 2 dokploy prod y dev. tambien yo tengo el mio qbitdev". Decision: no migration of the stored Dokploy names; three instances exist (tec5 prod, tec5 dev, qbitdev).

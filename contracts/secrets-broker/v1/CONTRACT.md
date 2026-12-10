@@ -56,6 +56,10 @@ Request, several fields in one prompt:
 
 Behavior: the broker opens **one user-facing prompt** (host UI or native) for all fields. A field whose name resolves for `cwd` is shown as *already stored* and gets no box; every other field gets a box (masked for `secret`, visible for `text`). The prompt asks the layer once for the new values (when `cwd` is in a repository) and one scope for all fields, offering only scopes every field allows (a `sensitive` one limits all to `once`). It is all-or-nothing: a blank box, a cancel or a timeout stores nothing and grants nothing. On confirmation every new value is stored and every field's record is granted with the chosen scope. The model is not told which fields were already stored. A name in its cooldown makes the whole request `rate_limited` (naming it); a decline starts the cooldown for every name in the request. With sync enabled the broker pulls first (bounded, `REMOTE_SYNC.md` § 7.1), so a secret stored on another machine is found.
 
+Similar stored names: for each new field the form lists the stored names that look like it, so the user can cancel when it is the same credential under another name. Two names are similar when, compared case-insensitively on their `_`-separated tokens, one's tokens are a suffix of the other's (`DOKPLOY_URL` and `TEC5_DEV_DOKPLOY_URL`) or both end with the same two tokens (`DEV_DOKPLOY_URL` and `PROD_DOKPLOY_URL`); a name is never similar to itself; at most 3 per field, sorted. Only names `cwd` resolves are considered (the global layer and this repository's project layer, never another project's). The form adds the line `Already stored with a similar name: DOKPLOY_URL (global). If it is the same credential, cancel and tell the agent to use that name.` (Spanish `Ya guardado con un nombre parecido: DOKPLOY_URL (global). Si es la misma credencial, cancelá y decile al agente que use ese nombre.`; several names are joined with `, ` and each carries its layer as `list` shows it, `global` or `project <label>`); no similar name, no line, and the form is the one it always was. A field that resolves gets the permission grid as before, with no such line. When the request is declined or cancelled, the `user_declined` message ends with `; similar stored names: DOKPLOY_API_KEY, DOKPLOY_URL` (names only, deduplicated, sorted, across all fields; never a value, a layer or a project); without similar names the message is unchanged. The names are the ones `list` already shows the agent.
+
+Cancelled while the form is open: when the caller cancels the call while the SAVE form (the values of fields whose name does not resolve) is open, a broker that outlives its calls (the MCP server, not the one-shot `qbit-vault broker`) leaves the form open on its own, until the user answers it or the dialog timeout ends it. The call itself is answered at once with the retryable `internal` refusal for a cancelled call (below), and its audit `cause` is `cancelled`. If the user submits the form, the values are stored under the same checks as a live call (trimmed, not empty, size limit, the review and same-value questions), never replacing: a name stored meanwhile is skipped and the others are still stored. No grant is created and no prompt token is issued, so the agent's next call finds the names stored and asks for the permission as for any stored name. The store is audited as a `capture` (`by: agent`) whose `detail` is `stored after the call ended`, with the names and the layer. If the user cancels the form or the timeout ends it, nothing is stored. Permission dialogs (names already stored) and the unlock dialog still end with the call, and so does a form shown on the terminal backend, which shares its screen with the host that cancelled.
+
 Same-value warning (issue #62): after every box is typed and before anything is stored, if a typed value equals the value of another secret in the layer it will be saved in, or another box of the same prompt, the user is asked once (one dialog for the whole form, naming the secrets, never a value or a length) whether to save anyway. Declining is declining the request: `user_declined`, nothing stored or granted, the cooldown above. The model is not told which secret matched.
 
 Response:
@@ -304,7 +308,7 @@ Response:
   "layers": ["global","project"],
   "prompt_backends": ["pi-ui","osascript","powershell","zenity","kdialog","tty"],
   "field_kinds": ["secret","text"], "max_fields": 8,
-  "keychain": "secret-service", "streaming": true, "sync": false, "refusal_hints": 1, "dialog_locale": 1, "secret_check": 1, "value_revert": 1, "last_use": 1, "secret_files": 1, "all_projects_scope": 1 }
+  "keychain": "secret-service", "streaming": true, "sync": false, "refusal_hints": 1, "dialog_locale": 1, "secret_check": 1, "value_revert": 1, "last_use": 1, "secret_files": 1, "all_projects_scope": 1, "next_step_not_error": 1 }
 ```
 
 `refusal_hints: 1` is a capability row (additive, same major): the broker puts a `hint` on every refusal (and a `rule` on `dump_command`), see § Refusals. A host that does not find the row must not depend on those fields. The `capabilities` version string is unchanged.
@@ -322,6 +326,8 @@ Response:
 `dialog_locale: 1` is a capability row (additive, same major, issue #63): `request`, `list`, `exec`, `manage` and `check` accept the optional `locale` field below. A host that does not find the row must not send it (an older broker refuses an unknown field). The `capabilities` version string stays `1.1`.
 
 `all_projects_scope: 1` is a capability row (additive, same major): the scope `all_projects` exists (`grant`, `list.grant`, `policy.scopes`). A host that does not find the row must not send it (an older broker answers `invalid request: scope` or `invalid request: suggested_scope`). The `capabilities` version string stays `1.1`. `policy.scopes` is not filtered per client: a host with a closed enum reads the row first. `list.grant` for an applicable grant is `{ "scope": "all_projects", "expires_at": null }`.
+
+`next_step_not_error: 1` is a capability row (additive, same major): the MCP server answers a refusal of type `grant_required` or `unknown_secret` as a tool result with `isError: false` (§ MCP tool results). Nothing else changes: the text is the same JSON, `ok` is still `false`, and the refusal is still typed. A host that does not find the row (an older server marks every refusal as an error result) reads `ok` and `refusal.type` from the text, as it always could. The `capabilities` version string stays `1.1`.
 
 ## Previous value
 
@@ -348,7 +354,7 @@ A refusal is `{ "ok": false, "refusal": { "type": "<type>", "name": "<secret nam
 | --- | --- | --- | --- |
 | `grant_required` | `exec` or `check` references a name with no active grant. When a grant exists but does not apply (another directory, or an earlier value) the `message` says so, e.g. `NAME has a project grant for another directory; call secret_request` | yes | Open the grant prompt; retry once |
 | `unknown_secret` | `exec`, `check` or `manage` references a name that does not resolve from `cwd` (in neither this project nor global) | yes | Model should call `request` |
-| `user_declined` | User cancelled the prompt | no (60 s cooldown) | Tell the model the user declined; do not re-ask |
+| `user_declined` | User cancelled the prompt. For a `request` whose form listed similar stored names, the `message` ends with `; similar stored names: A, B` (names only, sorted) | no (60 s cooldown) | Tell the model the user declined; do not re-ask; when it names similar stored names, ask the user whether to use them |
 | `rate_limited` | Re-request inside the cooldown | no | Back off |
 | `reason_too_vague` | `request.reason` fails the heuristic | yes | Model rephrases with a concrete reason |
 | `invalid_name` | Name fails the regex, or appears twice in `fields` | no | Fix the name |
@@ -364,6 +370,10 @@ A refusal is `{ "ok": false, "refusal": { "type": "<type>", "name": "<secret nam
 | `internal` | Anything else | maybe | Message never contains values |
 
 Messages MUST be built from the secret **name** and fixed strings only.
+
+### MCP tool results
+
+Over MCP the tool result's text is the broker's JSON, byte for byte. The result's `isError` flag is `true` for every refusal, for an `invalid request` and for an internal failure (a panic is the `internal` refusal), **except** a refusal of type `grant_required` or `unknown_secret`: those two tell the agent its next step (`secret_request`), not that the call failed, so their result carries `isError: false` and hosts do not show them as failures. The answer is still `{ "ok": false, "refusal": { ... } }`, and a client decides on `ok` and `refusal.type`, never on `isError` alone. A successful answer carries `isError: false`. `capabilities` announces this with the row `next_step_not_error: 1`. The CLI (`broker --op`, `--json`) has no result flag and is unchanged.
 
 ### Optional refusal fields: `rule`, `hint`, `segment`
 

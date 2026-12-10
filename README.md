@@ -189,6 +189,7 @@ Do not report a vulnerability in a public issue: use [private vulnerability repo
 | --- | --- |
 | [docs/INSTALL.md](docs/INSTALL.md) | Install, upgrade, what `init` does step by step, several machines, uninstall |
 | [docs/CLI.md](docs/CLI.md) | Every command, flag and exit code, and the TUI |
+| [docs/NAMING.md](docs/NAMING.md) | How to name secrets so agents find them instead of asking again |
 | [docs/AGENT_INTEGRATIONS.md](docs/AGENT_INTEGRATIONS.md) | MCP server, skill, hooks and capture path per agent |
 | [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) | Assets, attackers, leak paths, controls, residual risk |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Components, data flows, process model, decisions |

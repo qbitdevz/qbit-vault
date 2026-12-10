@@ -76,19 +76,52 @@ func responseExit(out []byte) int {
 // cliBackend implements broker.Backend with the command code. Each call gets
 // its own globals bound to the envelope's session; layers and grants are
 // resolved from the envelope's cwd, never the process one.
-type cliBackend struct{ g *globals }
+//
+// detach is set only by a server that outlives its calls (the MCP server); a
+// one-shot process (`broker`) leaves it nil and a cancelled call ends its
+// dialogs.
+type cliBackend struct {
+	g      *globals
+	detach *detacher
+}
 
 // Refused audits a refusal answered over the broker or MCP exactly like a CLI
 // refusal (cli.go): event `refusal`, the reason code, the secret name when
 // the refusal carries a valid one, and the envelope's session. The actor is
-// the agent's host, not the user at a keyboard. Never the command, the
-// reason or any value; an audit failure changes nothing (best effort).
+// the agent's host, not the user at a keyboard. `detail` is `op: <op>` (the
+// envelope's op, already validated against the contract's list) and, for an
+// `internal` refusal, `; cause: <cause>` (internalCause), so a refusal that
+// carries no reason on the wire can still be diagnosed. Never the command,
+// the reason, the message or any value; an audit failure changes nothing
+// (best effort).
 func (b *cliBackend) Refused(e broker.Envelope, rf refusal.Refusal) {
-	r := audit.Record{Event: audit.EventRefusal, Session: e.Session, By: "agent", Refusal: string(rf.Type)}
+	r := audit.Record{Event: audit.EventRefusal, Session: e.Session, By: "agent", Refusal: string(rf.Type), Detail: "op: " + e.Op}
+	if rf.Type == refusal.Internal {
+		r.Detail += "; cause: " + internalCause(rf)
+	}
 	if rf.Name != nil {
 		r.Names = []string{*rf.Name}
 	}
 	_ = audit.Append(b.g.Home(), r)
+}
+
+// internalCause names why an `internal` refusal was answered, from the fixed
+// markers the command code puts on it (never from free text): `cancelled`
+// (the call ended before the user answered, errCallCancelled), `busy` (the
+// vault lock was held, mapErr), `no_dialog` (nobody could be asked, the
+// msgNoPrompt refusals) and `error` for everything else, including a bare
+// internal from an error that was not a refusal.
+func internalCause(rf refusal.Refusal) string {
+	switch {
+	case rf.Hint == refusal.HintCancelled:
+		return "cancelled"
+	case rf.Hint == refusal.HintBusy:
+		return "busy"
+	case rf.Message == msgNoPrompt:
+		return "no_dialog"
+	default:
+		return "error"
+	}
 }
 
 // bound is hot plus a pull first: it is what the operations that read for

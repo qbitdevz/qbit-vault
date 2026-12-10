@@ -210,7 +210,7 @@ func inputSchema[In any](bound func(props map[string]*jsonschema.Schema)) *jsons
 }
 
 // handler turns the tool input into an envelope for op and answers with the
-// broker's JSON as text, an error result when it is a refusal.
+// broker's JSON as text, an error result when it is a refusal other than a next-step one (isErrorResult).
 func handler[In any](b broker.Backend, o Options, op string) sdk.ToolHandlerFor[In, any] {
 	return func(ctx context.Context, req *sdk.CallToolRequest, in In) (res *sdk.CallToolResult, _ any, _ error) {
 		// A panic must not kill the server or print a trace: answer the
@@ -228,12 +228,33 @@ func handler[In any](b broker.Backend, o Options, op string) sdk.ToolHandlerFor[
 			ctx = context.WithValue(ctx, ownerKey{}, req.Session)
 		}
 		out := broker.Handle(ctx, envelope(o, op, in), b, broker.TransportModel)
-		var ok struct {
-			OK bool `json:"ok"`
-		}
-		_ = json.Unmarshal(out, &ok)
-		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: string(out)}}, IsError: !ok.OK}, nil, nil
+		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: string(out)}}, IsError: isErrorResult(out)}, nil, nil
 	}
+}
+
+// isErrorResult is whether the broker's answer is marked as an error result:
+// every refusal is, except the two that name the next step the agent takes
+// (grant_required: call secret_request; unknown_secret: call secret_request),
+// which hosts must not show as a failure (CONTRACT.md § MCP tool results,
+// capability row next_step_not_error). An answer that cannot be read stays an
+// error. The text is the same either way.
+func isErrorResult(answer []byte) bool {
+	var a struct {
+		OK      bool `json:"ok"`
+		Refusal *struct {
+			Type refusal.Type `json:"type"`
+		} `json:"refusal"`
+	}
+	if json.Unmarshal(answer, &a) != nil {
+		return true
+	}
+	if a.OK {
+		return false
+	}
+	if a.Refusal != nil && (a.Refusal.Type == refusal.GrantRequired || a.Refusal.Type == refusal.UnknownSecret) {
+		return false
+	}
+	return true
 }
 
 // progressText is what a waiting call reports, by op. request and manage
