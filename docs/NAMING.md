@@ -29,6 +29,14 @@ be predictable: two agents that never talked should pick the same name for the s
 | SSH to the Tec5 development host | `SSH_TEC5DEV_HOST`, `SSH_TEC5DEV_USER`, `SSH_TEC5DEV_KEY` |
 | A single Postgres | `POSTGRES_URL` |
 
+## SSH keys
+
+An SSH key pair is two entries: `SSH_<HOST>_KEY` (the private key, a secret) and `SSH_<HOST>_KEY_PUB` (the public key
+line, a `text` entry), next to `SSH_<HOST>_HOST` and `SSH_<HOST>_USER`. `qbit-vault ssh-keygen SSH_TEC5DEV_KEY`
+generates the pair inside the vault and stores both under those names (`_PUB` is always appended to the name you
+give, so the name may have at most 60 characters); the private key is never written to disk, only to the vault.
+Use it as a file: `qbit-vault exec --secret-file KEY=SSH_TEC5DEV_KEY -- ssh -i "$KEY" user@host`.
+
 ## Reuse before you name
 
 Before asking for a new secret, list what is stored (`qbit-vault list`, or `secret_list` for an agent). A stored name

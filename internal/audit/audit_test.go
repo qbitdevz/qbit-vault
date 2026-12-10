@@ -608,8 +608,11 @@ func TestUnknownEvent(t *testing.T) {
 	if !ValidEvent(EventAlias) || EventAlias != "alias" || !ValidEvent(EventUnalias) || EventUnalias != "unalias" {
 		t.Error("alias and unalias are not valid")
 	}
-	if len(events) != 24 {
-		t.Fatalf("%d events, want 24", len(events))
+	if !ValidEvent(EventSSHKeygen) || EventSSHKeygen != "ssh-keygen" {
+		t.Error("ssh-keygen is not valid")
+	}
+	if len(events) != 25 {
+		t.Fatalf("%d events, want 25", len(events))
 	}
 }
 
