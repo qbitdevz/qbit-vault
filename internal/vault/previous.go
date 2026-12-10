@@ -153,7 +153,10 @@ func (v *Vault) RevertWithGrants(layer Layer, name string, ed GrantsEditor) (Gra
 	if err := checkLayer(layer); err != nil {
 		return GrantsResult{}, err
 	}
-	var res GrantsResult
+	var (
+		res     GrantsResult
+		aliases []string
+	)
 	id := ""
 	err := v.locked(true, func() error {
 		if err := v.mutateLocked(func(b *body) error {
@@ -165,6 +168,7 @@ func (v *Vault) RevertWithGrants(layer Layer, name string, ed GrantsEditor) (Gra
 			if !ok {
 				return withName(ErrNotFound, name)
 			}
+			aliases = w.Aliases
 			if w.Previous == nil {
 				return withName(ErrNoPrevious, name)
 			}
@@ -179,7 +183,7 @@ func (v *Vault) RevertWithGrants(layer Layer, name string, ed GrantsEditor) (Gra
 		}
 		var err error
 		res, err = v.editGrantsLocked(ed, func(ed GrantsEditor, body []byte) ([]byte, int, error) {
-			return ed.DropRecord(body, name, layer.Key())
+			return dropNames(ed, body, append([]string{name}, aliases...), layer.Key())
 		})
 		return err
 	})

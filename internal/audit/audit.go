@@ -43,6 +43,8 @@ const (
 	EventEdit      = "edit"
 	EventRelink    = "relink"
 	EventRename    = "rename"
+	EventAlias     = "alias"
+	EventUnalias   = "unalias"
 	EventLink      = "link"
 	EventRekey     = "rekey"
 	EventRestore   = "restore"
@@ -57,7 +59,7 @@ const (
 
 var events = []string{
 	EventInit, EventCapture, EventGrant, EventExec, EventManage, EventRefusal,
-	EventRevoke, EventRm, EventMv, EventEdit, EventRelink, EventRename, EventLink, EventRekey,
+	EventRevoke, EventRm, EventMv, EventEdit, EventRelink, EventRename, EventAlias, EventUnalias, EventLink, EventRekey,
 	EventRestore, EventUninstall, EventWarning, EventPrompt, EventRemote, EventExport, EventUnlock, EventCheck,
 }
 

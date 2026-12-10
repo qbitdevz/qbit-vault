@@ -1,12 +1,15 @@
 package vault
 
-// nameTakenIn reports whether name is already used in secrets, one layer's
-// map. It is the one place that decides a name is taken: rename uses it, and
-// the aliases of a record (odd/tasks/repeat-requests.md S11, T8) must be
-// checked here too, so a name used by a secret or by an alias is refused.
+// nameTakenIn reports whether name is already used in one layer's records: by
+// a secret or by an alias of any record (even one two records claim: it is
+// taken, resolution answers nothing). It is the one place that decides a name
+// is taken: rename, the creation of a secret, AddAlias and a move all ask it
+// (odd/tasks/repeat-requests.md S11).
 func nameTakenIn(secrets map[string]wireRecord, name string) bool {
-	_, ok := secrets[name]
-	return ok
+	if _, ok := secrets[name]; ok {
+		return true
+	}
+	return aliasClaimed(secrets, name)
 }
 
 // NameTaken reports whether name is used by a record in layer.
@@ -28,8 +31,7 @@ func (v *Vault) NameTaken(layer Layer, name string) (bool, error) {
 // RenameWithGrants renames the record oldName of layer to newName in one
 // locked write, then drops the grants of oldName in the same operation (vault
 // first, then grants). The record keeps its value, metadata, creation time and
-// previous value (and, once records have them, its aliases: they travel in
-// the wire record). It gets a new id, so no grant of the old record can apply
+// previous value and its aliases (they travel in the wire record). It gets a new id, so no grant of the old record can apply
 // to it even if the grants write is interrupted. newName must not be used in
 // the layer (ErrExists), which includes renaming a name to itself.
 //
@@ -46,7 +48,10 @@ func (v *Vault) RenameWithGrants(layer Layer, oldName, newName string, ed Grants
 	if err := checkLayer(layer); err != nil {
 		return GrantsResult{}, err
 	}
-	var res GrantsResult
+	var (
+		res     GrantsResult
+		aliases []string
+	)
 	err := v.locked(true, func() error {
 		if err := v.mutateLocked(func(b *body) error {
 			if err := b.writable(layer); err != nil {
@@ -58,8 +63,9 @@ func (v *Vault) RenameWithGrants(layer Layer, oldName, newName string, ed Grants
 				return withName(ErrNotFound, oldName)
 			}
 			if nameTakenIn(secrets, newName) {
-				return withName(ErrExists, newName)
+				return ExistsError{Name: newName}
 			}
+			aliases = w.Aliases
 			w.ID = newRecordID()
 			secrets[newName] = w
 			delete(secrets, oldName)
@@ -69,7 +75,7 @@ func (v *Vault) RenameWithGrants(layer Layer, oldName, newName string, ed Grants
 		}
 		var err error
 		res, err = v.editGrantsLocked(ed, func(ed GrantsEditor, body []byte) ([]byte, int, error) {
-			return ed.DropRecord(body, oldName, layer.Key())
+			return dropNames(ed, body, append([]string{oldName}, aliases...), layer.Key())
 		})
 		return err
 	})

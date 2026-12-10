@@ -605,8 +605,11 @@ func TestUnknownEvent(t *testing.T) {
 	if !ValidEvent(EventRename) || EventRename != "rename" {
 		t.Error("rename is not valid")
 	}
-	if len(events) != 22 {
-		t.Fatalf("%d events, want 22", len(events))
+	if !ValidEvent(EventAlias) || EventAlias != "alias" || !ValidEvent(EventUnalias) || EventUnalias != "unalias" {
+		t.Error("alias and unalias are not valid")
+	}
+	if len(events) != 24 {
+		t.Fatalf("%d events, want 24", len(events))
 	}
 }
 

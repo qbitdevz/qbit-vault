@@ -152,17 +152,22 @@ func (v *Vault) Put(layer Layer, name string, rec Record) error {
 		if err := b.writable(layer); err != nil {
 			return err
 		}
-		putIn(b.secrets(layer, true), name, rec, true)
-		return nil
+		return putIn(b.secrets(layer, true), name, rec, true)
 	})
 }
 
 // putIn stores rec under name in secrets, keeping the CreatedAt of a record
 // it replaces. The record keeps its ID only when keepID is set and rec
 // carries the ID of the record being replaced (a metadata edit); a new
-// record or a replaced value gets a fresh one.
-func putIn(secrets map[string]wireRecord, name string, rec Record, keepID bool) {
+// record or a replaced value gets a fresh one. A record that is replaced keeps
+// its aliases and rec.Aliases is ignored: a value or a metadata change never
+// adds or removes a name (AddAlias and RemoveAliasWithGrants do). A new record
+// cannot take a name that is an alias in the layer: ErrExists, nothing stored.
+func putIn(secrets map[string]wireRecord, name string, rec Record, keepID bool) error {
 	old, existed := secrets[name]
+	if !existed && aliasClaimed(secrets, name) {
+		return ExistsError{Name: name}
+	}
 	keep := keepID && existed && old.ID != "" && rec.ID == old.ID
 	if !keep {
 		rec.ID = newRecordID()
@@ -173,6 +178,7 @@ func putIn(secrets map[string]wireRecord, name string, rec Record, keepID bool) 
 		rec.CreatedAt = old.CreatedAt
 	}
 	w := toWire(rec)
+	w.Aliases = old.Aliases
 	switch {
 	case existed && keep:
 		w.Previous = old.Previous // a metadata edit never touches it
@@ -180,6 +186,7 @@ func putIn(secrets map[string]wireRecord, name string, rec Record, keepID bool) 
 		w.Previous = previousAfterReplace(old, w, ts)
 	}
 	secrets[name] = w
+	return nil
 }
 
 // Remove deletes name from layer.
@@ -211,9 +218,24 @@ func moveIn(b *body, name string, from, to Layer, overwrite bool) error {
 		return err
 	}
 	dst := b.secrets(to, true)
-	if _, exists := dst[name]; exists && !overwrite {
+	_, exists := dst[name]
+	if (exists && !overwrite) || (!exists && aliasClaimed(dst, name)) {
 		b.dropEmptyProject(to)
-		return withName(ErrExists, name)
+		return ExistsError{Name: name}
+	}
+	// The record brings its aliases: none may be a name or an alias of the
+	// target layer (the record it overwrites goes, with its aliases).
+	rest := make(map[string]wireRecord, len(dst))
+	for n, r := range dst {
+		if n != name {
+			rest[n] = r
+		}
+	}
+	for _, a := range w.Aliases {
+		if a == name || nameTakenIn(rest, a) {
+			b.dropEmptyProject(to)
+			return ExistsError{Name: a}
+		}
 	}
 	dst[name] = w
 	delete(src, name)
@@ -221,7 +243,9 @@ func moveIn(b *body, name string, from, to Layer, overwrite bool) error {
 	return nil
 }
 
-// Resolve finds name for cwd: the project of cwd first, then global.
+// Resolve finds name for cwd: the project of cwd first, then global. In each
+// layer name is a secret or an alias of one (aliases.go); the Record answered
+// carries the name of the record itself in Name, whatever was asked.
 func (v *Vault) Resolve(name, cwd string) (Record, Layer, error) {
 	if err := checkName(name); err != nil {
 		return Record{}, Layer{}, err
@@ -237,19 +261,19 @@ func (v *Vault) Resolve(name, cwd string) (Record, Layer, error) {
 	err2 := v.read(func(b *body) error {
 		if layer.Project {
 			if p := b.Projects[layer.Root]; p != nil {
-				if w, ok := p.Secrets[name]; ok {
+				if own, w, ok := lookupIn(p.Secrets, name); ok {
 					if b.pausedRoot(layer.Root) {
 						// Never the global value instead: it is not the one
 						// this repository's project meant.
 						return withName(ErrPaused, name)
 					}
-					rec, found = fromWire(name, w), Layer{Project: true, Root: layer.Root, Label: p.Label}
+					rec, found = fromWire(own, w), Layer{Project: true, Root: layer.Root, Label: p.Label}
 					return nil
 				}
 			}
 		}
-		if w, ok := b.Global[name]; ok {
-			rec, found = fromWire(name, w), Global()
+		if own, w, ok := lookupIn(b.Global, name); ok {
+			rec, found = fromWire(own, w), Global()
 			return nil
 		}
 		return withName(ErrNotFound, name)
@@ -274,6 +298,11 @@ func (v *Vault) List(cwd string) ([]Entry, error) {
 				for n, w := range p.Secrets {
 					_, over := b.Global[n]
 					overridden[n] = true
+					// A project alias answers its name here before the global
+					// secret of that name does (Resolve), so it hides it as well.
+					for _, a := range w.Aliases {
+						overridden[a] = true
+					}
 					out = append(out, Entry{Name: n, Layer: l, Record: fromWire(n, w), OverridesGlobal: over, Paused: paused, LayerID: p.ID})
 				}
 			}

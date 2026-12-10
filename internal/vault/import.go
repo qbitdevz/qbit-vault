@@ -26,10 +26,11 @@ func (v *Vault) PutManyWithGrants(layer Layer, names []string, recs map[string]R
 	var (
 		res      GrantsResult
 		replaced []string
+		dropFor  [][]string // per replaced name: the name and its aliases
 	)
 	err := v.locked(true, func() error {
 		if err := v.mutateLocked(func(b *body) error {
-			replaced = replaced[:0]
+			replaced, dropFor = replaced[:0], dropFor[:0]
 			if err := b.writable(layer); err != nil {
 				return err
 			}
@@ -38,10 +39,13 @@ func (v *Vault) PutManyWithGrants(layer Layer, names []string, recs map[string]R
 				rec := recs[n]
 				if old, ok := secrets[n]; ok {
 					replaced = append(replaced, n)
+					dropFor = append(dropFor, append([]string{n}, old.Aliases...))
 					rec.Kind, rec.Description, rec.Sensitive = old.Kind, old.Description, old.Sensitive
 					rec.Binaries, rec.Hosts = old.Binaries, old.Hosts
 				}
-				putIn(secrets, n, rec, false)
+				if err := putIn(secrets, n, rec, false); err != nil {
+					return err
+				}
 			}
 			return nil
 		}); err != nil {
@@ -53,8 +57,8 @@ func (v *Vault) PutManyWithGrants(layer Layer, names []string, recs map[string]R
 		var err error
 		res, err = v.editGrantsLocked(ed, func(ed GrantsEditor, body []byte) ([]byte, int, error) {
 			total := 0
-			for _, n := range replaced {
-				out, k, err := ed.DropRecord(body, n, layer.Key())
+			for _, names := range dropFor {
+				out, k, err := dropNames(ed, body, names, layer.Key())
 				if err != nil {
 					return nil, 0, err
 				}
@@ -104,12 +108,14 @@ func (v *Vault) PutMissing(layer Layer, names []string, recs map[string]Record) 
 		}
 		secrets := b.secrets(layer, true)
 		for _, n := range names {
-			if _, ok := secrets[n]; ok {
+			if nameTakenIn(secrets, n) {
 				return ExistsError{Name: n}
 			}
 		}
 		for _, n := range names {
-			putIn(secrets, n, recs[n], false)
+			if err := putIn(secrets, n, recs[n], false); err != nil {
+				return err
+			}
 		}
 		return nil
 	})

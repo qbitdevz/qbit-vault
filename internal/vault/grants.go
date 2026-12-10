@@ -193,13 +193,18 @@ func (v *Vault) RemoveWithGrants(layer Layer, name string, ed GrantsEditor) (Gra
 	if err := checkLayer(layer); err != nil {
 		return GrantsResult{}, err
 	}
-	var res GrantsResult
+	var (
+		res     GrantsResult
+		aliases []string
+	)
 	err := v.locked(true, func() error {
 		if err := v.mutateLocked(func(b *body) error {
 			secrets := b.secrets(layer, false)
-			if _, ok := secrets[name]; !ok {
+			w, ok := secrets[name]
+			if !ok {
 				return withName(ErrNotFound, name)
 			}
+			aliases = w.Aliases
 			delete(secrets, name)
 			b.dropEmptyProject(layer)
 			return nil
@@ -207,8 +212,10 @@ func (v *Vault) RemoveWithGrants(layer Layer, name string, ed GrantsEditor) (Gra
 			return err
 		}
 		var err error
+		// The grants of its aliases go with it: a grant is stored under the name
+		// it was asked with.
 		res, err = v.editGrantsLocked(ed, func(ed GrantsEditor, body []byte) ([]byte, int, error) {
-			return ed.DropRecord(body, name, layer.Key())
+			return dropNames(ed, body, append([]string{name}, aliases...), layer.Key())
 		})
 		return err
 	})
@@ -228,9 +235,17 @@ func (v *Vault) MoveWithGrants(name string, from, to Layer, overwrite bool, ed G
 	if err := checkLayer(to); err != nil {
 		return GrantsResult{}, err
 	}
-	var res GrantsResult
+	var (
+		res   GrantsResult
+		names = []string{name}
+	)
 	err := v.locked(true, func() error {
-		if err := v.mutateLocked(func(b *body) error { return moveIn(b, name, from, to, overwrite) }); err != nil {
+		if err := v.mutateLocked(func(b *body) error {
+			if w, ok := b.secrets(from, false)[name]; ok {
+				names = append(names, w.Aliases...)
+			}
+			return moveIn(b, name, from, to, overwrite)
+		}); err != nil {
 			return err
 		}
 		if from.same(to) {
@@ -240,7 +255,7 @@ func (v *Vault) MoveWithGrants(name string, from, to Layer, overwrite bool, ed G
 		res, err = v.editGrantsLocked(ed, func(ed GrantsEditor, body []byte) ([]byte, int, error) {
 			total := 0
 			for _, l := range []Layer{from, to} {
-				out, n, err := ed.DropRecord(body, name, l.Key())
+				out, n, err := dropNames(ed, body, names, l.Key())
 				if err != nil {
 					return nil, 0, err
 				}
@@ -273,13 +288,18 @@ func (v *Vault) ReplaceWithGrants(layer Layer, name string, rec Record, ed Grant
 	id := ""
 	err := v.locked(true, func() error {
 		existed := false
+		var aliases []string
 		if err := v.mutateLocked(func(b *body) error {
 			if err := b.writable(layer); err != nil {
 				return err
 			}
 			secrets := b.secrets(layer, true)
-			_, existed = secrets[name]
-			putIn(secrets, name, rec, false)
+			old, ok := secrets[name]
+			existed, aliases = ok, old.Aliases
+			if err := putIn(secrets, name, rec, false); err != nil {
+				b.dropEmptyProject(layer)
+				return err
+			}
 			id = secrets[name].ID
 			return nil
 		}); err != nil {
@@ -290,7 +310,7 @@ func (v *Vault) ReplaceWithGrants(layer Layer, name string, rec Record, ed Grant
 		}
 		var err error
 		res, err = v.editGrantsLocked(ed, func(ed GrantsEditor, body []byte) ([]byte, int, error) {
-			return ed.DropRecord(body, name, layer.Key())
+			return dropNames(ed, body, append([]string{name}, aliases...), layer.Key())
 		})
 		return err
 	})
@@ -312,6 +332,7 @@ func (v *Vault) EditWithGrants(layer Layer, name string, rec Record, ed GrantsEd
 	var res GrantsResult
 	err := v.locked(true, func() error {
 		id := ""
+		var aliases []string
 		if err := v.mutateLocked(func(b *body) error {
 			if err := b.writable(layer); err != nil {
 				return err
@@ -320,8 +341,10 @@ func (v *Vault) EditWithGrants(layer Layer, name string, rec Record, ed GrantsEd
 			if _, ok := secrets[name]; !ok {
 				return withName(ErrNotFound, name)
 			}
-			putIn(secrets, name, rec, true)
-			id = secrets[name].ID
+			if err := putIn(secrets, name, rec, true); err != nil {
+				return err
+			}
+			id, aliases = secrets[name].ID, secrets[name].Aliases
 			return nil
 		}); err != nil {
 			return err
@@ -331,7 +354,7 @@ func (v *Vault) EditWithGrants(layer Layer, name string, rec Record, ed GrantsEd
 		}
 		var err error
 		res, err = v.editGrantsLocked(ed, func(ed GrantsEditor, body []byte) ([]byte, int, error) {
-			return ed.DropNonOnce(body, name, layer.Key(), id)
+			return dropNonOnceNames(ed, body, append([]string{name}, aliases...), layer.Key(), id)
 		})
 		return err
 	})
