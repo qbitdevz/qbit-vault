@@ -89,7 +89,11 @@ func (b *cliBackend) Manage(ctx context.Context, e broker.Envelope, r broker.Man
 	// and what the user is asked about. r.Name is the record's from here on;
 	// asked is what the agent sent, for the cooldown, the audit and the answer.
 	asked := r.Name
-	en, err := findAsked(s, asked, layerFlags{global: r.Layer == "global", project: r.Layer == "project"}, e.Cwd)
+	find := findAsked
+	if r.Action == "remove" {
+		find = findAskedToRemove // removing narrows access: allowed in a paused layer
+	}
+	en, err := find(s, asked, layerFlags{global: r.Layer == "global", project: r.Layer == "project"}, e.Cwd)
 	if err != nil {
 		return broker.ManageResponse{}, asRefusal(err)
 	}

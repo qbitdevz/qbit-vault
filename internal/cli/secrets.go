@@ -588,7 +588,7 @@ func newRm(g *globals) *cobra.Command {
 				return err
 			}
 			defer s.close()
-			e, err := findAsked(s, name, lf, cwd)
+			e, err := findAskedToRemove(s, name, lf, cwd)
 			if err != nil {
 				return err
 			}
