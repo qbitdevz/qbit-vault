@@ -106,6 +106,172 @@ func TestRevokeOfAnotherRecordKeepsTheGrants(t *testing.T) {
 	}
 }
 
+func TestRevokeInALayerLeavesTheRecordsOfOtherLayers(t *testing.T) {
+	w := aliasWorld(t)
+	w.inRepo()
+	w.setSecret("DB_URL", alVal+"p", "--project")
+	w.grantTo(sessA, alName, "session")
+	if code, out, _ := w.run("", "--json", "revoke", alName, "--project"); code != 0 || out != revoked(0) {
+		t.Fatalf("project: code=%d out=%q", code, out)
+	}
+	if got := w.grantNames(); len(got) != 1 {
+		t.Fatalf("the global record lost its grant: %v", got)
+	}
+	if code, out, _ := w.run("", "--json", "revoke", alName, "--global"); code != 0 || out != revoked(1) {
+		t.Fatalf("global: code=%d out=%q", code, out)
+	}
+}
+
+// ---- 2. commands that take a name accept an alias ----
+
+func TestDescribeEditGrantTakeAnAlias(t *testing.T) {
+	w := aliasWorld(t)
+	code, out, errs := w.run("", "--json", "describe", alName)
+	if code != 0 || errs != "" || !strings.Contains(out, `"name":"`+alReal+`"`) || !strings.Contains(out, `"aliases":["`+alName+`"]`) {
+		t.Fatalf("describe: code=%d out=%q err=%q", code, out, errs)
+	}
+	if code, out, _ := w.run("", "describe", alName); code != 0 || !strings.HasPrefix(out, alReal+" (global)\n") {
+		t.Fatalf("describe human: code=%d out=%q", code, out)
+	}
+
+	code, out, errs = w.run("", "edit", alName, "--description", "edited through the alias")
+	if code != 0 || out != "updated "+alReal+" (global)\n" || errs != "" {
+		t.Fatalf("edit: code=%d out=%q err=%q", code, out, errs)
+	}
+	if _, out, _ = w.run("", "--json", "describe", alReal); !strings.Contains(out, `"description":"edited through the alias"`) {
+		t.Fatalf("describe after edit: %s", out)
+	}
+
+	code, out, errs = w.run("y\n", "--session", sessA, "grant", alName, "--scope", "session")
+	if code != 0 || !strings.HasPrefix(out, "granted "+alReal+" (global): session") || !strings.Contains(errs, "Secret:   "+alReal+"\n") {
+		t.Fatalf("grant: code=%d out=%q err=%q", code, out, errs)
+	}
+	if got := w.grantNames(); len(got) != 1 || got[0] != alReal {
+		t.Fatalf("the grant is stored under %v, want [%s]", got, alReal)
+	}
+	for _, name := range []string{alName, alReal} {
+		if code, out, _ := w.run("", execArgs(sessA, []string{name}, child(t, "env", name, 0))...); code != 0 || nl(out) != name+"=...3456789\n" {
+			t.Fatalf("exec %s: code=%d out=%q", name, code, out)
+		}
+	}
+	noFixtures(t, "alias commands", out+errs)
+	if w.value(alReal) != alVal {
+		t.Fatal("the value changed")
+	}
+}
+
+func TestMvAndRevertTakeAnAlias(t *testing.T) {
+	w := aliasWorld(t)
+	w.inRepo()
+	code, out, errs := w.run("", "mv", alName, "--to", "project")
+	if code != 0 || !strings.HasPrefix(out, "moved "+alReal+" from ") || errs != "" {
+		t.Fatalf("mv: code=%d out=%q err=%q", code, out, errs)
+	}
+	if _, out, _ = w.run("", "--json", "describe", alName); !strings.Contains(out, `"layer":"project"`) || !strings.Contains(out, `"name":"`+alReal+`"`) {
+		t.Fatalf("after mv: %s", out)
+	}
+	if code, _, errs := w.run("", "mv", "NOBODY_KEY", "--to", "global"); code != exitcode.Refusal || errs != "error: NOBODY_KEY is not stored\n" {
+		t.Fatalf("unknown: code=%d err=%q", code, errs)
+	}
+
+	w.setSecret(alReal, alVal+"2", "--project") // replaces the value: the old one is kept
+	code, out, errs = w.run("", "revert", alName, "--yes")
+	if code != 0 || !strings.HasPrefix(out, "restored the previous value of "+alReal+" (") || errs != "" {
+		t.Fatalf("revert: code=%d out=%q err=%q", code, out, errs)
+	}
+	if w.value(alReal) != alVal {
+		t.Fatalf("revert through the alias did not restore the value")
+	}
+	noFixtures(t, "mv and revert", out+errs)
+}
+
+func TestRmRefusesAnAliasAndSaysWhatToDo(t *testing.T) {
+	w := aliasWorld(t)
+	before, vaultBefore := w.snapshot(), w.vaultBytes()
+	want := usageErr(alName + " is an alias of " + alReal + "; run 'qbit-vault unalias " + alName + "' to remove the alias or 'qbit-vault rm " + alReal + "' to delete the secret")
+	for _, args := range [][]string{{"rm", alName, "--yes"}, {"rm", alName}, {"rm", alName, "--global", "--yes"}} {
+		f := withBackend(t, answers(yes()))
+		if code, out, errs := w.run("", args...); code != exitcode.Usage || out != "" || errs != want {
+			t.Fatalf("%v: code=%d out=%q err=%q", args, code, out, errs)
+		}
+		if len(f.Calls) != 0 {
+			t.Fatalf("%v asked: %+v", args, f.Calls)
+		}
+	}
+	code, out, _ := w.run("", "--json", "rm", alName, "--yes")
+	if code != exitcode.Usage || !strings.Contains(out, `"code":"usage"`) {
+		t.Fatalf("json: code=%d out=%q", code, out)
+	}
+	if w.snapshot() != before || w.vaultBytes() != vaultBefore {
+		t.Fatal("a refused rm changed the vault")
+	}
+	// The secret's own name still removes it, with its aliases.
+	w.mustRun("", "rm", alReal, "--yes")
+	if code, _, _ := w.run("", "describe", alName); code != exitcode.Refusal {
+		t.Fatal("the alias outlived its secret")
+	}
+}
+
+func TestManageTakesAnAlias(t *testing.T) {
+	w := aliasWorld(t)
+	f := withBackend(t, answers(yes()))
+	code, m, out := w.broker("manage", manageReq(w.outside, `"action":"edit","name":"`+alName+`","layer":"global","changes":{"description":"edited by the agent"}`))
+	if code != exitcode.OK || m["ok"] != true || m["applied"] != true || m["name"] != alName {
+		t.Fatalf("code=%d out=%s", code, out)
+	}
+	// The user is asked about the record, by its own name.
+	if q := f.Calls[0].Q; !strings.Contains(q, alReal) || strings.Contains(q, alName) {
+		t.Fatalf("question=%q", q)
+	}
+	if _, d, _ := w.run("", "--json", "describe", alReal); !strings.Contains(d, `"description":"edited by the agent"`) || !strings.Contains(d, `"aliases":["`+alName+`"]`) {
+		t.Fatalf("describe=%s", d)
+	}
+	// What it asked for and what it changed are both in the audit.
+	recs := w.auditEvents("manage")
+	if len(recs) != 1 || len(recs[0].Names) != 1 || recs[0].Names[0] != alName || !strings.Contains(recs[0].Detail, "via alias: "+alName+" -> "+alReal) {
+		t.Fatalf("audit = %+v", recs)
+	}
+	noFixtures(t, "manage", out+w.auditText())
+}
+
+func TestManageRemoveByAliasIsRefusedBeforeAnyDialog(t *testing.T) {
+	w := aliasWorld(t)
+	before := w.snapshot()
+	f := withBackend(t, answers(yes()))
+	code, m, _ := w.broker("manage", manageReq(w.outside, `"action":"remove","name":"`+alName+`","layer":"global"`))
+	if code != exitcode.Refusal || refusalType(m) != "internal" || len(f.Calls) != 0 {
+		t.Fatalf("code=%d m=%v calls=%v", code, m, f.Calls)
+	}
+	if msg, _ := m["refusal"].(map[string]any)["message"].(string); !strings.Contains(msg, alName+" is an alias of "+alReal) {
+		t.Fatalf("message = %q", msg)
+	}
+	if w.snapshot() != before {
+		t.Fatal("the vault changed")
+	}
+	// An unknown name is still unknown_secret.
+	if code, m, _ := w.broker("manage", manageReq(w.outside, `"action":"remove","name":"NOBODY_KEY","layer":"global"`)); code != exitcode.Refusal || refusalType(m) != "unknown_secret" {
+		t.Fatalf("unknown: code=%d m=%v", code, m)
+	}
+}
+
+func TestManageDeclineByAliasCoolsDownTheRecord(t *testing.T) {
+	w := aliasWorld(t)
+	withBackend(t, answers(no()))
+	edit := func(name string) (int, map[string]any) {
+		code, m, _ := w.broker("manage", manageReq(w.outside, `"action":"edit","name":"`+name+`","layer":"global","changes":{"description":"x"}`))
+		return code, m
+	}
+	if code, m := edit(alName); code != exitcode.Refusal || refusalType(m) != "user_declined" {
+		t.Fatalf("decline: code=%d m=%v", code, m)
+	}
+	f := withBackend(t, answers(yes()))
+	for _, name := range []string{alName, alReal} {
+		if code, m := edit(name); code != exitcode.Refusal || refusalType(m) != "rate_limited" || len(f.Calls) != 0 {
+			t.Fatalf("%s after a decline: code=%d m=%v", name, code, m)
+		}
+	}
+}
+
 // ---- 5. rename keeps the usage history ----
 
 func TestRenameKeepsTheLastUseHistory(t *testing.T) {
@@ -296,6 +462,31 @@ func TestMvRefusesAnAliasClashBeforeAnyQuestion(t *testing.T) {
 	}
 }
 
+func TestMvStillOverwritesASameNamedSecretOnly(t *testing.T) {
+	w := aliasWorld(t)
+	w.inRepo()
+	w.setSecret(alReal, alVal+"p", "--project")
+	// Without --yes the user is asked, naming the secret.
+	f := withBackend(t, answers(no()))
+	if code, _, errs := w.run("", "mv", alReal, "--to", "project"); code != exitcode.Failure || errs != msgCancelled {
+		t.Fatalf("declined: code=%d err=%q", code, errs)
+	}
+	if len(f.Calls) != 1 || !strings.Contains(f.Calls[0].Q, alReal+" already exists in") {
+		t.Fatalf("calls=%+v", f.Calls)
+	}
+	// --yes overwrites it, and the alias comes along.
+	f = withBackend(t, answers())
+	if code, out, errs := w.run("", "mv", alReal, "--to", "project", "--yes"); code != 0 || !strings.HasPrefix(out, "moved "+alReal+" from ") || errs != "" {
+		t.Fatalf("--yes: code=%d out=%q err=%q", code, out, errs)
+	}
+	if len(f.Calls) != 0 {
+		t.Fatalf("--yes asked: %+v", f.Calls)
+	}
+	if _, d, _ := w.run("", "--json", "describe", alName); !strings.Contains(d, `"layer":"project"`) {
+		t.Fatalf("describe=%s", d)
+	}
+}
+
 // ---- 11. the audit of a request made by alias carries the record name ----
 
 func TestRequestByAliasAuditsTheRecordNameToo(t *testing.T) {
@@ -417,5 +608,15 @@ func TestListHidesAGlobalAliasThatAProjectNameShadows(t *testing.T) {
 	code, m, out := w.broker("exec", envelope("exec", w.repo, `"command":`+jsonString(run)+`,"secrets":[{"name":"`+alName+`"}]`))
 	if code != exitcode.OK || m["ok"] != true || !strings.Contains(nl(m["stdout"].(string)), alName+"=...456789q") {
 		t.Fatalf("exec: code=%d out=%s", code, out)
+	}
+}
+
+// A paused layer still lets the user remove an entry by its own name, which
+// only narrows access, as before aliases were accepted by the NAME commands.
+func TestRmByNameInAPausedLayerStillWorks(t *testing.T) {
+	w := pausedWorld(t)
+	code, out, errs := w.run("", "rm", "P_KEY", "--project", "--yes")
+	if code != exitcode.OK || out != "removed P_KEY (project shop-api)\n" || errs != "" {
+		t.Fatalf("code=%d out=%q err=%q", code, out, errs)
 	}
 }

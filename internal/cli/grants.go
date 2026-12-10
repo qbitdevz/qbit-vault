@@ -384,11 +384,14 @@ func newGrant(g *globals) *cobra.Command {
 				return err
 			}
 			defer s.close()
-			e, err := findEntry(s, name, lf, cwd)
+			e, err := findAsked(s, name, lf, cwd)
 			if err != nil {
 				return err
 			}
 			e.Record.Value.Wipe()
+			// The grant belongs to the record, stored under its own name
+			// whichever name was typed.
+			name = e.Name
 			if err := pausedLayer(s.v, e.Layer, name); err != nil {
 				return err
 			}

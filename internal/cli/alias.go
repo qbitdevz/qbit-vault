@@ -229,6 +229,12 @@ func findAsked(s *session, asked string, lf layerFlags, cwd string) (vault.Entry
 		if layer, err = lf.pick(cwd); err != nil {
 			return vault.Entry{}, err
 		}
+		// A secret of that name needs no alias lookup, and is found even in a
+		// paused layer (which RecordName refuses, as Resolve does): removing
+		// from it narrows access and stays allowed.
+		if e, ferr := findEntry(s, asked, lf, cwd); ferr == nil {
+			return e, nil
+		}
 		if name, err = s.v.RecordName(layer, asked); err != nil {
 			return vault.Entry{}, mapErr(err, asked)
 		}

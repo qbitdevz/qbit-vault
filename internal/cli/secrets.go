@@ -588,11 +588,16 @@ func newRm(g *globals) *cobra.Command {
 				return err
 			}
 			defer s.close()
-			e, err := findEntry(s, name, lf, cwd)
+			e, err := findAsked(s, name, lf, cwd)
 			if err != nil {
 				return err
 			}
 			e.Record.Value.Wipe()
+			if e.Name != name {
+				// Removing the secret through one of its names would be a
+				// surprise; the user says which they mean.
+				return usageError{name + " is an alias of " + e.Name + "; run 'qbit-vault unalias " + name + "' to remove the alias or 'qbit-vault rm " + e.Name + "' to delete the secret"}
+			}
 			if !yes {
 				if err := confirmChange(ask, g.loc().T("q.remove", name, whereText(g.loc(), e.Layer)), usageError{"confirmation required; pass --yes"}); err != nil {
 					return err
@@ -641,11 +646,12 @@ func newDescribe(g *globals) *cobra.Command {
 			}
 			defer s.close()
 			g.pullBeforeCmd(cmd, s)
-			e, err := findEntry(s, name, lf, cwd)
+			e, err := findAsked(s, name, lf, cwd)
 			if err != nil {
 				return err
 			}
 			e.Record.Value.Wipe()
+			name = e.Name // an alias describes its record
 			r := e.Record
 			active, err := g.recordGrants(cmd.ErrOrStderr(), s, name, e.Layer, e.Record.ID)
 			if err != nil {
@@ -741,11 +747,12 @@ func newEdit(g *globals) *cobra.Command {
 				return err
 			}
 			defer s.close()
-			e, err := findEntry(s, name, lf, cwd)
+			e, err := findAsked(s, name, lf, cwd)
 			if err != nil {
 				return err
 			}
 			defer e.Record.Value.Wipe()
+			name = e.Name // an alias edits its record
 			meta.apply(cmd, &e.Record)
 			// The kind is the user's call, never the agent's: only this command
 			// changes it (secret_manage has no such field). A text entry is
