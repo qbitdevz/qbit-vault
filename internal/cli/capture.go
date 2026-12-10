@@ -212,15 +212,20 @@ func layerRequest(layer vault.Layer) string {
 	return ""
 }
 
-// defaultKind is the kind a new name is preselected as (S6): the hint of the
-// requester when it is a kind, else text for a name that says it holds an
-// identifier (redact.IdentifierName), else secret. It only preselects; the
-// user answers the Kind question.
-func defaultKind(name, hint string) string {
+// defaultKind is the kind a new name is preselected as, or stored as when no
+// question is asked (S6): the hint of the requester when it is a kind, except
+// that a credential name (redact.CredentialName) is never preselected as text;
+// else text for a name that says it holds an identifier (redact.IdentifierName)
+// whose value, when already known, carries no credential
+// (redact.CredentialValue); else secret. value is nil when it is not typed yet;
+// it is only inspected in memory.
+func defaultKind(name, hint string, value []byte) string {
 	switch {
+	case hint == "text" && redact.CredentialName(name):
+		return "secret"
 	case slices.Contains(broker.FieldKinds, hint):
 		return hint
-	case redact.IdentifierName(name):
+	case redact.IdentifierName(name) && !redact.CredentialValue(value):
 		return "text"
 	}
 	return "secret"

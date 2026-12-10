@@ -125,7 +125,7 @@ func newRedactor(values []secret.Secret, wholeWord bool) (*Redactor, error) {
 			return nil, fmt.Errorf("%w: %q", ErrInvalidName, name)
 		}
 		v := sec.Reveal()
-		s.noteIdentifier(name, len(v))
+		s.noteIdentifier(name, v)
 		s.curWord = wholeWord && len(v) < ShortLen
 		s.addSecret(name, v)
 		clear(v)
@@ -140,11 +140,11 @@ func newRedactor(values []secret.Secret, wholeWord bool) (*Redactor, error) {
 // noteIdentifier records whether a value of name looks like an identifier. A
 // name with several values (a previous value, another layer) is an identifier
 // only when every one is.
-func (s *state) noteIdentifier(name string, valueLen int) {
+func (s *state) noteIdentifier(name string, value []byte) {
 	if s.idents == nil {
 		s.idents = map[string]bool{}
 	}
-	like := IdentifierLike(name, valueLen)
+	like := IdentifierValue(name, value)
 	if prev, ok := s.idents[name]; ok {
 		like = like && prev
 	}

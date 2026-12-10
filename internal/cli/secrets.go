@@ -460,7 +460,7 @@ func newSet(g *globals) *cobra.Command {
 			case f.Changed("kind"):
 				rec.Kind = kind
 			case !replaced:
-				rec.Kind = defaultKind(name, "")
+				rec.Kind = defaultKind(name, "", value)
 				if !stdin {
 					if rec.Kind, err = askKind(ask, g.loc(), name, rec.Kind); err != nil {
 						return promptFail(err, "use --stdin")

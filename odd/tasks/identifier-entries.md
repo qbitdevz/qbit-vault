@@ -23,13 +23,18 @@ which entries are `secret` versus `text`, so cannot fix them with `edit --kind t
   vault opened without a prompt (like `unused`). `doctor --json` carries the same check.
 - S4. Looks like an identifier: kind `secret` (or empty) and either the name's last `_` token is one of `USER`,
   `USERNAME`, `LOGIN`, `EMAIL`, `EMAILS`, `URL`, `URI`, `HOST`, `HOSTNAME`, `DOMAIN`, `PORT`, `ID`, `ACCOUNT`,
-  `REGION`, `ENDPOINT`, or its value is shorter than 8 bytes. The name rule needs no value; the length rule reads the
-  length only. Never print or log a value.
+  `REGION`, `ENDPOINT`, or its value is shorter than 8 bytes; and (T6, L6) no `_` token of the name is a credential
+  word (`WEBHOOK`, `TOKEN`, `KEY`, `APIKEY`, `SECRET`, `PASS`, `PASSWORD`, `PASSWD`, `PWD`) and the value, where it is
+  at hand, is not a URL carrying a credential (a password in its user info, or a query parameter whose name contains
+  `token`, `key`, `secret`, `sig`, `pass`, `pwd`, `auth` or `credential`). The value is only inspected in memory;
+  never print or log a value.
 - S5. Docs: docs/CLI.md (describe, list, doctor rows), docs/AGENT_INTEGRATIONS.md user-prompt row, SKILL.md block
   handling (tell the user the exact edit command), CHANGELOG [Unreleased] `### Changed`/`### Added`.
 
-- S6. Default kind at creation. A new name whose last `_` token is in the S4 suffix list is stored as `text`
-  unless told otherwise; any other name stays `secret`. In the `secret_request` SAVE form each new field shows a
+- S6. Default kind at creation. A new name whose last `_` token is in the S4 suffix list, with no credential word
+  in it and, where the value is already known (`set --stdin`, `import`), no credential in the value (S4), is stored
+  as `text` unless told otherwise; any other name stays `secret`. A requester's `kind: "text"` hint on a credential
+  name preselects `secret` (T6, L6). In the `secret_request` SAVE form each new field shows a
   `Kind` choice (EN `Secret (blocked in prompts)` / `Not secret: user name, URL, email, ID (text)`; ES
   `Secreto (se bloquea en los prompts)` / `No secreto: usuario, URL, email, ID (text)`), preselected by that rule,
   editable by the user; an explicit `kind` field in the request is a hint that preselects too, never forces. `set`

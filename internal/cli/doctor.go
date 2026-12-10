@@ -16,7 +16,6 @@ import (
 	"github.com/qbitdevz/qbit-vault/internal/hosts/pi"
 	"github.com/qbitdevz/qbit-vault/internal/keychain"
 	"github.com/qbitdevz/qbit-vault/internal/prompt"
-	"github.com/qbitdevz/qbit-vault/internal/redact"
 	"github.com/qbitdevz/qbit-vault/internal/vault"
 )
 
@@ -165,7 +164,7 @@ func layerLabel(l vault.Layer) string {
 }
 
 // identifiersDetail is the text of doctor's `identifiers` check: the entries
-// of kind secret that look like identifiers (redact.IdentifierLike), by name
+// of kind secret that look like identifiers (identifierEntry), by name
 // and layer, so the user can turn the ones that are not secret into text
 // entries. It reads each value's length only, never the value. A vault that
 // cannot be listed says nothing (the other checks already report it).
@@ -178,7 +177,7 @@ func (g *globals) identifiersDetail(s *session) string {
 	sort.SliceStable(entries, func(i, j int) bool { return entries[i].Name < entries[j].Name })
 	var names []string
 	for _, e := range entries {
-		if kindOf(e.Record) == "secret" && redact.IdentifierLike(e.Name, e.Record.Value.Len()) {
+		if kindOf(e.Record) == "secret" && identifierEntry(e) {
 			names = append(names, oneLine(e.Name)+" ("+layerLabel(e.Layer)+")")
 		}
 	}

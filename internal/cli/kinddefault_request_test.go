@@ -106,8 +106,8 @@ func TestRequestKindHintPreselectsButNeverForces(t *testing.T) {
 		answer     int
 		want       string
 	}{
-		{"API_KEY", "text", 1, 1, "text"},
-		{"API_KEY", "text", 1, 0, "secret"}, // the user declines the hint
+		{"API_KEY", "text", 0, 1, "text"},   // a credential name: the text hint does not preselect (T6)
+		{"API_KEY", "text", 0, 0, "secret"}, // the user keeps secret
 		{"DB_USER", "secret", 0, 0, "secret"},
 		{"DB_USER", "secret", 0, 1, "text"},
 		{"DB_USER", "text", 1, 1, "text"},
