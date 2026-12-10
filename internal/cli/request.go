@@ -38,9 +38,12 @@ type asked struct {
 	layer      vault.Layer
 	recordID   string
 	sensitive  bool
-	binaries   []string // the record's allowlist; none for a value not saved yet
-	layers     []string // layer keys the value lives in or could be saved in
-	value      []byte
+	// kind is what a new field is stored as, "secret" or "text": the user's
+	// answer to the Kind question, never the request's hint.
+	kind     string
+	binaries []string // the record's allowlist; none for a value not saved yet
+	layers   []string // layer keys the value lives in or could be saved in
+	value    []byte
 }
 
 // Request is CONTRACT.md § request (R-API-02, R-CAP-02..05, R-CAP-08/09):
@@ -213,6 +216,16 @@ func (b *cliBackend) Request(ctx context.Context, e broker.Envelope, r broker.Re
 			layer = proj
 		}
 	}
+	// What each new name is, asked of the user: the request's kind and the
+	// name only preselect (S6). A text entry is not checked in prompts, so
+	// this stays the user's decision.
+	for _, a := range fresh {
+		k, err := askKind(ask, loc, a.f.Name, defaultKind(a.f.Name, a.f.Kind))
+		if err != nil {
+			return broker.RequestResponse{}, fail(err)
+		}
+		a.kind = k
+	}
 	var stored []string
 	for _, a := range fields {
 		if a.exists {
@@ -223,7 +236,7 @@ func (b *cliBackend) Request(ctx context.Context, e broker.Envelope, r broker.Re
 	for i, a := range fresh {
 		a.layer = layer
 		reqs[i] = prompt.SecretRequest{Name: a.f.Name, Reason: r.Reason, Host: hostOf(e.Session), Session: e.Session,
-			Project: layerRequest(layer), Label: a.f.Label, Visible: a.f.Kind == "text",
+			Project: layerRequest(layer), Label: a.f.Label, Visible: a.kind == "text",
 			Description: a.f.Description, Stored: stored, Similar: similar.shown(a.f.Name),
 			OffConvention: !followsNamingConvention(a.f.Name)}
 		if len(fresh) > 1 {
@@ -396,7 +409,7 @@ func (b *cliBackend) Request(ctx context.Context, e broker.Envelope, r broker.Re
 		names := namesOf(fresh)
 		recs := make(map[string]vault.Record, len(fresh))
 		for _, a := range fresh {
-			recs[a.f.Name] = vault.Record{Value: secret.New(a.f.Name, a.value), Kind: a.f.Kind, Description: a.f.Description}
+			recs[a.f.Name] = vault.Record{Value: secret.New(a.f.Name, a.value), Kind: a.kind, Description: a.f.Description}
 		}
 		err := s.v.PutMissing(layer, names, recs)
 		for _, rec := range recs {
@@ -499,7 +512,7 @@ func (g *globals) storeAfterCall(s *session, release func(), fresh []*asked, lay
 	names := namesOf(fresh)
 	recs := make(map[string]vault.Record, len(fresh))
 	for _, a := range fresh {
-		recs[a.f.Name] = vault.Record{Value: secret.New(a.f.Name, a.value), Kind: a.f.Kind, Description: a.f.Description}
+		recs[a.f.Name] = vault.Record{Value: secret.New(a.f.Name, a.value), Kind: a.kind, Description: a.f.Description}
 	}
 	defer func() {
 		for _, rec := range recs {

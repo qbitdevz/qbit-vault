@@ -31,8 +31,13 @@ func newExecWorld(t *testing.T) *world {
 	return w
 }
 
+// setSecret stores a secret of kind secret (the kind of every name before S6),
+// whatever its name, unless flags pass --kind.
 func (w *world) setSecret(name, value string, flags ...string) {
 	w.t.Helper()
+	if !slices.Contains(flags, "--kind") {
+		flags = append(flags, "--kind", "secret")
+	}
 	w.mustRun(value+"\n", append([]string{"set", name, "--stdin"}, flags...)...)
 }
 

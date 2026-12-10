@@ -25,6 +25,10 @@ func init() {
 		"opt.layer_project": "Solo este proyecto (%[1]s)",
 		"opt.layer_all":     "Todos los proyectos",
 
+		"q.kind":          "¿Qué tipo de valor es %[1]s?",
+		"opt.kind_secret": "Secreto (se bloquea en los prompts)",
+		"opt.kind_text":   "No secreto: usuario, URL, email, ID (text)",
+
 		"q.manage":                   "%[1]s quiere %[2]s.\nMotivo: %[3]s",
 		"what.move":                  "mover %[1]s de %[2]s a %[3]s",
 		"what.move_over":             " (sobrescribiendo el secreto %[1]s que ya existe allí)",

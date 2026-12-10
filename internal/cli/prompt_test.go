@@ -15,6 +15,7 @@ import (
 
 	"github.com/qbitdevz/qbit-vault/internal/exitcode"
 	"github.com/qbitdevz/qbit-vault/internal/prompt"
+	"github.com/qbitdevz/qbit-vault/internal/prompt/i18n"
 	"github.com/qbitdevz/qbit-vault/internal/prompt/prompttest"
 	"github.com/qbitdevz/qbit-vault/internal/refusal"
 )
@@ -25,15 +26,34 @@ const (
 )
 
 // withBackend makes every prompt of the command go to f.
+//
+// The Kind question of a new name (S6) is answered with its preselection and
+// is neither scripted nor recorded, so the tests of other behavior keep their
+// scripts; a test of the question sets f.Skip = nil.
 func withBackend(t *testing.T, f *prompttest.Fake) *prompttest.Fake {
 	t.Helper()
+	if f.Skip == nil {
+		f.Skip = isKindQuestion
+	}
 	old := newPrompt
 	newPrompt = func(*globals) (prompt.Backend, error) { return f, nil }
 	t.Cleanup(func() { newPrompt = old })
 	return f
 }
 
-func answers(as ...prompttest.Answer) *prompttest.Fake { return &prompttest.Fake{Script: as} }
+// isKindQuestion tells the Kind question of a new name from any other.
+func isKindQuestion(_ string, options []string) bool {
+	for _, loc := range []i18n.Locale{i18n.En, i18n.Es} {
+		if len(options) == 2 && options[0] == loc.T("opt.kind_secret") && options[1] == loc.T("opt.kind_text") {
+			return true
+		}
+	}
+	return false
+}
+
+func answers(as ...prompttest.Answer) *prompttest.Fake {
+	return &prompttest.Fake{Script: as, Skip: isKindQuestion}
+}
 
 func val(v string) prompttest.Answer    { return prompttest.Answer{Value: v} }
 func pick(i int) prompttest.Answer      { return prompttest.Answer{Index: i} }

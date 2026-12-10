@@ -72,3 +72,18 @@ func TestStream(t *testing.T) {
 		t.Errorf("out = %q", out.String())
 	}
 }
+
+// A question Skip says yes to is answered with its default: not scripted, not
+// recorded; every other question is as before.
+func TestFakeSkipAnswersWithTheDefaultAndRecordsNothing(t *testing.T) {
+	f := &Fake{Script: []Answer{{Index: 1}}, Skip: func(q string, _ []string) bool { return q == "skip me" }}
+	if i, err := f.Choose("skip me", []string{"a", "b"}, 1); err != nil || i != 1 {
+		t.Fatalf("skipped: %d, %v", i, err)
+	}
+	if len(f.Calls) != 0 || len(f.Script) != 1 {
+		t.Fatalf("a skipped question was recorded or consumed: calls=%+v script=%d", f.Calls, len(f.Script))
+	}
+	if i, err := f.Choose("ask me", []string{"a", "b"}, 0); err != nil || i != 1 || len(f.Calls) != 1 {
+		t.Fatalf("asked: %d, %v, calls=%d", i, err, len(f.Calls))
+	}
+}

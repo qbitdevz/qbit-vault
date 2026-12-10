@@ -33,6 +33,11 @@ func init() {
 		"opt.layer_project": "Only this project (%[1]s)",
 		"opt.layer_all":     "All projects",
 
+		// What kind of entry a new name is (a secret is checked in prompts, text is not).
+		"q.kind":          "What kind of value is %[1]s?",
+		"opt.kind_secret": "Secret (blocked in prompts)",
+		"opt.kind_text":   "Not secret: user name, URL, email, ID (text)",
+
 		// Changes an agent proposes (manage).
 		"q.manage":                   "%[1]s wants to %[2]s.\nWhy: %[3]s",
 		"what.move":                  "move %[1]s from %[2]s to %[3]s",

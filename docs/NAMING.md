@@ -12,7 +12,13 @@ be predictable: two agents that never talked should pick the same name for the s
    - `INSTANCE`: only when there is more than one of that service. One token for the environment, organization or
      host, without inner underscores (`TEC5DEV`, `PROD`, `PERSONAL`).
    - `DATA`: one of `URL`, `HOST`, `PORT`, `USER`, `PASSWORD`, `TOKEN`, `API_KEY`, `KEY`, `SECRET`, `ID`, `EMAIL`.
-4. **Always a description** naming the service, the instance and the account:
+4. **Identifiers default to text.** A name whose last token is `USER`, `USERNAME`, `LOGIN`, `EMAIL`, `EMAILS`, `URL`,
+   `URI`, `HOST`, `HOSTNAME`, `DOMAIN`, `PORT`, `ID`, `ACCOUNT`, `REGION` or `ENDPOINT` holds an identifier, so a new
+   entry with that name is stored as `text` (not checked in prompts, still redacted in command output) unless you
+   choose `secret` in the dialog or with `set --kind secret`. Every other name is `secret`. Existing entries never
+   change by this rule: `qbit-vault edit NAME --kind text` changes one, `qbit-vault reclassify` the ones that look like
+   identifiers.
+5. **Always a description** naming the service, the instance and the account:
    `Dokploy tec5 dev: API key of user deploy`.
 
 | Credential | Name |

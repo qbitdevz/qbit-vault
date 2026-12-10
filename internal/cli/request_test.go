@@ -222,7 +222,7 @@ func TestRequestSeveralFieldsInOnePrompt(t *testing.T) {
 			t.Errorf("%s has no grant", e["name"])
 		}
 	}
-	if kinds["DB_HOST"] != "text" || kinds["DB_PASSWORD"] != "secret" || kinds["DB_USER"] != "secret" {
+	if kinds["DB_HOST"] != "text" || kinds["DB_PASSWORD"] != "secret" || kinds["DB_USER"] != "text" { // stored by `set` above: text by its name (S6)
 		t.Fatalf("kinds=%v", kinds)
 	}
 	noFixtures(t, "multi-field response", out)
@@ -285,6 +285,9 @@ func TestRequestSeveralFieldsUsesOneFormWhereThereIsOne(t *testing.T) {
 
 func withFormBackend(t *testing.T, f *prompttest.FormFake) {
 	t.Helper()
+	if f.Skip == nil {
+		f.Skip = isKindQuestion
+	}
 	old := newPrompt
 	newPrompt = func(*globals) (prompt.Backend, error) { return f, nil }
 	t.Cleanup(func() { newPrompt = old })

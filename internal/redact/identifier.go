@@ -15,9 +15,13 @@ var identifierWords = map[string]bool{
 // identifierWords, or its value is shorter than 8 bytes (ShortLen). Only the
 // value's length is taken, never the value, so the answer can be shown.
 func IdentifierLike(name string, valueLen int) bool {
-	if valueLen < ShortLen {
-		return true
-	}
+	return valueLen < ShortLen || IdentifierName(name)
+}
+
+// IdentifierName is the name half of IdentifierLike: the last `_` token of
+// name is one of identifierWords. It needs no value, so it can choose the kind
+// of an entry that does not exist yet.
+func IdentifierName(name string) bool {
 	last := name
 	if i := strings.LastIndexByte(name, '_'); i >= 0 {
 		last = name[i+1:]

@@ -332,9 +332,10 @@ func newSet(g *globals) *cobra.Command {
 		stdin    bool
 		grantStr string
 		token    string
+		kind     string
 	)
 	cmd := &cobra.Command{
-		Use:   "set NAME [--global|--project] [--stdin] [--grant once|session|project|all_projects [--from-prompt-token T]]",
+		Use:   "set NAME [--global|--project] [--stdin] [--kind secret|text] [--grant once|session|project|all_projects [--from-prompt-token T]]",
 		Short: "Store or replace a secret value (hidden prompt, or --stdin)",
 		Args:  nameArg,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -352,6 +353,9 @@ func newSet(g *globals) *cobra.Command {
 			// confirmed by asking: it needs a prompt token. Interactively the
 			// scope question after the value is the confirmation.
 			f := cmd.Flags()
+			if f.Changed("kind") && !slices.Contains(broker.FieldKinds, kind) {
+				return usageError{"invalid --kind: must be secret or text"}
+			}
 			tokenGiven := f.Changed("from-prompt-token")
 			var (
 				scope grants.Scope
@@ -448,6 +452,21 @@ func newSet(g *globals) *cobra.Command {
 			}
 			wipeEntries(all)
 			meta.apply(cmd, &rec)
+			// S6: a new name is stored as text when its name says it holds an
+			// identifier, else as secret, unless --kind says otherwise or, at
+			// the terminal, the user answers the Kind question. A record that
+			// exists keeps its kind unless --kind is passed.
+			switch {
+			case f.Changed("kind"):
+				rec.Kind = kind
+			case !replaced:
+				rec.Kind = defaultKind(name, "")
+				if !stdin {
+					if rec.Kind, err = askKind(ask, g.loc(), name, rec.Kind); err != nil {
+						return promptFail(err, "use --stdin")
+					}
+				}
+			}
 
 			if !stdin {
 				// Refuse a grant that cannot be made before asking for the
@@ -549,6 +568,7 @@ func newSet(g *globals) *cobra.Command {
 	}
 	lf.bind(cmd)
 	meta.bind(cmd)
+	cmd.Flags().StringVar(&kind, "kind", "", "secret (the prompt and write guards block its value) or text (an identifier that is not secret; they let it through); default: text for a new name ending in USER, URL, HOST, ID... else secret")
 	cmd.Flags().BoolVar(&stdin, "stdin", false, "read the value from stdin instead of the hidden prompt")
 	cmd.Flags().StringVar(&grantStr, "grant", "", "also grant the secret: once, session, project or all_projects (with --stdin it needs --from-prompt-token; interactively it is the proposed scope)")
 	cmd.Flags().StringVar(&token, "from-prompt-token", "", "prompt token that confirms --grant (with --stdin)")
