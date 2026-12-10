@@ -7,8 +7,9 @@
 │  qbit-vault  (Go binary: release archives, one-line installers, go install)   │
 │                                                                               │
 │  cmd/qbit-vault ── cobra CLI ──┬── init / sync / doctor / uninstall           │
-│                                  ├── set / rm / mv / edit / list / describe   │
-│                                  │   import / export / relink / restore/rekey │
+│                                  ├── set / rm / mv / edit / rename / alias    │
+│                                  │   unalias / list / describe / import /     │
+│                                  │   export / relink / restore / rekey        │
 │                                  │   lock / unlock / audit                    │
 │                                  ├── grant / revoke / grants                  │
 │                                  ├── exec                                     │

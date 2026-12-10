@@ -129,7 +129,8 @@ func (g *globals) syncRound(ctx context.Context, s *session, c *remote.Client, d
 	if err != nil {
 		return roundResult{}, err
 	}
-	discarded := 0 // conflicts dropped by merges that were applied
+	discarded := 0             // conflicts dropped by merges that were applied
+	noted := map[string]bool{} // aliases a merge removed that were already said
 	defer func() {
 		if discarded > 0 {
 			res.Discarded = discarded
@@ -184,6 +185,7 @@ func (g *globals) syncRound(ctx context.Context, s *session, c *remote.Client, d
 			applied bool
 			added   []merge.Device
 			dropped int
+			removed []merge.AliasDrop
 		)
 		err = s.v.ApplyBody(func(local []byte) ([]byte, error) {
 			l, err := parseBody(local)
@@ -207,7 +209,7 @@ func (g *globals) syncRound(ctx context.Context, s *session, c *remote.Client, d
 			if bytes.Equal(merged, canon(l)) {
 				return nil, nil
 			}
-			applied, dropped = true, m.Discarded
+			applied, dropped, removed = true, m.Discarded, m.AliasesDropped
 			return merged, nil
 		})
 		if err != nil {
@@ -215,6 +217,7 @@ func (g *globals) syncRound(ctx context.Context, s *session, c *remote.Client, d
 		}
 
 		discarded += dropped
+		g.noteAliasesDropped(removed, noted)
 		if haveBase {
 			g.warnNewDevices(added)
 		}
@@ -264,6 +267,22 @@ func (g *globals) syncRound(ctx context.Context, s *session, c *remote.Client, d
 		return roundResult{}, err
 	}
 	return roundResult{Result: "pending", Version: st.LastVersion, Reason: "the server changed while syncing; will retry"}, nil
+}
+
+// noteAliasesDropped says, once per alias, that a merge removed it because
+// another device gave it to a different secret (S11, STORAGE.md § Aliases). The
+// note is for people: a --json run keeps its output and stderr as they were.
+func (g *globals) noteAliasesDropped(drops []merge.AliasDrop, noted map[string]bool) {
+	for _, d := range drops {
+		key := d.Layer + "\x00" + d.Alias
+		if noted[key] {
+			continue
+		}
+		noted[key] = true
+		if !g.JSON {
+			fmt.Fprintf(stderrOf(g), "note: alias %s was removed: another device gave it to a different secret\n", oneLine(d.Alias))
+		}
+	}
 }
 
 // roundFailed records that the push is pending when the server could not be

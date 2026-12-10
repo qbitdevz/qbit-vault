@@ -250,3 +250,22 @@ func TestSecretCheckIsTheCheckOp(t *testing.T) {
 		t.Fatalf("m=%v", m)
 	}
 }
+
+// T10 item 4: the tools that take a name say, in one short clause, that it may
+// be an alias of a stored secret and that secret_list shows the aliases.
+func TestDescriptionsMentionAliases(t *testing.T) {
+	for _, name := range []string{"secret_request", "secret_list", "secret_manage", "secret_check", "secret_exec", "secret_exec_start"} {
+		d := ToolDescriptions[name]
+		if !strings.Contains(d, "alias") {
+			t.Errorf("%s description does not mention aliases: %q", name, d)
+		}
+	}
+	for _, name := range []string{"secret_request", "secret_manage", "secret_check", "secret_exec"} {
+		if !strings.Contains(ToolDescriptions[name], "secret_list shows") {
+			t.Errorf("%s does not say where aliases are shown", name)
+		}
+	}
+	if strings.Contains(ToolDescriptions["secret_exec_status"], "alias") || strings.Contains(ToolDescriptions["secret_exec_stop"], "alias") {
+		t.Error("a job tool mentions aliases: it takes no secret name")
+	}
+}
