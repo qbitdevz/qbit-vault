@@ -115,27 +115,30 @@ func matchedNames(in string, out []byte) []string {
 
 // storedReason names the matched entries and says what to do. When every one
 // looks like an identifier the advice is about turning it into a text entry;
-// otherwise (one that does not, or no name at all) it is the general advice,
-// which says that too. With several names the sentence is about "these
-// entries" and the command names the first.
+// with several names the sentence is about "these entries" and the command
+// names the first. Otherwise (one that does not, or no name at all) it is the
+// general advice, whose edit hint names the first matched entry that looks like
+// an identifier (S8), or the placeholder NAME when none does.
 func storedReason(names []string, red *redact.Redactor) string {
-	first := "NAME"
-	if len(names) > 0 {
-		first = names[0]
-	}
-	who := first + " is"
-	if len(names) > 1 {
-		who = "these entries are"
-	}
 	identifiers := len(names) > 0
 	for _, n := range names {
 		identifiers = identifiers && red.LooksLikeIdentifier(n)
 	}
-	advice := storedAdviceFmt
-	if identifiers {
-		advice = identAdviceFmt
+	advice, who, hint := storedAdviceFmt, "NAME is", "NAME"
+	for _, n := range names {
+		if red.LooksLikeIdentifier(n) {
+			hint = n
+			who = n + " is"
+			break
+		}
 	}
-	return "This message contains the value of " + namesPhrase(names) + ", so qbit-vault blocked it. " + fmt.Sprintf(advice, who, first)
+	if identifiers {
+		advice, hint, who = identAdviceFmt, names[0], names[0]+" is"
+		if len(names) > 1 {
+			who = "these entries are"
+		}
+	}
+	return "This message contains the value of " + namesPhrase(names) + ", so qbit-vault blocked it. " + fmt.Sprintf(advice, who, hint)
 }
 
 // namesPhrase is "a stored secret", "the stored secret A" or "the stored

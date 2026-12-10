@@ -41,11 +41,12 @@ func TestHookUserPromptAdviceDependsOnWhetherTheEntryLooksLikeAnIdentifier(t *te
 	}
 	noFixtures(t, "several block", out+errs)
 
-	// Mixed: the entry that does not look like an identifier decides.
+	// Mixed: the entry that does not look like an identifier decides the advice.
 	code, out, errs = userPrompt(w, user+" and "+key)
-	want = strings.ReplaceAll(wantHookBlockFmt, "%[1]s is", "these entries are")
-	want = strings.ReplaceAll(want, "stored secret %[1]s", "stored secrets API_KEY, SSH_USER")
-	want = strings.ReplaceAll(want, "%[1]s", "API_KEY")
+	// Its edit hint names the entry that does look like one (S8).
+	want = strings.ReplaceAll(wantHookBlockFmt, "stored secret %[1]s", "stored secrets API_KEY, SSH_USER")
+	want = strings.ReplaceAll(want, "If NAME is not secret", "If SSH_USER is not secret")
+	want = strings.ReplaceAll(want, "edit NAME --kind text", "edit SSH_USER --kind text")
 	if code != 0 || errs != "" || out != want {
 		t.Fatalf("mixed: code=%d out=%q\nwant=%q err=%q", code, out, want, errs)
 	}

@@ -30,9 +30,11 @@ func wantIdentAdvice(name string, many bool) string {
 	return "If " + whoIs(name, many) + " not secret (a user name, URL, email or ID), run 'qbit-vault edit " + name + " --kind text' in your own terminal; text entries are not checked in prompts but are still redacted in command output. If it is secret, it reached this message from a paste, a command output or another agent's report: refer to it by name and run commands through qbit-vault (secret_exec)."
 }
 
-// wantOtherAdvice is the advice when some matched entry does not look like one.
-func wantOtherAdvice(name string, many bool) string {
-	return "If you typed or pasted it, store it with 'qbit-vault set NAME' in your own terminal and refer to it by name. If it came from a command output or another agent's report, run the command through qbit-vault (secret_exec), which redacts its output. If " + whoIs(name, many) + " not secret (a user name, URL, email or ID), 'qbit-vault edit " + name + " --kind text' stops this check for it."
+// wantOtherAdvice is the advice when some matched entry does not look like an
+// identifier. Its edit hint names the first matched entry that does (S8), or
+// the placeholder NAME when none does.
+func wantOtherAdvice(hint string) string {
+	return "If you typed or pasted it, store it with 'qbit-vault set NAME' in your own terminal and refer to it by name. If it came from a command output or another agent's report, run the command through qbit-vault (secret_exec), which redacts its output. If " + hint + " is not secret (a user name, URL, email or ID), 'qbit-vault edit " + hint + " --kind text' stops this check for it."
 }
 
 func wantStoredWith(what, advice string) string {
@@ -40,11 +42,10 @@ func wantStoredWith(what, advice string) string {
 }
 
 // wantStored is the block of entries that do not look like identifiers; what
-// is "secret NAME" or "secrets A, B ...", and the advice names the first.
+// is "secret NAME" or "secrets A, B ...", and none of them looks like an
+// identifier, so the advice keeps the placeholder NAME.
 func wantStored(what string) string {
-	many := strings.HasPrefix(what, "secrets ")
-	first := strings.FieldsFunc(strings.TrimPrefix(strings.TrimPrefix(what, "secrets "), "secret "), func(r rune) bool { return r == ',' || r == ' ' })[0]
-	return wantStoredWith(what, wantOtherAdvice(first, many))
+	return wantStoredWith(what, wantOtherAdvice("NAME"))
 }
 
 func wantShape(what string) string {
@@ -204,8 +205,9 @@ func TestUserPromptAdviceForEntriesThatLookLikeIdentifiers(t *testing.T) {
 		{"one by name", "login " + user, "secret SSH_USER", wantIdentAdvice("SSH_USER", false)},
 		{"one by short value", "pin is " + tiny, "secret PIN", wantIdentAdvice("PIN", false)},
 		{"several: the first, these entries", user + " on " + host, "secrets DB_HOST, SSH_USER", wantIdentAdvice("DB_HOST", true)},
-		{"mixed: the entry that is not an identifier wins", user + " and " + tsPlain, "secrets API_KEY, SSH_USER", wantOtherAdvice("API_KEY", true)},
-		{"a non-identifier", "key " + tsPlain, "secret API_KEY", wantOtherAdvice("API_KEY", false)},
+		{"mixed: the entry that is not an identifier wins, the hint names the identifier", user + " and " + tsPlain, "secrets API_KEY, SSH_USER", wantOtherAdvice("SSH_USER")},
+		{"mixed, two identifiers: the first", user + " and " + host + " and " + tsPlain, "secrets API_KEY, DB_HOST, SSH_USER", wantOtherAdvice("DB_HOST")},
+		{"a non-identifier", "key " + tsPlain, "secret API_KEY", wantOtherAdvice("NAME")},
 	} {
 		out, errb, code := runPrompt(t, src.get, promptEvent(t, c.prompt))
 		if want := wantBlock(wantStoredWith(c.what, c.advice)); code != 0 || errb != "" || out != want {
