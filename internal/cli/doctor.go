@@ -166,7 +166,7 @@ func layerLabel(l vault.Layer) string {
 // identifiersDetail is the text of doctor's `identifiers` check: the entries
 // of kind secret that look like identifiers (identifierEntry), by name
 // and layer, so the user can turn the ones that are not secret into text
-// entries. It reads each value's length only, never the value. A vault that
+// entries. It inspects each value only in memory and never shows it. A vault that
 // cannot be listed says nothing (the other checks already report it).
 func (g *globals) identifiersDetail(s *session) string {
 	entries, err := s.v.ListAll()

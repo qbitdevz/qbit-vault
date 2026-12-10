@@ -67,6 +67,13 @@ func CredentialValue(value []byte) bool {
 			return true
 		}
 	}
+	// A DSN without a scheme (user:password@tcp(host)/db): one word, a ':'
+	// before its last '@', and no space.
+	if scheme < 0 && !strings.ContainsAny(s, " \t\r\n") {
+		if at := strings.LastIndexByte(s, '@'); at > 0 && strings.Contains(s[:at], ":") {
+			return true
+		}
+	}
 	for _, m := range paramName.FindAllStringSubmatch(s, -1) {
 		name := m[1]
 		if u, err := url.QueryUnescape(name); err == nil {

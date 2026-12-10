@@ -120,3 +120,22 @@ func TestCredentialNamePlurals(t *testing.T) {
 		}
 	}
 }
+
+// A DSN without a scheme that carries a password (Go MySQL style) is a
+// credential too; a plain host:port or an email is not.
+func TestCredentialValueSchemelessDSN(t *testing.T) {
+	for _, c := range []struct {
+		v    string
+		want bool
+	}{
+		{"app:TESTSECRET_pw@tcp(db.example:3306)/app", true},
+		{"app:TESTSECRET_pw@db.example/app", true},
+		{"db.example.com:5432", false},
+		{"ops@example.com", false},
+		{"app@db.example", false},
+	} {
+		if got := CredentialValue([]byte(c.v)); got != c.want {
+			t.Errorf("CredentialValue(%q) = %v, want %v", c.v, got, c.want)
+		}
+	}
+}
