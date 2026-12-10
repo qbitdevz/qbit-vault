@@ -274,6 +274,8 @@ func Unlock(home, vaultID string, opts Options) (secret.Secret, Mode, error) {
 	if err != nil {
 		return secret.Secret{}, "", err
 	}
+	// The user unlocked: no agent call is held back any more (S2).
+	ClearUnlockCancelled(home, vaultID, opts)
 	cachePut(opts, vaultID, key)
 	return key, ModePassphrase, nil
 }
@@ -321,6 +323,7 @@ func Refresh(home, vaultID string, opts Options) (key secret.Secret, mode Mode, 
 	if key, err = readKeyFile(home, pass); err != nil {
 		return secret.Secret{}, "", false, time.Time{}, err
 	}
+	ClearUnlockCancelled(home, vaultID, opts)
 	if cacheDir(opts) == "" {
 		return key, ModePassphrase, false, time.Time{}, nil
 	}
