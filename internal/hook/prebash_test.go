@@ -88,6 +88,8 @@ var denyCommands = []string{
 	"qbit-vault alias OLD_KEY NEW_KEY",
 	"qbit-vault alias OLD_KEY NEW_KEY --project",
 	"qbit-vault unalias NEW_KEY",
+	"qbit-vault ssh-keygen SSH_HOST_KEY",
+	"qbit-vault ssh-keygen SSH_HOST_KEY --project --force --yes",
 	"qbit-vault unalias NEW_KEY --global",
 	"qbit-vault link label",
 	"qbit-vault import --from-env A_KEY",

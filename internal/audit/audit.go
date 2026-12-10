@@ -45,6 +45,7 @@ const (
 	EventRename    = "rename"
 	EventAlias     = "alias"
 	EventUnalias   = "unalias"
+	EventSSHKeygen = "ssh-keygen"
 	EventLink      = "link"
 	EventRekey     = "rekey"
 	EventRestore   = "restore"
@@ -59,7 +60,7 @@ const (
 
 var events = []string{
 	EventInit, EventCapture, EventGrant, EventExec, EventManage, EventRefusal,
-	EventRevoke, EventRm, EventMv, EventEdit, EventRelink, EventRename, EventAlias, EventUnalias, EventLink, EventRekey,
+	EventRevoke, EventRm, EventMv, EventEdit, EventRelink, EventRename, EventAlias, EventUnalias, EventSSHKeygen, EventLink, EventRekey,
 	EventRestore, EventUninstall, EventWarning, EventPrompt, EventRemote, EventExport, EventUnlock, EventCheck,
 }
 

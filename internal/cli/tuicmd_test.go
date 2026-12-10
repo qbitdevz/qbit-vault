@@ -51,6 +51,7 @@ Available Commands:
   revoke        Revoke grants
   rm            Delete a secret
   set           Store or replace a secret value (hidden prompt, or --stdin)
+  ssh-keygen    Generate an SSH key pair inside the vault, never on disk (user-only)
   sync          Re-apply the recorded host registrations (not vault sync: see 'remote')
   unalias       Remove an alias of a secret (user-only)
   uninstall     Revert the host registrations; with --purge also delete the vault
