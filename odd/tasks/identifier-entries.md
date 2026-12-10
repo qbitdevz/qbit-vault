@@ -33,8 +33,9 @@ which entries are `secret` versus `text`, so cannot fix them with `edit --kind t
 | ID | Title | Specs | Route | Risk | Commit |
 | --- | --- | --- | --- | --- | --- |
 | T1 | Kind visible in describe/list + identifier rule + doctor check | S1, S3, S4, S5 | worker | none | f9d387b |
-| T2 | Block message advice | S2, S4, S5 | worker | 3 | |
+| T2 | Block message advice | S2, S4, S5 | worker | 3 | 1345ea0 |
 
 ## Log
 
 - L1. User (Spanish, verbatim): "ahi estoy viendoi que todavia bloquea cuando encuentra palabras como ssh user y demas y le dije al otro agente de la otra pc quie abra un issue asi lo revisas". Issue #109 (v1.12.0): a subagent report using the user name as a word was blocked and lost; the advice blamed a command; `kind` is not shown in describe/list/doctor.
+- L2. T1 (f9d387b) and T2 (1345ea0) done on fix/identifier-entries. `redact.IdentifierLike(name, len)` is the one S4 rule; the redactor keeps a per-name verdict (`LooksLikeIdentifier`, names and a bool only) that the user-prompt hook reads, so the hook source needed no change; doctor's `identifiers` check (`IdentifiersDetail`) uses the same function and reads value lengths only. Decisions: the doctor text is English only (the i18n catalogs were outside the allowed surfaces); in the non-identifier advice `set NAME` stays a literal placeholder and the `edit` command names the first matched name (sorted), even when mixed matches make that an entry that does not look like an identifier. The shape-based block keeps `BlockAdvice`. Existing exact-text tests updated (doctor/sync/init reports gain `identifiers`, describe/list JSON gain `kind`, block fixtures).
