@@ -26,7 +26,7 @@ vault unlock dialog makes the next call open another one at once; the user saw 1
 
 | ID | Title | Specs | Route | Risk | Commit |
 | --- | --- | --- | --- | --- | --- |
-| T1 | Cross-process cooldown after a cancelled unlock dialog, tests, docs | S1-S5 | worker | 4 | 958f70b (marker in internal/keychain, hint, contract) + the `fix(cli): hold back the unlock dialog for 60 seconds after a cancel` commit that carries this table (agent path, tests, docs) |
+| T1 | Cross-process cooldown after a cancelled unlock dialog, tests, docs | S1-S5 | worker | 4 | 8236e1c (marker, hint, contract), 24117c8 (agent path, tests, docs), 0f09daf (skill, storage, changelog), 1df4bd5 (marker shared across runtime dirs, L3) |
 
 ## Log
 

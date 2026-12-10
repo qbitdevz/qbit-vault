@@ -9,8 +9,9 @@ import (
 )
 
 // T6 (odd/tasks/identifier-entries.md S4, S6, L6): a name that says it holds a
-// credential, or a value that carries one, stays secret: by default at set and
-// import, in doctor and reclassify, and in the prompt guard.
+// credential, or a value that carries one, stays secret: by default at set,
+// in doctor and reclassify, and in the prompt guard (import stores every new
+// name as secret: TestImportStoresNewNamesAsSecret).
 
 const (
 	ccDBCred  = "postgres://admin:TESTSECRET_cc_pw_0123456789@db.example/app"
