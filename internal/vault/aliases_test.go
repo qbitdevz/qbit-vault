@@ -538,3 +538,42 @@ func TestAmbiguousProjectAliasDoesNotFallBackToGlobal(t *testing.T) {
 		t.Fatalf("a project secret stopped resolving: %v", err)
 	}
 }
+
+// failingEditor is a grants editor whose drops always fail: the vault write of
+// a rename is committed and the grants step is what breaks.
+type failingEditor struct{}
+
+func (failingEditor) DropRecord([]byte, string, string) ([]byte, int, error) {
+	return nil, 0, errors.New("simulated drop failure")
+}
+
+func (failingEditor) DropNonOnce([]byte, string, string, string) ([]byte, int, error) {
+	return nil, 0, errors.New("simulated drop failure")
+}
+
+func (failingEditor) DropLayer([]byte, string) ([]byte, int, error) {
+	return nil, 0, errors.New("simulated drop failure")
+}
+
+// A grants step that fails after the vault write leaves the rename done; the
+// error says which step failed, so a caller can tell it from a rename that
+// did not happen.
+func TestRenameWithAFailedGrantsStepSaysTheRenameIsDone(t *testing.T) {
+	v, _ := aliasVault(t)
+	setGrants(t, v, fakeBody(fakeRow{Name: "DOKPLOY_URL", Layer: "global"}))
+	_, err := v.RenameWithGrants(Global(), "DOKPLOY_URL", "DOKPLOY_PROD_URL", failingEditor{})
+	var step GrantsStepError
+	if !errors.As(err, &step) {
+		t.Fatalf("want a GrantsStepError, got %v", err)
+	}
+	if got, _, err := v.Resolve("DOKPLOY_PROD_URL", t.TempDir()); err != nil || !sameValue(got, "TESTSECRET_url") {
+		t.Fatalf("the rename is not in the vault: %v", err)
+	}
+	if _, _, err := v.Resolve("DOKPLOY_URL", t.TempDir()); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("the old name remains: %v", err)
+	}
+	// A rename that fails before the write is not a grants step error.
+	if _, err := v.RenameWithGrants(Global(), "NOPE_KEY", "OTHER_NEW", failingEditor{}); errors.As(err, &step) {
+		t.Fatalf("a missing record reported a grants step: %v", err)
+	}
+}

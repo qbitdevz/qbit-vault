@@ -7,6 +7,7 @@ import (
 	"github.com/qbitdevz/qbit-vault/internal/audit"
 	"github.com/qbitdevz/qbit-vault/internal/exitcode"
 	"github.com/qbitdevz/qbit-vault/internal/prompt/prompttest"
+	"github.com/qbitdevz/qbit-vault/internal/vault"
 )
 
 // S10 (odd/tasks/repeat-requests.md): `rename OLD NEW` renames a record in its
@@ -306,5 +307,36 @@ func TestRenameSyncsToTheOtherDevice(t *testing.T) {
 	}
 	if a.globalList() != b.globalList() {
 		t.Fatalf("devices differ:\nA %s\nB %s", a.globalList(), b.globalList())
+	}
+}
+
+// The vault write of a rename is done when ending the old grants fails: the
+// command says so (and that nothing is lost), still audits the rename and
+// pushes it, and exits with an error.
+func TestRenameWithAFailedGrantsStepIsReportedAuditedAndSynced(t *testing.T) {
+	_, _, a, b := syncPair(t)
+	a.mustRun(fxVal, "set", "OLD_KEY", "--global", "--stdin")
+	b.mustRun("", "remote", "sync")
+
+	old := newGrantsEditor
+	newGrantsEditor = func() vault.GrantsEditor { return failingDrop{} }
+	code, out, errs := a.run("", "rename", "OLD_KEY", "NEW_KEY", "--yes")
+	newGrantsEditor = old
+	want := "error: renamed OLD_KEY to NEW_KEY (global), but ending the permissions of OLD_KEY failed; they are inert and cannot apply to NEW_KEY\n"
+	if code != exitcode.Failure || out != "" || errs != want {
+		t.Fatalf("code=%d out=%q err=%q", code, out, errs)
+	}
+	noFixtures(t, "rename output", out+errs)
+	if a.value("NEW_KEY") != fxVal {
+		t.Fatal("the renamed record lost its value")
+	}
+	recs := a.auditEvents(audit.EventRename)
+	if len(recs) != 1 || recs[0].Detail != "OLD_KEY -> NEW_KEY" || strings.Join(recs[0].Names, ",") != "NEW_KEY" {
+		t.Fatalf("rename audit = %+v", recs)
+	}
+	// The change reached the server: another device takes it.
+	b.mustRun("", "remote", "sync")
+	if l := b.globalList(); !strings.Contains(l, "NEW_KEY") || strings.Contains(l, "OLD_KEY") {
+		t.Fatalf("the other device did not receive the rename: %s", l)
 	}
 }
