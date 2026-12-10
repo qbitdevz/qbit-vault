@@ -330,6 +330,7 @@ func TestMCPListAndExecOnLockedVaultAskTheNamedRequester(t *testing.T) {
 // Cancel and a wrong passphrase are the retryable vault_locked: nothing runs,
 // nothing is listed, and the message does not send anyone to a terminal.
 func TestAgentUnlockOnExecAndListCancelOrWrong(t *testing.T) {
+	advance := cooldownClock(t)
 	w := grantedLockedWorld(t)
 	before := len(w.auditUnlocks())
 	calls := map[string]func() (int, map[string]any, string){
@@ -339,6 +340,7 @@ func TestAgentUnlockOnExecAndListCancelOrWrong(t *testing.T) {
 	answersBy := map[string]prompttest.Answer{"cancel": cancel(), "wrong passphrase": val(fxWrongPass)}
 	for name, call := range calls {
 		for what, a := range answersBy {
+			advance(time.Minute) // each cancel gets its own dialog: the cooldown is another test
 			f := withBackend(t, answers(a))
 			code, m, _ := call()
 			msg := lockedRefusalMessage(t, m)
@@ -573,6 +575,7 @@ func TestGrantsNoPromptNeverOpensTheDialog(t *testing.T) {
 // user_declined and never the "no dialog" text, after exactly one dialog;
 // exec runs nothing and nothing is audited as unlocked.
 func TestAgentUnlockCancelOnExecAndListIsThePlainVaultLocked(t *testing.T) {
+	advance := cooldownClock(t)
 	w := grantedLockedWorld(t)
 	before := len(w.auditUnlocks())
 	for _, c := range []struct {
@@ -582,6 +585,7 @@ func TestAgentUnlockCancelOnExecAndListIsThePlainVaultLocked(t *testing.T) {
 		{"exec", w.execFromRepo},
 		{"list", func() (int, map[string]any, string) { return w.broker("list", envelope("list", w.repo, "")) }},
 	} {
+		advance(time.Minute)
 		f := withBackend(t, answers(cancel()))
 		code, m, out := c.call()
 		if code != exitcode.Locked || m["ok"] == true {

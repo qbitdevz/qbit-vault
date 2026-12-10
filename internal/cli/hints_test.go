@@ -3,6 +3,7 @@ package cli
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/qbitdevz/qbit-vault/internal/exitcode"
 	"github.com/qbitdevz/qbit-vault/internal/prompt/prompttest"
@@ -50,12 +51,14 @@ func TestUnknownSecretHintOverExec(t *testing.T) {
 }
 
 func TestVaultLockedHints(t *testing.T) {
+	advance := cooldownClock(t)
 	w := lockedWorld(t)
 	withBackend(t, answers(cancel()))
 	_, m, _ := w.broker("list", envelope("list", w.outside, ""))
 	if lockedRefusalMessage(t, m); refusalHint(m) != hintLocked {
 		t.Errorf("cancelled dialog: hint %q", refusalHint(m))
 	}
+	advance(time.Minute) // the cooldown of the cancel above is its own test
 	withBackend(t, &prompttest.Fake{Unavailable: true})
 	_, m, _ = w.broker("list", envelope("list", w.outside, ""))
 	if got := lockedRefusalMessage(t, m); got != wantNoDialog || refusalHint(m) != hintNoDialog {

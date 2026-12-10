@@ -30,6 +30,7 @@ type agentUnlock struct {
 	layer        string   // "global" or "project" when the caller said which
 	lockOnCancel bool     // exec and list: a cancelled dialog leaves the call locked, not declined
 	declined     bool     // the user cancelled the dialog of this call
+	cooling      bool     // the dialog was held back: the user cancelled one within 60 seconds
 	asked        bool     // the user typed a passphrase for this call
 }
 
@@ -99,6 +100,12 @@ func (g *globals) agentPassphrase() keychain.PassphraseFunc {
 			return secret.Secret{}, err
 		}
 		defer release()
+		// The check is after the turn: a call that waited behind a dialog the
+		// user cancelled does not open another one (unlock-cooldown S3).
+		if !confirm && g.unlockHeldBack() {
+			g.unlock.cooling = true
+			return secret.Secret{}, errUnlockCooldown()
+		}
 		b, err := g.backend()
 		if err != nil {
 			return secret.Secret{}, keychain.ErrUnavailable
@@ -108,6 +115,9 @@ func (g *globals) agentPassphrase() keychain.PassphraseFunc {
 		req.Reason = g.unlockReason(g.unlock.names, g.unlock.layer)
 		req.Who, req.Needed = g.unlockFacts(g.unlock.names, g.unlock.layer)
 		pass, err := b.Passphrase(req)
+		if !confirm {
+			g.startUnlockCooldown(err)
+		}
 		switch {
 		case err == nil:
 			g.unlock.asked = true
@@ -132,10 +142,11 @@ func (g *globals) recordUnlock() {
 
 // lockedHint rewrites the vault_locked refusal of exec and list when no
 // dialog could be shown. A cancel or a wrong passphrase keeps the plain
-// refusal: the user was asked.
+// refusal: the user was asked. The refusal of the unlock cooldown keeps its own
+// message (unlockcooldown.go).
 func (g *globals) lockedHint(err error) error {
 	var rf refusal.Refusal
-	if errors.As(err, &rf) && rf.Type == refusal.VaultLocked && !g.unlock.asked && !g.unlock.declined {
+	if errors.As(err, &rf) && rf.Type == refusal.VaultLocked && !g.unlock.asked && !g.unlock.declined && !g.unlock.cooling {
 		return rf.WithMessage(msgNoDialog).WithHint(refusal.HintNoUnlockDialog)
 	}
 	return err
