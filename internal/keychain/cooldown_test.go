@@ -10,7 +10,7 @@ import (
 )
 
 // S2 of odd/tasks/unlock-cooldown.md: the marker of a cancelled unlock dialog
-// lives with the unlock cache and holds a timestamp only.
+// lives in the run directory of the vault home and holds a timestamp only.
 
 var cooldownT0 = time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
 
@@ -50,8 +50,7 @@ func TestCooldownMarkerLocationModeAndContent(t *testing.T) {
 		run  func(t *testing.T, home string) (env string, dir string)
 	}{
 		{"runtime dir", func(t *testing.T, home string) (string, string) {
-			run := t.TempDir()
-			return run, filepath.Join(run, "qbit-vault")
+			return t.TempDir(), filepath.Join(home, "run") // shared by every process of the home
 		}},
 		{"no runtime dir", func(t *testing.T, home string) (string, string) { return "", filepath.Join(home, "run") }},
 	} {
@@ -193,5 +192,32 @@ func TestCooldownClearedBySuccessfulUnlockAndRefresh(t *testing.T) {
 	}
 	if _, on := UnlockCancelled(home, testID, time.Now(), opts); !on {
 		t.Fatal("a failed unlock cleared the marker")
+	}
+}
+
+// Processes of one vault home that disagree on XDG_RUNTIME_DIR see each
+// other's cancel, and an unlock in either one ends the wait for both.
+func TestCooldownIsSharedWhateverTheRuntimeDir(t *testing.T) {
+	home, run := t.TempDir(), t.TempDir()
+	with, without := cooldownOpts(run), cooldownOpts("")
+	for _, c := range []struct {
+		name        string
+		mark, clear Options
+	}{
+		{"runtime dir cancels, none unlocks", with, without},
+		{"none cancels, runtime dir unlocks", without, with},
+	} {
+		MarkUnlockCancelled(home, testID, cooldownT0, c.mark)
+		for _, o := range []Options{with, without} {
+			if _, on := UnlockCancelled(home, testID, cooldownT0.Add(time.Second), o); !on {
+				t.Fatalf("%s: a process missed the cancel", c.name)
+			}
+		}
+		ClearUnlockCancelled(home, testID, c.clear)
+		for _, o := range []Options{with, without} {
+			if _, on := UnlockCancelled(home, testID, cooldownT0.Add(time.Second), o); on {
+				t.Fatalf("%s: an unlock left a process held back", c.name)
+			}
+		}
 	}
 }

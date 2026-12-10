@@ -27,17 +27,17 @@ type cooldownMarker struct {
 // cache file names next to it.
 func cooldownName(vaultID string) string { return vaultID + ".cancelled" }
 
-// cooldownDirs are the places a marker may be, preferred first: the cache
-// directory (owner-only, memory-backed) and, where there is none, the run
-// directory of the vault home. A process looks in both so that two processes
-// of one user that disagree on the runtime dir still see each other's.
+// cooldownDirs is where the marker lives: the owner-only run directory of the
+// vault home, which every process of that home shares whatever its runtime
+// dir (the marker holds a time, nothing to keep off disk). Markers an earlier
+// build left in the cache directory are read and removed too.
 func cooldownDirs(home string, opts Options) []string {
 	var dirs []string
-	if d := cacheDir(opts); d != "" {
-		dirs = append(dirs, d)
-	}
 	if home != "" {
 		dirs = append(dirs, filepath.Join(home, "run"))
+	}
+	if d := cacheDir(opts); d != "" {
+		dirs = append(dirs, d)
 	}
 	return dirs
 }
@@ -49,11 +49,10 @@ func MarkUnlockCancelled(home, vaultID string, now time.Time, opts Options) {
 	if checkID(vaultID) != nil {
 		return
 	}
-	dirs := cooldownDirs(home, opts)
-	if len(dirs) == 0 {
+	if home == "" {
 		return
 	}
-	dir := dirs[0]
+	dir := filepath.Join(home, "run")
 	if os.MkdirAll(dir, 0o700) != nil || perm.EnsureDir(dir) != nil {
 		return
 	}
