@@ -167,6 +167,11 @@ func (b *cliBackend) Request(ctx context.Context, e broker.Envelope, r broker.Re
 	if err := resolveFields(); err != nil {
 		return broker.RequestResponse{}, err
 	}
+	// A call that ended while it waited for its turn opens no form: only a
+	// form already open may outlive its call (S5).
+	if g.callGone() {
+		return broker.RequestResponse{}, errCallCancelled()
+	}
 	// Stored names the form of each new name points the user to (S1), and
 	// the agent after a decline (S2): only what this cwd resolves.
 	similar := similarStored(s.v, e.Cwd, fresh)

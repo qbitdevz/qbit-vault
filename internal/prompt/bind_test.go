@@ -136,6 +136,30 @@ func TestAcquireDialogHonoursTheWaitersContext(t *testing.T) {
 	r3()
 }
 
+// A call whose context has already ended never takes the turn, even when the
+// turn is free at that moment: a select with both ready picks at random, and a
+// cancelled call that wins the turn goes on to open a dialog (S5).
+func TestAcquireDialogRefusesAnEndedContextWhenTheTurnIsFree(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	for i := 0; i < 300; i++ {
+		release, err := AcquireDialog(ctx)
+		if err == nil {
+			release()
+			t.Fatalf("round %d: a cancelled call was given the turn", i)
+		}
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("round %d: err = %v, want context.Canceled", i, err)
+		}
+	}
+	// The turn was not kept by the refused calls.
+	r, err := AcquireDialog(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r()
+}
+
 // DialogsWaiting counts the calls queued for the turn, so a test can tell
 // that one is behind an open dialog without sleeping.
 func TestDialogsWaitingCountsTheQueuedCalls(t *testing.T) {
