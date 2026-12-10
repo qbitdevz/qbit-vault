@@ -97,8 +97,9 @@ func TestInternalRefusalRecordsCarryTheCause(t *testing.T) {
 	})
 }
 
-// The reason a refusal gives is never copied into the audit: two internal
-// refusals with a free message and no marker are both `error`.
+// The reason a refusal gives is never copied into the audit: an internal
+// refusal with a free message and no marker is recorded as `cause: error`,
+// and neither the message nor the path in it appears in the record.
 func TestRefusalRecordNeverCopiesTheMessage(t *testing.T) {
 	w := newWorld(t)
 	b := &cliBackend{g: &globals{getenv: envFrom(nil), home: w.home}}

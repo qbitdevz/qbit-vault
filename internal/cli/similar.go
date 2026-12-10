@@ -36,6 +36,10 @@ func similarNames(name string, stored []string) []string {
 
 func tokensOf(name string) []string { return strings.Split(strings.ToLower(name), "_") }
 
+// similarTokens is the rule of S1: one name's tokens are a suffix of the
+// other's (the first two clauses), or both names have at least two tokens and
+// end with the same two (the third: a ends with the last two tokens of b, so
+// `DEV_DOKPLOY_URL` and `PROD_DOKPLOY_URL` match on `DOKPLOY_URL`).
 func similarTokens(a, b []string) bool {
 	return hasTokenSuffix(a, b) || hasTokenSuffix(b, a) || (len(a) >= 2 && len(b) >= 2 && hasTokenSuffix(a, b[len(b)-2:]))
 }
