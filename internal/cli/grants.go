@@ -497,9 +497,10 @@ func newRevoke(g *globals) *cobra.Command {
 			defer s.close()
 
 			var n int
-			if name != "" {
+			if name != "" && !all && !sessionOnly {
 				// The grants of the record, whichever of its names they were
-				// stored under.
+				// stored under. NAME, --all and --session-only are exclusive
+				// (checked above); the guard keeps this branch NAME-only.
 				n, err = g.revokeRecord(cmd.ErrOrStderr(), s, name, layerKey)
 			} else {
 				n, err = g.revokeGrants(cmd.ErrOrStderr(), s, name, layerKey, all, sessionOnly)
