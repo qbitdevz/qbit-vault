@@ -104,6 +104,7 @@ func tuiSecret(e vault.Entry) tui.Secret {
 	return tui.Secret{
 		Name: e.Name, Layer: layer, Project: e.Layer.Project,
 		Description: oneLine(e.Record.Description), Sensitive: e.Record.Sensitive,
+		Kind:     kindOf(e.Record),
 		Binaries: oneLines(e.Record.Binaries), Hosts: oneLines(e.Record.Hosts),
 		Overrides: e.OverridesGlobal, Unlinked: e.Unlinked, Paused: e.Paused, UpdatedAt: oneLine(e.Record.UpdatedAt),
 	}

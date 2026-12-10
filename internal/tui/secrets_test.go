@@ -376,3 +376,23 @@ func TestSecretDetailShowsTheLastUse(t *testing.T) {
 	m = pressAll(m, keyDown)
 	wantView(t, m, "never used, old", "never here", "never used here, saved 2026-07-01")
 }
+
+// S6 (odd/tasks/identifier-entries.md): the detail pane says the kind of the
+// selected entry, so the user sees which ones the prompt guard skips.
+func TestSecretsDetailShowsTheKind(t *testing.T) {
+	b := newReady()
+	b.secrets.Items = []tui.Secret{
+		{Name: "SSH_USER", Layer: "global", Kind: "text"},
+		{Name: "API_KEY", Layer: "global", Kind: "secret"},
+		{Name: "OLD_KEY", Layer: "global"}, // stored before kinds existed: secret
+	}
+	m := newModel(b, false)
+	wantView(t, m, "text entry", "kind", "text", "not blocked")
+	m = pressAll(m, keyTab, keyDown)
+	wantView(t, m, "secret entry", "kind", "secret")
+	if strings.Contains(m.View(), "not blocked") {
+		t.Errorf("a secret entry is described as not checked:\n%s", m.View())
+	}
+	m = pressAll(m, keyDown)
+	wantView(t, m, "entry without a kind", "kind", "secret")
+}
