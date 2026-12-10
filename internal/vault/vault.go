@@ -268,7 +268,8 @@ func (v *Vault) Resolve(name, cwd string) (Record, Layer, error) {
 	err2 := v.read(func(b *body) error {
 		if layer.Project {
 			if p := b.Projects[layer.Root]; p != nil {
-				if own, w, ok := lookupIn(p.Secrets, name); ok {
+				own, w, n := lookupCount(p.Secrets, name)
+				if n == 1 {
 					if b.pausedRoot(layer.Root) {
 						// Never the global value instead: it is not the one
 						// this repository's project meant.
@@ -276,6 +277,12 @@ func (v *Vault) Resolve(name, cwd string) (Record, Layer, error) {
 					}
 					rec, found = fromWire(own, w), Layer{Project: true, Root: layer.Root, Label: p.Label}
 					return nil
+				}
+				if n > 1 {
+					// An alias two records of this repository claim is
+					// nobody's (STORAGE.md § Aliases): the lookup stops here,
+					// never at the global secret of that name.
+					return withName(ErrNotFound, name)
 				}
 			}
 		}

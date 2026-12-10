@@ -35,17 +35,26 @@ func unionAliases(a, b []string) []string {
 // that name, else the one record that has it as an alias. It reports false
 // for a name nobody holds and for an alias two records claim.
 func lookupIn(secrets map[string]wireRecord, asked string) (name string, w wireRecord, ok bool) {
+	name, w, found := lookupCount(secrets, asked)
+	return name, w, found == 1
+}
+
+// lookupCount is lookupIn that also says how many records answer: 1 for a
+// secret name or a single alias claim, 0 for a name nobody holds, 2 or more
+// for an alias several records claim. Resolve needs the difference between 0
+// and 2: only a name nobody holds in the project layer may fall through to
+// the global one.
+func lookupCount(secrets map[string]wireRecord, asked string) (name string, w wireRecord, found int) {
 	if w, ok := secrets[asked]; ok {
-		return asked, w, true
+		return asked, w, 1
 	}
-	found := 0
 	for n, r := range secrets {
 		if slices.Contains(r.Aliases, asked) {
 			name, w = n, r
 			found++
 		}
 	}
-	return name, w, found == 1
+	return name, w, found
 }
 
 // aliasClaimed reports whether some record of secrets has name as an alias.
