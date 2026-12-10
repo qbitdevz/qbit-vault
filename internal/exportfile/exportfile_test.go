@@ -185,3 +185,30 @@ func TestSealRefusesAFileTooLargeToReadBack(t *testing.T) {
 		t.Fatalf("err = %v, want ErrTooLarge", err)
 	}
 }
+
+// S11: the aliases of a record are in the payload, and only when there are
+// some, so a file without aliases has exactly the fields it always had.
+func TestAliasesRoundTripAndAreAbsentWhenNone(t *testing.T) {
+	lowCost(t)
+	p := sample()
+	p.Layers[0].Records[0].Aliases = []string{"A_ALIAS", "Z_ALIAS"}
+	data, err := Seal(pass("correct horse battery"), p, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Open(pass("correct horse battery"), data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer got.Wipe()
+	if a := got.Layers[0].Records[0].Aliases; len(a) != 2 || a[0] != "A_ALIAS" || a[1] != "Z_ALIAS" {
+		t.Fatalf("aliases = %v", a)
+	}
+	if a := got.Layers[1].Records[0].Aliases; len(a) != 0 {
+		t.Fatalf("a record without aliases gained %v", a)
+	}
+	plain, err := json.Marshal(sample())
+	if err != nil || strings.Contains(string(plain), "aliases") {
+		t.Fatalf("a payload without aliases writes the field: %s", plain)
+	}
+}

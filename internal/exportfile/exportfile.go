@@ -114,6 +114,10 @@ type Record struct {
 	Hosts       []string `json:"hosts"`
 	CreatedAt   string   `json:"created_at"`
 	UpdatedAt   string   `json:"updated_at"`
+	// Aliases are the other names of the record in its layer (S11). Present
+	// only when there are some: a file of a vault with none is what it always
+	// was and opens in older versions, which refuse an unknown field.
+	Aliases []string `json:"aliases,omitempty"`
 }
 
 // Layer is the global layer or one project layer (identified by its root).

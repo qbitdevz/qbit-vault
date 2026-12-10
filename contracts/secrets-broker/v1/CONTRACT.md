@@ -85,6 +85,7 @@ Response:
   { "name": "GITHUB_TOKEN", "layer": "global", "overrides_global": false, "kind": "secret",
     "description": "GitHub PAT, repo scope", "sensitive": false,
     "binaries": ["gh", "git"], "hosts": ["api.github.com"],
+    "aliases": ["GH_TOKEN"],
     "created_at": "…", "updated_at": "…",
     "grant": { "scope": "session", "expires_at": "…" } },
   { "name": "DATABASE_URL", "layer": "project", "overrides_global": true, "…": "…", "grant": null } ],
@@ -93,6 +94,8 @@ Response:
 ```
 
 `grant` is the grant `exec` would accept for this secret from `cwd` and this session (the same check, run without spending a `once` grant): `null` when none applies. A grant that exists but does not apply here is never shown as active. In that case the optional `grant_note` says why and what to do: `a project grant exists for another directory; call secret_request` (a project grant of a global secret covers only the repository it was approved in) or `the grant is for an earlier value of this secret; call secret_request` (the value was replaced), or, outside any repository, for an `all_projects` grant (which applies only inside one), `the all-projects grant applies only inside a repository; call secret_request`, or, when the caller's repository has project secrets that are paused because its origin remote changed (a project grant of a global secret does not apply then), `the project secrets of this repository are paused because its origin changed; ask the user to run 'qbit-vault accept-origin'`. The field is absent when there is nothing to say; clients that do not know it ignore it (added in 1.1.0, additive, issue #42).
+
+`aliases` lists the other names of this secret in its layer (§ Aliases): any of them can be used wherever `name` can (`request`, `exec`, `check`). It is present only when the secret has some (additive: clients that do not know it ignore it), and its names are valid secret names, sorted, never a value. A secret listed under its own `name` is the same secret whichever name is used.
 
 `last_used_at`, `last_exit_code` and `last_ok_at` are the last use of the secret on this device (§ Last use); each is absent for a secret never used here.
 
@@ -140,6 +143,8 @@ Request:
 | `timeout_ms` | no | 1 s – 1 h, default 600 000 |
 | `shell` | no | `auto` \| `sh` \| `bash` \| `cmd` \| `pwsh` |
 | `locale` | no | BCP 47 tag of the conversation language (`es-ES`), see § Dialog language |
+
+**The name injected is the name asked.** Each `from` (and each `check` name, and the `name` of a `request`) may be the name of a secret or one of its aliases (§ Aliases); it resolves to the record in the first layer that holds it, and `name` (default `from`) is the variable the child sees, so `{ "name": "TEC5_DEV_DOKPLOY_URL" }` gives the child `$TEC5_DEV_DOKPLOY_URL` even when the secret is stored as `DOKPLOY_URL`, and `$DOKPLOY_URL` is not set unless it is asked for too. An alias that changes how a child starts is refused like any other variable name. The grant belongs to the record, not to the name used, so a grant given through the alias or through the name covers both (one `once` grant is spent once even when both names are asked in one call). `grant_required`, `unknown_secret` and `scope_binary` name what was asked. The audit record names what was asked and says in `detail` which names were aliases (`via alias: ALIAS -> NAME`).
 
 Behavior (normative, see PRD R-EXEC-*): resolve every `from` for `cwd` to its layer → check grants for that name and layer → dump-guard → binary allowlist → build env (parent env minus any var named like a vault secret, plus injected) → run in own process group with timeout → stream stdout/stderr through the redactor → audit → return. A `once` grant is spent only if the child process is created: a refusal at any earlier step, or a command that cannot start, leaves it usable; a child that starts and exits non-zero spends it. On Windows a bare `bash` or `sh` in `command` never resolves to WSL; with no Git for Windows it is an `internal` refusal with a fixed message.
 
@@ -243,7 +248,7 @@ Request:
 
 | Field | Req | Rules |
 | --- | --- | --- |
-| `names` | yes | 1–16 distinct secret names (`^[A-Z][A-Z0-9_]{0,63}$`), each resolved from `cwd` as `exec` does: this project's secret first, else the global one. No `from`, no other input |
+| `names` | yes | 1–16 distinct secret names (`^[A-Z][A-Z0-9_]{0,63}$`), each resolved from `cwd` as `exec` does: this project's secret first, else the global one; a name may be an alias of a secret (§ Aliases), and the result and `same_as` carry the names asked. No `from`, no other input |
 | `locale` | no | BCP 47 tag of the conversation language (`es-ES`); only the unlock dialog can open, see § Dialog language |
 
 Behavior (normative): resolve every name (`unknown_secret` for one that does not resolve) → evaluate the grants of every name with the predicate `exec` and `list` use, **without consuming or writing anything** (an unused `once` grant of this session allows a check and is not spent, so a following `exec` still works; a `sensitive` secret can be checked only while such a `once` grant exists) → only when every name passed, read the values and answer. A name with no applicable grant makes the whole call `grant_required`, naming that secret, with the same message and hint as `exec`; no other name of the call is described. No dialog opens other than the unlock dialog of a locked vault. The call is appended to the audit log as one `check` record (the names, the layer when they share one, the session), never a result field; a refusal is audited like `exec`'s. If that record cannot be written the call is refused as `internal` and nothing is described.
@@ -328,6 +333,10 @@ Response:
 `all_projects_scope: 1` is a capability row (additive, same major): the scope `all_projects` exists (`grant`, `list.grant`, `policy.scopes`). A host that does not find the row must not send it (an older broker answers `invalid request: scope` or `invalid request: suggested_scope`). The `capabilities` version string stays `1.1`. `policy.scopes` is not filtered per client: a host with a closed enum reads the row first. `list.grant` for an applicable grant is `{ "scope": "all_projects", "expires_at": null }`.
 
 `next_step_not_error: 1` is a capability row (additive, same major): the MCP server answers a refusal of type `grant_required` or `unknown_secret` as a tool result with `isError: false` (§ MCP tool results). Nothing else changes: the text is the same JSON, `ok` is still `false`, and the refusal is still typed. A host that does not find the row (an older server marks every refusal as an error result) reads `ok` and `refusal.type` from the text, as it always could. The `capabilities` version string stays `1.1`.
+
+## Aliases
+
+An alias is another name of one secret in the same layer. Only the user creates and removes them (`qbit-vault alias NAME ALIAS`, `qbit-vault unalias ALIAS`; no tool, no `manage` action, and the pre-bash hook denies the commands), so the model can use an alias but never make one. In one layer a name is used by at most one thing, a secret or an alias of one secret; a project alias answers before a global secret of the same name, as a project secret does. Everywhere a request carries a secret name (`request.name`, `request.fields[].name`, `exec` `secrets[].from`, `check.names`, `grant.name`) an alias resolves to the secret it belongs to, so an agent that asks for the name another skill uses finds the credential the user already stored instead of asking for it again. `exec` injects under the name it was given, `list` shows each secret's `aliases` (§ `list`), and grants belong to the secret: they cover every name of it. A name that two secrets claim never resolves: the answer is `unknown_secret`, never one of them. Aliases add no operation, no refusal and no capability row; `list` just carries one more optional field.
 
 ## Previous value
 

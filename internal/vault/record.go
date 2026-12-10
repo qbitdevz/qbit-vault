@@ -11,6 +11,14 @@ import (
 
 // Record is one stored secret and its metadata (PRD R-VAULT-06).
 type Record struct {
+	// Name is the name of the record itself (never an alias). The vault sets it
+	// on every record it returns: Resolve of an alias answers with the record's
+	// own Name. A caller that builds a Record leaves it empty.
+	Name string
+	// Aliases are the other names of this record in its layer, sorted
+	// (aliases.go). Storing a Record never changes them: only AddAlias,
+	// RemoveAliasWithGrants and an import do.
+	Aliases []string
 	// ID identifies this record instance. It is created with the record,
 	// regenerated when the value is replaced, and kept by metadata edits,
 	// mv and relink; grants bind to it so a grant can never authorize a
@@ -76,6 +84,10 @@ type wireRecord struct {
 	Hosts       []string `json:"hosts"`
 	CreatedAt   string   `json:"created_at"`
 	UpdatedAt   string   `json:"updated_at"`
+	// Aliases are other names of this record in its layer, sorted and unique
+	// (S11). Additive: schema stays 2. An older binary ignores the field and
+	// drops it on its next save of the vault (docs/STORAGE.md § Aliases).
+	Aliases []string `json:"aliases,omitempty"`
 	// HLC is the hybrid logical clock of the record's last change (schema 2).
 	HLC string `json:"hlc,omitempty"`
 	// Previous is the value this one replaced, kept for PreviousRetention. An
@@ -133,11 +145,14 @@ func toWire(r Record) wireRecord {
 		Hosts:       nonNil(r.Hosts),
 		CreatedAt:   r.CreatedAt,
 		UpdatedAt:   r.UpdatedAt,
+		Aliases:     sortedAliases(r.Aliases),
 	}
 }
 
 func fromWire(name string, w wireRecord) Record {
 	return Record{
+		Name:               name,
+		Aliases:            append([]string(nil), w.Aliases...),
 		ID:                 w.ID,
 		Value:              secret.New(name, []byte(w.Value)),
 		Kind:               w.Kind,

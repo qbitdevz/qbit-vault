@@ -21,6 +21,9 @@ type LayerRecords struct {
 type Replaced struct {
 	Layer Layer
 	Name  string
+	// aliases are the aliases the replaced record had: the grants stored under
+	// them are dropped with it.
+	aliases []string
 }
 
 // ExportAll returns every record of every layer, values and metadata
@@ -72,6 +75,14 @@ func checkImport(layers []LayerRecords) error {
 			if err := checkName(nr.Name); err != nil {
 				return err
 			}
+			for _, a := range nr.Record.Aliases {
+				if err := checkName(a); err != nil {
+					return err
+				}
+				if a == nr.Name {
+					return ExistsError{Name: a}
+				}
+			}
 			k := lr.Layer.Key() + "\x00" + nr.Name
 			if seen[k] {
 				return errors.New("vault: a record is listed twice")
@@ -105,8 +116,8 @@ func clashesIn(b *body, layers []LayerRecords) []Replaced {
 	for _, lr := range layers {
 		secrets := b.secrets(lr.Layer, false)
 		for _, nr := range lr.Records {
-			if _, ok := secrets[nr.Name]; ok {
-				out = append(out, Replaced{Layer: lr.Layer, Name: nr.Name})
+			if old, ok := secrets[nr.Name]; ok {
+				out = append(out, Replaced{Layer: lr.Layer, Name: nr.Name, aliases: old.Aliases})
 			}
 		}
 	}
@@ -155,8 +166,18 @@ func (v *Vault) ImportAll(layers []LayerRecords, ed GrantsEditor) (GrantsResult,
 					w := toWire(rec)
 					if old, ok := secrets[nr.Name]; ok {
 						w.Previous = previousAfterReplace(old, w, ts)
+						// The aliases of the file are added to the ones the
+						// record has here: an import never removes a name.
+						w.Aliases = unionAliases(old.Aliases, w.Aliases)
+					} else if aliasClaimed(secrets, nr.Name) {
+						return ExistsError{Name: nr.Name}
 					}
 					secrets[nr.Name] = w
+				}
+				// An alias that is now also a secret or an alias of another
+				// record refuses the whole import: nothing is written.
+				if err := checkAliasesIn(secrets); err != nil {
+					return err
 				}
 			}
 			return nil
@@ -170,7 +191,7 @@ func (v *Vault) ImportAll(layers []LayerRecords, ed GrantsEditor) (GrantsResult,
 		res, err = v.editGrantsLocked(ed, func(ed GrantsEditor, body []byte) ([]byte, int, error) {
 			total := 0
 			for _, r := range replaced {
-				out, k, err := ed.DropRecord(body, r.Name, r.Layer.Key())
+				out, k, err := dropNames(ed, body, append([]string{r.Name}, r.aliases...), r.Layer.Key())
 				if err != nil {
 					return nil, 0, err
 				}

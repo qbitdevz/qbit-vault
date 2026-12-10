@@ -86,6 +86,9 @@ type Body struct {
 	// Discarded is how many conflicts the merge dropped for age or for the
 	// count limit. It is never stored.
 	Discarded int `json:"-"`
+	// AliasesDropped lists the aliases the merge removed because they named
+	// two records, or a record and a secret (alias.go). It is never stored.
+	AliasesDropped []AliasDrop `json:"-"`
 }
 
 // entry is what a body holds under one record key.
@@ -165,6 +168,7 @@ func Merge(base, local, remote *Body, device string, now time.Time) *Body {
 
 	conflicts = append(conflicts, existing(base, local, remote)...)
 	out.Conflicts, out.Discarded = prune(conflicts, now)
+	out.AliasesDropped = dropClashingAliases(out, device)
 	out.Tombstones = liveTombstones(out, now)
 	out.Devices = mergeRoster(local, remote)
 	return out
