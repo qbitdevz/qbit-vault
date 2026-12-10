@@ -1400,3 +1400,51 @@ func TestTUIErrorSkipsWarningLines(t *testing.T) {
 		})
 	}
 }
+
+// S6 (odd/tasks/identifier-entries.md): the TUI lists the kind of an entry,
+// and its add form hands over to `set`, which asks the Kind question
+// preselected by the name.
+func TestTUISecretsCarryTheKind(t *testing.T) {
+	w := newWorld(t)
+	w.mustRun(fxVal+"\n", "set", "SSH_USER", "--global", "--stdin")
+	w.mustRun(fxVal+"\n", "set", "API_KEY", "--global", "--stdin")
+	w.mustRun(fxVal+"\n", "set", "PLAIN_KEY", "--global", "--stdin", "--kind", "text")
+	list, err := tuiOver(w).Secrets()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, s := range list.Items {
+		got[s.Name] = s.Kind
+	}
+	want := map[string]string{"SSH_USER": "text", "API_KEY": "secret", "PLAIN_KEY": "text"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("kinds = %v, want %v", got, want)
+	}
+}
+
+func TestTUIAddSecretAsksTheKindPreselectedByName(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		answer int
+		def    int
+		want   string
+	}{
+		{"SSH_USER", 1, 1, "text"},
+		{"SSH_USER", 0, 1, "secret"},
+		{"API_KEY", 0, 0, "secret"},
+	} {
+		w := newWorld(t)
+		f := withBackend(t, answers(pick(c.answer), val(fxVal)))
+		f.Skip = nil
+		if err := tuiOver(w).AddSecret(tui.NewSecret{SecretRef: tui.SecretRef{Name: c.name}}).Run(); err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if len(f.Calls) != 2 || f.Calls[0].Kind != "choose" || f.Calls[0].Default != c.def || f.Calls[1].Kind != "secret" {
+			t.Fatalf("%s: calls = %+v", c.name, f.Calls)
+		}
+		if got := storedKind(t, w, c.name); got != c.want {
+			t.Errorf("%s answered %d: stored as %s, want %s", c.name, c.answer, got, c.want)
+		}
+	}
+}

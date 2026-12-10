@@ -27,7 +27,12 @@ func whoIs(name string, many bool) string {
 // wantIdentAdvice is the advice when every matched entry looks like an
 // identifier (odd/tasks/identifier-entries.md S2).
 func wantIdentAdvice(name string, many bool) string {
-	return "If " + whoIs(name, many) + " not secret (a user name, URL, email or ID), run 'qbit-vault edit " + name + " --kind text' in your own terminal; text entries are not checked in prompts but are still redacted in command output. If it is secret, it reached this message from a paste, a command output or another agent's report: refer to it by name and run commands through qbit-vault (secret_exec)."
+	// The second sentence agrees with the subject: "it" for one entry, "they" for several.
+	isSecret, reached, refer := "it is secret", "it reached", "it"
+	if many {
+		isSecret, reached, refer = "they are secret", "they reached", "them"
+	}
+	return "If " + whoIs(name, many) + " not secret (a user name, URL, email or ID), run 'qbit-vault edit " + name + " --kind text' in your own terminal; text entries are not checked in prompts but are still redacted in command output. If " + isSecret + ", " + reached + " this message from a paste, a command output or another agent's report: refer to " + refer + " by name and run commands through qbit-vault (secret_exec)."
 }
 
 // wantOtherAdvice is the advice when some matched entry does not look like an

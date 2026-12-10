@@ -67,12 +67,15 @@ type Secret struct {
 	Project     bool
 	Description string
 	Sensitive   bool
-	Binaries    []string
-	Hosts       []string
-	Overrides   bool // a project secret that shadows a global one
-	Unlinked    bool // synced from another device, no root on this one
-	Paused      bool // its repository has another origin now: nothing resolves until accept-origin
-	UpdatedAt   string
+	// Kind is "secret" or "text" (an identifier the prompt guard skips); an
+	// empty kind is a secret.
+	Kind      string
+	Binaries  []string
+	Hosts     []string
+	Overrides bool // a project secret that shadows a global one
+	Unlinked  bool // synced from another device, no root on this one
+	Paused    bool // its repository has another origin now: nothing resolves until accept-origin
+	UpdatedAt string
 	// LastUsedAt is the last use on this device (RFC 3339), "" when never.
 	LastUsedAt string
 	// UnusedNote is what `list` says of a secret not used here for the user's

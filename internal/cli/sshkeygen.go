@@ -15,7 +15,6 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/qbitdevz/qbit-vault/internal/audit"
-	"github.com/qbitdevz/qbit-vault/internal/prompt"
 	"github.com/qbitdevz/qbit-vault/internal/secret"
 	"github.com/qbitdevz/qbit-vault/internal/vault"
 )
@@ -54,14 +53,13 @@ type sshPair struct {
 // checkSSHComment refuses a comment that would break the one-line public key
 // or the private key's comment field. The text is never echoed.
 func checkSSHComment(c string) error {
-	bad := len(c) > sshCommentMax
 	for _, r := range c {
 		if unicode.IsControl(r) {
-			bad = true
+			return usageError{"--comment cannot hold line breaks or control characters"}
 		}
 	}
-	if bad {
-		return usageError{"--comment cannot hold line breaks or control characters"}
+	if len(c) > sshCommentMax {
+		return usageError{fmt.Sprintf("--comment is longer than %d bytes", sshCommentMax)}
 	}
 	return nil
 }
@@ -87,7 +85,8 @@ func generateSSHPair(name, comment string) (sshPair, error) {
 	if err != nil {
 		return sshPair{}, fail
 	}
-	line := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(sshPub))) + " " + comment
+	// An empty comment leaves the line without a trailing space.
+	line := strings.TrimRight(strings.TrimSpace(string(ssh.MarshalAuthorizedKey(sshPub)))+" "+comment, " ")
 	return sshPair{
 		// The stored value has no trailing newline, like every value `set`
 		// stores; exec --secret-file adds one when it writes the file.
@@ -95,15 +94,6 @@ func generateSSHPair(name, comment string) (sshPair, error) {
 		public:      line,
 		fingerprint: ssh.FingerprintSHA256(sshPub),
 	}, nil
-}
-
-// sshLayerText names a layer in the replace question the way the other
-// questions do: "all projects" or "project LABEL".
-func sshLayerText(l vault.Layer) string {
-	if l.Project {
-		return "project " + prompt.Escape(l.Label)
-	}
-	return "all projects"
 }
 
 func newSSHKeygen(g *globals) *cobra.Command {
@@ -181,7 +171,10 @@ func newSSHKeygen(g *globals) *cobra.Command {
 			}
 			g.pullBeforeCmd(cmd, s)
 
-			exists := usageError{name + " already exists in " + layerName(layer) + "; pass --force to replace it"}
+			// The refusal names the record that actually clashes (NAME or NAME_PUB).
+			existsOf := func(clash string) error {
+				return usageError{clash + " already exists in " + layerName(layer) + "; pass --force to replace it"}
+			}
 			// Settle every clash before generating anything; the vault checks
 			// again under its lock.
 			taken, aliasOf, err := sshNamesTaken(s, layer, name, pubName)
@@ -192,14 +185,19 @@ func newSSHKeygen(g *globals) *cobra.Command {
 				return aliasErr
 			}
 			if len(taken) > 0 && !force {
-				return exists
+				clash := pubName
+				if slices.Contains(taken, name) {
+					clash = name
+				}
+				return existsOf(clash)
 			}
 			if len(taken) > 0 && !yes {
 				ask, err := g.backend()
 				if err != nil {
 					return orInstead(err, usageError{"confirmation required; pass --yes"})
 				}
-				q := "Replace the SSH key " + name + " in " + sshLayerText(layer) + "? The old key stops working where it was installed."
+				loc := g.loc()
+				q := loc.T("q.ssh_replace", name, whereText(loc, layer))
 				if err := confirmChange(ask, q, usageError{"confirmation required; pass --yes"}); err != nil {
 					return err
 				}
@@ -220,7 +218,10 @@ func newSSHKeygen(g *globals) *cobra.Command {
 				case errors.As(err, &ex) && ex.Alias:
 					return aliasClash(ex.Name, "")
 				case errors.Is(err, vault.ErrExists):
-					return exists
+					if errors.As(err, &ex) && (ex.Name == name || ex.Name == pubName) {
+						return existsOf(ex.Name)
+					}
+					return existsOf(name)
 				}
 				return mapErr(err, name)
 			}

@@ -34,6 +34,8 @@ func TestHookUserPromptAdviceDependsOnWhetherTheEntryLooksLikeAnIdentifier(t *te
 	// Several identifiers: the first name, and "these entries".
 	code, out, errs = userPrompt(w, user+" at "+host)
 	want := strings.ReplaceAll(wantHookBlockIdentFmt, "%[1]s is", "these entries are")
+	want = strings.ReplaceAll(want, "If it is secret, it reached", "If they are secret, they reached")
+	want = strings.ReplaceAll(want, "refer to it by name", "refer to them by name")
 	want = strings.ReplaceAll(want, "stored secret %[1]s", "stored secrets DB_HOST, SSH_USER")
 	want = strings.ReplaceAll(want, "%[1]s", "DB_HOST")
 	if code != 0 || errs != "" || out != want {

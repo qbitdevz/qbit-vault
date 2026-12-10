@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -222,21 +223,23 @@ func TestSSHKeygenNamesAreChecked(t *testing.T) {
 
 func TestSSHKeygenRefusesAnExistingNameAndWritesNothing(t *testing.T) {
 	w := newWorld(t)
-	const msg = skName + " already exists in global; pass --force to replace it"
+	const msgFmt = "%s already exists in global; pass --force to replace it"
 
 	for _, tt := range []struct {
 		name  string
+		clash string // the record that actually clashes
 		setup func()
 	}{
-		{"private name", func() { w.mustRun(fxVal, "set", skName, "--global", "--stdin") }},
-		{"public name", func() { w.mustRun(fxVal, "set", skPub, "--global", "--stdin") }},
-		{"alias of the public name", func() {
+		{"private name", skName, func() { w.mustRun(fxVal, "set", skName, "--global", "--stdin") }},
+		{"public name", skPub, func() { w.mustRun(fxVal, "set", skPub, "--global", "--stdin") }},
+		{"alias of the public name", skPub, func() {
 			w.mustRun(fxVal, "set", "OTHER_PUB", "--global", "--stdin")
 			w.mustRun("", "alias", "OTHER_PUB", skPub, "--global")
 		}},
 	} {
 		w = newWorld(t)
 		tt.setup()
+		msg := fmt.Sprintf(msgFmt, tt.clash)
 		before, snap := w.vaultBytes(), w.snapshot()
 		f := withBackend(t, answers())
 		code, out, errs := w.run("", "ssh-keygen", skName)
@@ -462,3 +465,62 @@ func TestSSHKeygenLeavesSetAndRenameAlone(t *testing.T) {
 // parts so this file does not carry the header line itself, which secret
 // scanners and prompt guards take for a key.
 const pemHeader = "-----BEGIN OPENSSH PRIVATE" + " KEY-----\n"
+
+// An empty --comment leaves no trailing space on the public key line, and the
+// key still parses.
+func TestSSHKeygenEmptyCommentHasNoTrailingSpace(t *testing.T) {
+	w := newWorld(t)
+	w.mustRun("", "ssh-keygen", skName, "--comment", "")
+	pub := w.value(skPub)
+	if pub != strings.TrimSpace(pub) || strings.Count(pub, " ") != 1 {
+		t.Fatalf("public key = %q, want type and key only", pub)
+	}
+	if bare := skParse(t, w.value(skName)); bare != pub {
+		t.Fatalf("public key = %q, want %q", pub, bare)
+	}
+}
+
+// A comment over 256 bytes has its own message; control characters keep theirs.
+func TestSSHKeygenLongCommentHasItsOwnMessage(t *testing.T) {
+	w := newWorld(t)
+	code, out, errs := w.run("", "ssh-keygen", "SSH_LONG_KEY", "--comment", strings.Repeat("a", 257))
+	if code != exitcode.Usage || out != "" || errs != usageErr("--comment is longer than 256 bytes") {
+		t.Fatalf("257 bytes: code=%d out=%q err=%q", code, out, errs)
+	}
+	if strings.Contains(errs, "aaaa") {
+		t.Fatal("the comment was echoed")
+	}
+	// 256 bytes is allowed.
+	w.mustRun("", "ssh-keygen", "SSH_LONG_KEY", "--comment", strings.Repeat("a", 256))
+	if !strings.HasSuffix(w.value("SSH_LONG_KEY_PUB"), " "+strings.Repeat("a", 256)) {
+		t.Fatal("a 256-byte comment was not kept")
+	}
+}
+
+// The pair travels through export and import like any secret (S4): the private
+// key still parses and its public key matches NAME_PUB.
+func TestSSHKeygenExportImportRoundTrip(t *testing.T) {
+	w := newWorld(t)
+	w.mustRun("", "ssh-keygen", skName)
+	priv, pub := w.value(skName), w.value(skPub)
+	file := exportFile(t)
+	withBackend(t, answers(val(fxExport)))
+	w.mustRun("", "export", file)
+
+	n := newBareWorld(t)
+	n.mustRun("", "init")
+	withBackend(t, answers(val(fxExport)))
+	n.mustRun("", "import", "--from-export", file, "--yes")
+	if n.value(skName) != priv || n.value(skPub) != pub {
+		t.Fatal("the imported pair differs from the exported one")
+	}
+	if bare := skParse(t, n.value(skName)); !strings.HasPrefix(n.value(skPub), bare+" ") {
+		t.Fatalf("the imported public key %q does not belong to the imported private key", n.value(skPub))
+	}
+	if k, _ := n.kindOf(skName); k != "secret" {
+		t.Fatalf("private kind = %q", k)
+	}
+	if k, _ := n.kindOf(skPub); k != "text" {
+		t.Fatalf("public kind = %q", k)
+	}
+}

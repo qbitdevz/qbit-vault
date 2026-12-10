@@ -436,7 +436,7 @@ func newSet(g *globals) *cobra.Command {
 
 			var rec vault.Record
 			replaced := false
-			existingID := ""
+			existingID, oldKind := "", ""
 			all, err := s.v.ListAll()
 			if err != nil {
 				return mapErr(err, name)
@@ -444,7 +444,7 @@ func newSet(g *globals) *cobra.Command {
 			for _, e := range all {
 				if e.Name == name && sameLayer(e.Layer, layer) {
 					replaced = true
-					existingID = e.Record.ID
+					existingID, oldKind = e.Record.ID, kindOf(e.Record)
 					// Metadata the user did not pass again survives a replace.
 					rec.Kind, rec.Description, rec.Sensitive = e.Record.Kind, e.Record.Description, e.Record.Sensitive
 					rec.Binaries, rec.Hosts = e.Record.Binaries, e.Record.Hosts
@@ -541,6 +541,11 @@ func newSet(g *globals) *cobra.Command {
 				recd.Reason = manualEntry
 			}
 			g.record(cmd.ErrOrStderr(), recd)
+			// A --kind that changes a stored entry's kind is noted like edit
+			// notes it (never a value).
+			if replaced && kindOf(rec) != oldKind {
+				g.record(cmd.ErrOrStderr(), audit.Record{Event: audit.EventEdit, Names: []string{name}, Layer: auditLayer(layer), Detail: "kind: " + oldKind + " -> " + kindOf(rec)})
+			}
 			body := setBody{OK: true, Name: name, Layer: layerName(layer), Project: projectOf(layer), Replaced: replaced, GrantsDropped: res.Changed}
 			body.Remote = g.pushAfterCmd(cmd, s)
 			var granted *grants.Grant

@@ -80,6 +80,7 @@ func init() {
 		"q.rename":          "¿Renombrar %[1]s a %[2]s en %[3]s? Sus permisos terminan.",
 		"q.reclassify":      "%[1]s (%[2]s) parece un identificador. ¿Marcarlo como text (no se revisa en los prompts, se sigue censurando en la salida)?",
 		"q.revert":          "¿Restaurar el valor anterior de %[1]s (%[2]s), el que se reemplazó el %[3]s? El valor actual pasa a ser el anterior y los permisos dados a %[1]s terminan.",
+		"q.ssh_replace":     "¿Reemplazar la llave SSH %[1]s en %[2]s? La llave anterior deja de funcionar donde estaba instalada.",
 		"q.restore":         "¿Restaurar la bóveda desde %[1]s? Antes se hace una copia de seguridad de la bóveda actual.",
 		"q.update":          "¿Actualizar QBit Vault %[1]s a %[2]s?",
 		"q.uninstall":       "¿Revertir los registros de qbit-vault en %[1]s? La bóveda se conserva.",

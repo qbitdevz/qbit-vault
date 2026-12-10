@@ -179,9 +179,14 @@ func (m Model) secretDetail(w int) (string, []string) {
 	if s.Sensitive {
 		sens = "yes, granted once at a time"
 	}
+	kind := "secret"
+	if s.Kind == "text" {
+		kind = "text, not blocked"
+	}
 	rows = append(rows, "",
 		detailLine(t, "value", "••••••••  never shown", w),
 		detailLine(t, "sensitive", sens, w),
+		detailLine(t, "kind", kind, w),
 		detailLine(t, "binaries", orDash(clean(strings.Join(s.Binaries, ", "))), w),
 		detailLine(t, "hosts", orDash(clean(strings.Join(s.Hosts, ", "))), w))
 	if s.Overrides {
