@@ -52,3 +52,52 @@ func TestAmbiguousProjectAliasDoesNotReachTheGlobalValue(t *testing.T) {
 		t.Fatalf("outside: code=%d out=%q", code, out)
 	}
 }
+
+// An import names where a clash comes from: a name or alias of the file that
+// the vault already uses, or two names of the vault that clash by themselves.
+func TestImportSaysWhereAnAliasClashComes(t *testing.T) {
+	w := aliasWorld(t)
+	file := exportFile(t)
+	if code, _, errs := w.doExport(file, fxExport); code != 0 {
+		t.Fatalf("export: code=%d err=%q", code, errs)
+	}
+
+	fromFile := newBareWorld(t)
+	fromFile.mustRun("", "init")
+	fromFile.setSecret(alName, alVal+"n", "--global")
+	before := fromFile.vaultBytes()
+	withBackend(t, answers(val(fxExport)))
+	code, out, errs := fromFile.run("", "import", "--from-export", file, "--yes")
+	if code != exitcode.Usage || out != "" || errs != usageErr(alName+" in the export is already used as a name or an alias in the vault; nothing was imported") {
+		t.Fatalf("clash from the file: code=%d out=%q err=%q", code, out, errs)
+	}
+	if fromFile.vaultBytes() != before {
+		t.Fatal("a refused import changed the vault")
+	}
+
+	inVault := newBareWorld(t)
+	inVault.mustRun("", "init")
+	inVault.setSecret("ONE_KEY", alVal+"1", "--global")
+	inVault.setSecret("TWO_KEY", alVal+"2", "--global")
+	id, _ := vault.ReadID(inVault.home)
+	key, _, err := keychain.Unlock(inVault.home, id, keychain.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer key.Wipe()
+	for _, n := range []string{"ONE_KEY", "TWO_KEY"} {
+		if err := vault.SetAliasesForTesting(inVault.home, key, vault.Global(), n, "CLASH_ALIAS"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before = inVault.vaultBytes()
+	withBackend(t, answers(val(fxExport)))
+	code, out, errs = inVault.run("", "import", "--from-export", file, "--yes")
+	if code != exitcode.Usage || out != "" || errs != usageErr("CLASH_ALIAS clashes with another name or alias already in the vault, not with the export; nothing was imported") {
+		t.Fatalf("clash in the vault: code=%d out=%q err=%q", code, out, errs)
+	}
+	if inVault.vaultBytes() != before {
+		t.Fatal("a refused import changed the vault")
+	}
+	noFixtures(t, "import", out+errs)
+}

@@ -153,6 +153,16 @@ func (v *Vault) ImportAll(layers []LayerRecords, ed GrantsEditor) (GrantsResult,
 					continue
 				}
 				secrets := b.secrets(lr.Layer, true)
+				// A clash the layer had before the file is the vault's, not the
+				// file's: say so (it refuses the import all the same).
+				if err := checkAliasesIn(secrets); err != nil {
+					var e ExistsError
+					if errors.As(err, &e) {
+						e.InVault = true
+						return e
+					}
+					return err
+				}
 				for _, nr := range lr.Records {
 					rec := nr.Record
 					rec.ID = newRecordID()

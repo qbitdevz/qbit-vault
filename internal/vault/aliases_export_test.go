@@ -1,6 +1,7 @@
 package vault
 
 import (
+	"encoding/json"
 	"errors"
 	"slices"
 	"testing"
@@ -136,5 +137,39 @@ func TestBackupRestoreAndRekeyKeepAliases(t *testing.T) {
 	}
 	if got := aliasesOf(t, v3, Global(), "DOKPLOY_URL"); !slices.Equal(got, []string{"ALIAS_ONE"}) {
 		t.Fatalf("after rekey aliases = %v", got)
+	}
+}
+
+// A clash the vault already had (two of its records claim one alias, nothing
+// merged them) is told apart from one the file brings: ExistsError.InVault.
+func TestImportTellsAClashAlreadyInTheVaultFromOneInTheFile(t *testing.T) {
+	v, home := aliasVault(t)
+	one := func(name string, aliases ...string) []LayerRecords {
+		r := rec("TESTSECRET_imported")
+		r.Aliases = aliases
+		return []LayerRecords{{Layer: Global(), Records: []NamedRecord{{Name: name, Record: r}}}}
+	}
+	// From the file: its alias is a secret of the vault.
+	var fromFile ExistsError
+	if _, _, err := v.ImportAll(one("NEW_KEY", "OTHER_KEY"), nil); !errors.As(err, &fromFile) || fromFile.Name != "OTHER_KEY" || fromFile.InVault {
+		t.Fatalf("file clash: %+v %v", fromFile, err)
+	}
+	// Already in the vault, whatever the file holds.
+	var m map[string]any
+	if err := json.Unmarshal([]byte(plainBody(t, v)), &m); err != nil {
+		t.Fatal(err)
+	}
+	g := m["global"].(map[string]any)
+	g["DOKPLOY_URL"].(map[string]any)["aliases"] = []string{"CLASH_ALIAS"}
+	g["OTHER_KEY"].(map[string]any)["aliases"] = []string{"CLASH_ALIAS"}
+	raw, _ := json.Marshal(m)
+	writeBody(t, home, string(raw))
+	before := plainBody(t, v)
+	var inVault ExistsError
+	if _, _, err := v.ImportAll(one("NEW_KEY"), nil); !errors.As(err, &inVault) || inVault.Name != "CLASH_ALIAS" || !inVault.InVault {
+		t.Fatalf("vault clash: %+v %v", inVault, err)
+	}
+	if plainBody(t, v) != before {
+		t.Fatal("a refused import changed the body")
 	}
 }

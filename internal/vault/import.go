@@ -84,6 +84,10 @@ func (v *Vault) PutManyWithGrants(layer Layer, names []string, recs map[string]R
 type ExistsError struct {
 	Name  string
 	Alias bool
+	// InVault is true when the clash was already in the vault's layer before
+	// the change (two records claim one alias and nothing merged them), not
+	// made by what the caller was writing (an import).
+	InVault bool
 }
 
 func (e ExistsError) Error() string        { return ErrExists.Error() + ": " + e.Name }
