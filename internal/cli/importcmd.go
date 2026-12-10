@@ -163,10 +163,7 @@ func newImport(g *globals) *cobra.Command {
 			}
 			recs := make(map[string]vault.Record, len(src.order))
 			for _, n := range src.order {
-				// S6: a new name is text when its name says it holds an
-				// identifier; a record that exists keeps its own kind (the
-				// vault restores it on a replace).
-				recs[n] = vault.Record{Value: secret.New(n, src.values[n]), Kind: defaultKind(n, "")}
+				recs[n] = vault.Record{Value: secret.New(n, src.values[n])}
 			}
 			res, replaced, err := s.v.PutManyWithGrants(layer, src.order, recs, newGrantsEditor())
 			for _, r := range recs {
