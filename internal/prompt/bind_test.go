@@ -135,3 +135,34 @@ func TestAcquireDialogHonoursTheWaitersContext(t *testing.T) {
 	}
 	r3()
 }
+
+// DialogsWaiting counts the calls queued for the turn, so a test can tell
+// that one is behind an open dialog without sleeping.
+func TestDialogsWaitingCountsTheQueuedCalls(t *testing.T) {
+	if n := DialogsWaiting(); n != 0 {
+		t.Fatalf("waiting = %d before any call", n)
+	}
+	release, err := AcquireDialog(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := DialogsWaiting(); n != 0 {
+		t.Fatalf("the holder of the turn counts as waiting: %d", n)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	errc := make(chan error, 1)
+	go func() { _, err := AcquireDialog(ctx); errc <- err }()
+	deadline := time.Now().Add(5 * time.Second)
+	for DialogsWaiting() != 1 {
+		if time.Now().After(deadline) {
+			t.Fatalf("waiting = %d, want 1", DialogsWaiting())
+		}
+		time.Sleep(time.Millisecond)
+	}
+	cancel()
+	<-errc
+	if n := DialogsWaiting(); n != 0 {
+		t.Fatalf("a waiter that gave up still counts: %d", n)
+	}
+	release()
+}
