@@ -52,6 +52,14 @@ func childMain(mode string) {
 		fmt.Println("json:" + string(j[1:len(j)-1]))
 		fmt.Fprintln(os.Stderr, "err:"+v)
 		fmt.Println("done")
+	case "filemode": // the permission bits of the file whose path is in env var arg, and of its directory
+		p := os.Getenv(arg)
+		if fi, err := os.Stat(p); err == nil {
+			fmt.Printf("mode:%04o\n", fi.Mode().Perm())
+		}
+		if fi, err := os.Stat(filepath.Dir(p)); err == nil {
+			fmt.Printf("dirmode:%04o\n", fi.Mode().Perm())
+		}
 	case "filepid-sleep": // arg is pidfile|VAR: writes the pid, prints the content of the file named by env var VAR, waits a minute
 		pidFile, name, _ := strings.Cut(arg, "|")
 		_ = os.WriteFile(pidFile, []byte(strconv.Itoa(os.Getpid())), 0o600)

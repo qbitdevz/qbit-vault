@@ -128,6 +128,7 @@ Each secret lives in one of two **layers**: **global** (every folder: a personal
 | Check that everything is set up | `qbit-vault doctor` |
 | Take back every permission you gave | `qbit-vault revoke --all` |
 | Move a secret between global and this project | `qbit-vault mv NAME --to global` (or `--to project`) |
+| Create an SSH key that never touches the disk | `qbit-vault ssh-keygen SSH_HOST_KEY` stores the private key in the vault and its public key as `SSH_HOST_KEY_PUB`; use it with `qbit-vault exec --secret-file KEY=SSH_HOST_KEY -- ssh -i "$KEY" user@host` |
 | Open a passphrase-protected vault | `qbit-vault unlock` |
 | Upgrade | `qbit-vault update`, or `u` in the TUI Update section when the header says `update available` (or run the install command again) |
 | Uninstall | `qbit-vault uninstall` (keeps the vault) or `qbit-vault uninstall --purge` (deletes it) |
