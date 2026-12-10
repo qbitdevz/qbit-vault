@@ -456,6 +456,13 @@ func newSet(g *globals) *cobra.Command {
 			// identifier, else as secret, unless --kind says otherwise or, at
 			// the terminal, the user answers the Kind question. A record that
 			// exists keeps its kind unless --kind is passed.
+			// Refuse a grant that cannot be made before asking anything, so
+			// no question (the kind, the value) is answered in vain.
+			if !stdin && scope != "" {
+				if err := grants.Validate(g.grantRequest(name, layer, "", scope, ttl, rec.Sensitive)); err != nil {
+					return grantErr(err, name)
+				}
+			}
 			switch {
 			case f.Changed("kind"):
 				rec.Kind = kind
@@ -469,13 +476,6 @@ func newSet(g *globals) *cobra.Command {
 			}
 
 			if !stdin {
-				// Refuse a grant that cannot be made before asking for the
-				// value, so nothing is typed in vain.
-				if scope != "" {
-					if err := grants.Validate(g.grantRequest(name, layer, "", scope, ttl, rec.Sensitive)); err != nil {
-						return grantErr(err, name)
-					}
-				}
 				loc := g.loc()
 				menuOffersAll = g.allProjectsOffered(s.v, cwd, name, layer, rec.Sensitive, rec.Binaries)
 				raw, chosen, err := g.captureValue(ask, name, layer, replaced, scope, rec.Sensitive, menuOffersAll, func(v []byte) error {

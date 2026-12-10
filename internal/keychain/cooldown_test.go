@@ -221,3 +221,18 @@ func TestCooldownIsSharedWhateverTheRuntimeDir(t *testing.T) {
 		}
 	}
 }
+
+// A marker that cannot be written fails open: no cooldown starts (the dialog
+// may open again, as before this feature) and nothing else breaks.
+func TestCooldownMarkerWriteFailureFailsOpen(t *testing.T) {
+	home := t.TempDir()
+	// A file where the run directory should be: the marker cannot be written.
+	if err := os.WriteFile(filepath.Join(home, "run"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	MarkUnlockCancelled(home, testID, cooldownT0, cooldownOpts(""))
+	if _, on := UnlockCancelled(home, testID, cooldownT0.Add(time.Second), cooldownOpts("")); on {
+		t.Fatal("a marker that could not be written started a cooldown")
+	}
+	ClearUnlockCancelled(home, testID, cooldownOpts("")) // no panic, no error to report
+}

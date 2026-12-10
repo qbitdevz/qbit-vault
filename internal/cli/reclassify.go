@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -70,6 +71,9 @@ func reclassifyCandidates(s *session, lf layerFlags, cwd string) ([]vault.Entry,
 			}
 		}
 	}
+	// Name order (S7), whatever order the vault lists them in, so the
+	// questions, the audit records and the output always match.
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
 }
 

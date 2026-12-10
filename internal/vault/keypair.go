@@ -12,6 +12,8 @@ import "errors"
 // previous value (STORAGE.md § Previous value), and its grants are dropped in
 // the same operation; the kind is the one the caller gives. A name that is an
 // alias is never replaced: ExistsError with Alias set, whatever replace says.
+// When the pair is stored but dropping the old grants fails, the error is a
+// GrantsStepError (as for RenameWithGrants).
 func (v *Vault) PutPairWithGrants(layer Layer, pair [2]NamedRecord, replace bool, ed GrantsEditor) (GrantsResult, error) {
 	if pair[0].Name == pair[1].Name {
 		return GrantsResult{}, errors.New("vault: names and records do not match")
@@ -71,7 +73,11 @@ func (v *Vault) PutPairWithGrants(layer Layer, pair [2]NamedRecord, replace bool
 		res, err = v.editGrantsLocked(ed, func(ed GrantsEditor, body []byte) ([]byte, int, error) {
 			return dropNames(ed, body, dropFor, layer.Key())
 		})
-		return err
+		if err != nil {
+			// The pair is stored; only ending the old grants failed.
+			return GrantsStepError{Err: err}
+		}
+		return nil
 	})
 	return res, err
 }
