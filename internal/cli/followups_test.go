@@ -620,3 +620,50 @@ func TestRmByNameInAPausedLayerStillWorks(t *testing.T) {
 		t.Fatalf("code=%d out=%q err=%q", code, out, errs)
 	}
 }
+
+// Revoking a name ends the grants of the records it stands for, never those of
+// an unrelated record that happens to share one of their names in another
+// layer (verifier L10).
+func TestRevokeByNameKeepsAnUnrelatedRecordOfTheSameName(t *testing.T) {
+	w := newExecWorld(t)
+	w.setSecret("X_KEY", alVal+"x", "--global")
+	w.setSecret("P_KEY", alVal+"g", "--global")
+	w.inRepo()
+	w.setSecret("P_KEY", alVal+"p", "--project")
+	w.mustRun("", "alias", "P_KEY", "X_KEY", "--project")
+	for _, where := range []string{"repo", "outside"} {
+		if where == "outside" {
+			w.outRepo()
+		}
+		w.grantTo(sessA, "X_KEY", "session", "--global")
+		w.grantTo(sessA, "P_KEY", "session", "--global")
+		if code, out, _ := w.run("", "--json", "revoke", "X_KEY"); code != 0 || out != revoked(1) {
+			t.Fatalf("%s: code=%d out=%q", where, code, out)
+		}
+		if got := w.grantNames(); len(got) != 1 || got[0] != "P_KEY" {
+			t.Fatalf("%s: the unrelated global P_KEY lost its grant: %v", where, got)
+		}
+		w.mustRun("", "revoke", "--all")
+	}
+}
+
+// A broker exec scrubs the aliases of every layer from the inherited
+// environment, not only the ones the call asked for (verifier L10, B3).
+func TestBrokerExecScrubsAliasesOfEveryLayer(t *testing.T) {
+	w := aliasWorld(t)
+	w.setSecret("OTHER_KEY", alVal+"o", "--global")
+	w.inRepo()
+	w.setSecret("PROJ_ONLY", alVal+"r", "--project")
+	w.mustRun("", "alias", "PROJ_ONLY", "PROJ_ALIAS_X", "--project")
+	w.outRepo()
+	w.grantTo(brokerSession, "OTHER_KEY", "session")
+	for _, n := range []string{alName, alReal, "PROJ_ALIAS_X"} {
+		t.Setenv(n, "STALE_PARENT_VALUE")
+	}
+	run := child(t, "env", alName+","+alReal+",PROJ_ALIAS_X,OTHER_KEY", 0)
+	code, m, out := w.broker("exec", envelope("exec", w.outside, `"command":`+jsonString(run)+`,"secrets":[{"name":"OTHER_KEY"}]`))
+	if code != 0 || m["stdout"] != alName+"=<unset>\n"+alReal+"=<unset>\nPROJ_ALIAS_X=<unset>\nOTHER_KEY=...456789o\n" {
+		t.Fatalf("code=%d out=%s", code, out)
+	}
+	noFixtures(t, "exec", out)
+}

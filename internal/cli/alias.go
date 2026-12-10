@@ -314,11 +314,18 @@ func lookupRecord(st *grants.Store, e vault.Entry, session string, cwd grants.Cw
 	return nil, why
 }
 
+// layeredName is one name of a record together with the layer that record
+// lives in.
+type layeredName struct{ name, layer string }
+
 // sameRecordNames are the other names of every record that name stands for
 // (in layerKey, or in any layer when it is empty): its own name and its
-// aliases, name itself left out. It is what revoke widens a name to, narrowing
-// access only. A vault that cannot be read widens nothing.
-func (s *session) sameRecordNames(name, layerKey string) []string {
+// aliases, name itself left out, each with the layer of its record. It is what
+// revoke widens a name to, narrowing access only: a name is revoked only in
+// the layer of the record it belongs to, so a record of another layer that
+// shares that name keeps its grants. A vault that cannot be read widens
+// nothing.
+func (s *session) sameRecordNames(name, layerKey string) []layeredName {
 	if name == "" {
 		return nil
 	}
@@ -327,7 +334,7 @@ func (s *session) sameRecordNames(name, layerKey string) []string {
 		return nil
 	}
 	defer wipeEntries(all)
-	var out []string
+	var out []layeredName
 	for _, e := range all {
 		if layerKey != "" && e.Layer.Key() != layerKey {
 			continue
@@ -336,8 +343,9 @@ func (s *session) sameRecordNames(name, layerKey string) []string {
 			continue
 		}
 		for _, n := range grantNames(e) {
-			if n != name && !slices.Contains(out, n) {
-				out = append(out, n)
+			ln := layeredName{n, e.Layer.Key()}
+			if n != name && !slices.Contains(out, ln) {
+				out = append(out, ln)
 			}
 		}
 	}
@@ -355,7 +363,7 @@ func (g *globals) revokeRecord(stderr io.Writer, s *session, name, layerKey stri
 		return 0, err
 	}
 	for _, other := range s.sameRecordNames(name, layerKey) {
-		more, err := g.revokeGrants(stderr, s, other, layerKey, false, false)
+		more, err := g.revokeGrants(stderr, s, other.name, other.layer, false, false)
 		if err != nil {
 			return 0, err
 		}
