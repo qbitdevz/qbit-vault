@@ -194,3 +194,30 @@ func TestRequestDeclinedWithoutSimilarNamesIsUnchanged(t *testing.T) {
 		t.Fatalf("message=%q", msg)
 	}
 }
+
+// A name stored in both layers is listed once per layer, as `list --layer all`
+// shows it, instead of under the one label of whichever layer was seen last;
+// the agent still hears the name once.
+func TestRequestFormListsASimilarNameOfBothLayers(t *testing.T) {
+	w := newWorld(t)
+	w.inRepo()
+	w.mustRun("TESTSECRET_sim_glob\n", "set", "DOKPLOY_URL", "--global", "--stdin")
+	w.mustRun("TESTSECRET_sim_proj\n", "set", "DOKPLOY_URL", "--project", "--stdin")
+	f := withBackend(t, answers(pick(0), val("TESTSECRET_sim_new"), pick(2)))
+	code, m, out := w.broker("request", reqName(w.repo, "TEC5_DEV_DOKPLOY_URL"))
+	if code != exitcode.Refusal || refusalType(m) != "user_declined" {
+		t.Fatalf("code=%d out=%s", code, out)
+	}
+	// choose (layer), secret, choose (scope)
+	req := f.Calls[1].Request
+	if f.Calls[1].Kind != "secret" || strings.Join(req.Similar, "|") != "DOKPLOY_URL (global)|DOKPLOY_URL (project shop-api)" {
+		t.Fatalf("form request=%+v", req)
+	}
+	line := "Already stored with a similar name: DOKPLOY_URL (global), DOKPLOY_URL (project shop-api). If it is the same credential, cancel and tell the agent to use that name."
+	if h := prompt.HeaderIn(i18n.En, req); !strings.Contains(h, line+"\n") {
+		t.Fatalf("form lacks the line:\n%s", h)
+	}
+	if msg := m["refusal"].(map[string]any)["message"]; msg != "the user declined; similar stored names: DOKPLOY_URL" {
+		t.Fatalf("message=%q", msg)
+	}
+}
