@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -232,12 +233,16 @@ func handler[In any](b broker.Backend, o Options, op string) sdk.ToolHandlerFor[
 	}
 }
 
+// nextStepRefusals are the refusals that name the step the agent takes next
+// (grant_required: call secret_request; unknown_secret: call secret_request).
+// Their tool results are not errors, so hosts do not show them as a failure
+// (CONTRACT.md § MCP tool results, capability row next_step_not_error). It is
+// the one place that lists them.
+var nextStepRefusals = []refusal.Type{refusal.GrantRequired, refusal.UnknownSecret}
+
 // isErrorResult is whether the broker's answer is marked as an error result:
-// every refusal is, except the two that name the next step the agent takes
-// (grant_required: call secret_request; unknown_secret: call secret_request),
-// which hosts must not show as a failure (CONTRACT.md § MCP tool results,
-// capability row next_step_not_error). An answer that cannot be read stays an
-// error. The text is the same either way.
+// every refusal is, except the nextStepRefusals. An answer that cannot be
+// read stays an error. The text is the same either way.
 func isErrorResult(answer []byte) bool {
 	var a struct {
 		OK      bool `json:"ok"`
@@ -251,7 +256,7 @@ func isErrorResult(answer []byte) bool {
 	if a.OK {
 		return false
 	}
-	if a.Refusal != nil && (a.Refusal.Type == refusal.GrantRequired || a.Refusal.Type == refusal.UnknownSecret) {
+	if a.Refusal != nil && slices.Contains(nextStepRefusals, a.Refusal.Type) {
 		return false
 	}
 	return true
