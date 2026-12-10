@@ -4,6 +4,10 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-12-10
+
+Identifiers stop blocking your prompts: user names, hosts, URLs and IDs are stored as `text` (still redacted in command output) while credentials stay `secret`, `qbit-vault reclassify` fixes the entries you already have, SSH keys can be generated inside the vault, and a cancelled unlock dialog no longer reopens in a loop.
+
 ### Added
 
 - `qbit-vault ssh-keygen NAME [--global|--project] [--comment TEXT] [--force] [--yes]` generates an Ed25519 SSH key pair inside the vault, so the private key never exists as a plain file: `NAME` holds the private key (kind `secret`) and `NAME_PUB` the public key line (kind `text`), stored in one locked write. It prints the public key to add to the server's `authorized_keys` or to GitHub/Dokploy as a deploy key, and `--json` adds the SHA-256 fingerprint. An existing name is refused unless `--force`, which asks first, keeps the old key as the previous value for 7 days and drops its grants. Use the key with `qbit-vault exec --secret-file KEY=NAME -- ssh -i "$KEY" user@host` (a private, owner-only temporary file that is removed afterwards) or, for an agent, `as: "file"`. User-only like `set`: the pre-bash hook denies it and there is no MCP tool. Audited as `ssh-keygen` with the fingerprint; the private key is never in an output, an error or the audit. The agent skill asks the user to run it instead of handling a key in the chat (`odd/tasks/ssh-keygen.md`).
