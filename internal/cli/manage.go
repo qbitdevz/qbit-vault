@@ -168,7 +168,9 @@ func (b *cliBackend) Manage(ctx context.Context, e broker.Envelope, r broker.Man
 	}
 	declined := func() error {
 		g.coolDown(s, asked)
-		g.coolDown(s, r.Name)
+		if asked != r.Name {
+			g.coolDown(s, r.Name) // asked by an alias: the record cools down too
+		}
 		audited("declined")
 		return refusal.New(refusal.UserDeclined, asked)
 	}
