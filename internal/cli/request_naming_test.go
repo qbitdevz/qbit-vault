@@ -96,7 +96,7 @@ func TestRequestExistingNonConformingNameGetsNoNamingLine(t *testing.T) {
 	}
 }
 
-// `set` warns on stderr before storing, never blocks, and the exit code is 0.
+// `set` warns on stderr once the value is stored, never blocks, and the exit code is 0.
 func TestSetWarnsAboutNonConformingName(t *testing.T) {
 	for _, name := range []string{"TOKEN", "DOKPLOY__URL", "DOKPLOY_URL_", "A"} {
 		t.Run(name, func(t *testing.T) {
@@ -121,7 +121,30 @@ func TestSetConformingNameDoesNotWarn(t *testing.T) {
 	}
 }
 
-// The warning comes before the value is stored: a refused set (bad name
+// The warning comes once the grant step and the store have succeeded: a set
+// whose grant is refused prints the refusal and no naming warning, and stores
+// nothing. Replacing keeps working.
+func TestSetRefusedGrantPrintsNoNamingWarning(t *testing.T) {
+	for name, args := range map[string][]string{
+		"a prompt token that is not valid": {"--session", sessA, "set", "TOKEN", "--global", "--stdin", "--grant", "session", "--from-prompt-token", "not-a-token"},
+		"a grant the record cannot have":   {"--session", sessA, "set", "TOKEN", "--global", "--stdin", "--grant", "all_projects", "--from-prompt-token", "not-a-token"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			before := w.snapshot()
+			code, stdout, stderr := w.run("TESTSECRET_nam_set\n", args...)
+			if code == exitcode.OK || stderr == "" || strings.Contains(stderr, "naming") {
+				t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout, stderr)
+			}
+			noFixtures(t, "stdout and stderr", stdout+stderr)
+			if w.snapshot() != before {
+				t.Fatal("a refused set stored a value")
+			}
+		})
+	}
+}
+
+// The warning does not change a replace: a refused set (bad name
 // for injection) is not warned about, and replacing keeps working.
 func TestSetWarningDoesNotChangeReplace(t *testing.T) {
 	w := newWorld(t)
