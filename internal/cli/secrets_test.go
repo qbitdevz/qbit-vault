@@ -241,7 +241,7 @@ func TestListLayers(t *testing.T) {
 	w.mustRun(fxVal, "set", "STRIPE_KEY", "--global", "--stdin")
 	w.inRepo()
 	w.mustRun(fxVal, "set", "STRIPE_KEY", "--project", "--stdin", "--description", "test key")
-	w.mustRun(fxVal, "set", "DATABASE_URL", "--project", "--stdin")
+	w.mustRun(fxVal, "set", "DATABASE_URL", "--project", "--stdin", "--kind", "secret")
 
 	t.Run("here inside repo", func(t *testing.T) {
 		code, out, errs := w.run("", "list")

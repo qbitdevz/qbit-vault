@@ -90,7 +90,7 @@ func TestEditKindTextStopsPromptAndWriteGuardsAndKindSecretRestoresThem(t *testi
 
 func TestEditKindKeepsRecordIDGrantsAndPreviousValue(t *testing.T) {
 	w := editKindWorld(t)
-	w.mustRun(editKindValue+"_new", "set", "SSH_USER", "--global", "--stdin")
+	w.mustRun(editKindValue+"_new", "set", "SSH_USER", "--global", "--stdin", "--kind", "secret")
 	w.grantTo("claude:abcd1234", "SSH_USER", "session")
 	idBefore := w.recordID("SSH_USER")
 	_, before, _ := w.run("", "--json", "describe", "SSH_USER")
