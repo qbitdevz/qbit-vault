@@ -32,7 +32,7 @@ which entries are `secret` versus `text`, so cannot fix them with `edit --kind t
 
 | ID | Title | Specs | Route | Risk | Commit |
 | --- | --- | --- | --- | --- | --- |
-| T1 | Kind visible in describe/list + identifier rule + doctor check | S1, S3, S4, S5 | worker | none | |
+| T1 | Kind visible in describe/list + identifier rule + doctor check | S1, S3, S4, S5 | worker | none | f9d387b |
 | T2 | Block message advice | S2, S4, S5 | worker | 3 | |
 
 ## Log

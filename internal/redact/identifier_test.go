@@ -1,6 +1,10 @@
 package redact
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/qbitdevz/qbit-vault/internal/secret"
+)
 
 func TestIdentifierLike(t *testing.T) {
 	for _, c := range []struct {
@@ -36,5 +40,30 @@ func TestIdentifierLike(t *testing.T) {
 		if got := IdentifierLike(c.name, c.n); got != c.want {
 			t.Errorf("IdentifierLike(%q, %d) = %v, want %v", c.name, c.n, got, c.want)
 		}
+	}
+}
+
+func TestRedactorKeepsTheIdentifierVerdictPerName(t *testing.T) {
+	r, err := New([]secret.Secret{
+		secret.New("SSH_USER", []byte("TESTSECRET_user_0123456789")),
+		secret.New("API_KEY", []byte("TESTSECRET_key_0123456789")),
+		secret.New("PIN", []byte("pin42")),
+		secret.New("MIXED", []byte("pin42")),
+		secret.New("MIXED", []byte("TESTSECRET_mixed_0123456789")),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]bool{"SSH_USER": true, "API_KEY": false, "PIN": true, "MIXED": false, "UNKNOWN_USER": false} {
+		if got := r.LooksLikeIdentifier(name); got != want {
+			t.Errorf("LooksLikeIdentifier(%q) = %v, want %v", name, got, want)
+		}
+	}
+	r.Wipe()
+	if !r.LooksLikeIdentifier("SSH_USER") {
+		t.Error("the verdict is a name and a bool: it survives Wipe")
+	}
+	if (*Redactor)(nil).LooksLikeIdentifier("SSH_USER") {
+		t.Error("nil redactor")
 	}
 }
