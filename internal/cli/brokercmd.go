@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -229,7 +230,7 @@ func (b *cliBackend) List(ctx context.Context, e broker.Envelope) (broker.ListRe
 			Description: en.Record.Description, Sensitive: en.Record.Sensitive,
 			Binaries: nonNil(en.Record.Binaries), Hosts: nonNil(en.Record.Hosts),
 			CreatedAt: en.Record.CreatedAt, UpdatedAt: en.Record.UpdatedAt,
-			Aliases: en.Record.Aliases,
+			Aliases: visibleAliases(en, entries),
 		}
 		meta.Grant, meta.GrantNote = listedGrant(st, en, e.Session, listCwd, now)
 		if u, ok := usage[en.Record.ID]; ok {
@@ -241,6 +242,30 @@ func (b *cliBackend) List(ctx context.Context, e broker.Envelope) (broker.ListRe
 		res.Secrets = append(res.Secrets, meta)
 	}
 	return res, nil
+}
+
+// visibleAliases are the aliases of en that mean en from this directory. A
+// project secret, or a project alias, of the same name wins over a global
+// alias (as it does over a global secret), so such an alias is left out of the
+// global record's list instead of pointing the agent at the wrong one.
+func visibleAliases(en vault.Entry, entries []vault.Entry) []string {
+	if en.Layer.Project || len(en.Record.Aliases) == 0 {
+		return en.Record.Aliases
+	}
+	var out []string
+	for _, a := range en.Record.Aliases {
+		shadowed := false
+		for _, o := range entries {
+			if o.Layer.Project && (o.Name == a || slices.Contains(o.Record.Aliases, a)) {
+				shadowed = true
+				break
+			}
+		}
+		if !shadowed {
+			out = append(out, a)
+		}
+	}
+	return out
 }
 
 // notePaused is the grant_note of a global record whose project grant does
@@ -514,18 +539,16 @@ func (b *cliBackend) Revoke(ctx context.Context, e broker.Envelope, r broker.Rev
 		return broker.RevokeResponse{}, asRefusal(err)
 	}
 	defer s.close()
-	n, err := g.revokeGrants(io.Discard, s, r.Name, "", r.All, r.SessionOnly)
+	var n int
+	if r.Name != "" && !r.All && !r.SessionOnly {
+		// A grant is stored under the name it was asked with, so revoking a
+		// secret ends the grants of its aliases too, and the other way round.
+		n, err = g.revokeRecord(io.Discard, s, r.Name, "")
+	} else {
+		n, err = g.revokeGrants(io.Discard, s, r.Name, "", r.All, r.SessionOnly)
+	}
 	if err != nil {
 		return broker.RevokeResponse{}, asRefusal(err)
-	}
-	// A grant is stored under the name it was asked with, so revoking a
-	// secret ends the grants of its aliases too, and the other way round.
-	for _, other := range s.sameRecordNames(r.Name) {
-		more, err := g.revokeGrants(io.Discard, s, other, "", false, false)
-		if err != nil {
-			return broker.RevokeResponse{}, asRefusal(err)
-		}
-		n += more
 	}
 	return broker.RevokeResponse{OK: true, Revoked: n}, nil
 }

@@ -260,6 +260,12 @@ func (g *globals) promptToken(cmd *cobra.Command, s *session, req grants.Request
 // create persists the confirmed grant. The audit record is written first and
 // a failed append stops the grant (L4).
 func (g *globals) create(cmd *cobra.Command, s *session, req grants.Request, tokenHash string) (grants.Grant, error) {
+	return g.createVia(cmd, s, req, tokenHash, "")
+}
+
+// createVia is create for a grant asked for under another name of the record
+// (an alias): via is the audit note saying which (viaAlias), "" for none.
+func (g *globals) createVia(cmd *cobra.Command, s *session, req grants.Request, tokenHash, via string) (grants.Grant, error) {
 	var out grants.Grant
 	req.PromptTokenHash = tokenHash
 	err := g.mutateGrants(cmd.ErrOrStderr(), s, func(st *grants.Store) (bool, error) {
@@ -274,6 +280,9 @@ func (g *globals) create(cmd *cobra.Command, s *session, req grants.Request, tok
 		rec.Detail = "terminal"
 		if tokenHash != "" {
 			rec.Detail = "prompt token"
+		}
+		if via != "" {
+			rec.Detail += "; " + via
 		}
 		if err := g.recordStrict(rec); err != nil {
 			return false, err
@@ -487,7 +496,14 @@ func newRevoke(g *globals) *cobra.Command {
 			}
 			defer s.close()
 
-			n, err := g.revokeGrants(cmd.ErrOrStderr(), s, name, layerKey, all, sessionOnly)
+			var n int
+			if name != "" {
+				// The grants of the record, whichever of its names they were
+				// stored under.
+				n, err = g.revokeRecord(cmd.ErrOrStderr(), s, name, layerKey)
+			} else {
+				n, err = g.revokeGrants(cmd.ErrOrStderr(), s, name, layerKey, all, sessionOnly)
+			}
 			if err != nil {
 				return err
 			}
