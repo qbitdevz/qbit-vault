@@ -214,7 +214,8 @@ expect_rc "codex post-bash exits 0" 0
 expect_out "codex post-bash blocks with the redacted output as the reason" '"decision":"block"'
 expect_no_out "codex post-bash answer does not hold the value" "$SECRET"
 jqt "codex post-bash: the reason is the redacted output" "$WORK/o" '.decision == "block" and (.reason | contains("[REDACTED:") and (contains("TESTSECRET_") | not))'
-PATCH=$(jq -cn --arg c "*** Begin Patch\n*** Add File: x.env\n+KEY=$SECRET\n*** End Patch" '{session_id:"s1",hook_event_name:"PreToolUse",tool_name:"apply_patch",tool_input:{command:$c}}')
+# Real newlines: pre-write scans only the lines a patch adds ("+..."), so a one-line patch with a literal \n adds nothing.
+PATCH=$(jq -cn --arg c $'*** Begin Patch\n*** Add File: x.env\n+KEY='"$SECRET"$'\n*** End Patch' '{session_id:"s1",hook_event_name:"PreToolUse",tool_name:"apply_patch",tool_input:{command:$c}}')
 runin "$PATCH" qbit-vault hook pre-write --host codex
 expect_rc "codex pre-write exits 0" 0
 expect_out "codex pre-write denies a patch that holds a stored value" '"permissionDecision":"deny"'
