@@ -496,3 +496,31 @@ func TestSSHKeygenLongCommentHasItsOwnMessage(t *testing.T) {
 		t.Fatal("a 256-byte comment was not kept")
 	}
 }
+
+// The pair travels through export and import like any secret (S4): the private
+// key still parses and its public key matches NAME_PUB.
+func TestSSHKeygenExportImportRoundTrip(t *testing.T) {
+	w := newWorld(t)
+	w.mustRun("", "ssh-keygen", skName)
+	priv, pub := w.value(skName), w.value(skPub)
+	file := exportFile(t)
+	withBackend(t, answers(val(fxExport)))
+	w.mustRun("", "export", file)
+
+	n := newBareWorld(t)
+	n.mustRun("", "init")
+	withBackend(t, answers(val(fxExport)))
+	n.mustRun("", "import", "--from-export", file, "--yes")
+	if n.value(skName) != priv || n.value(skPub) != pub {
+		t.Fatal("the imported pair differs from the exported one")
+	}
+	if bare := skParse(t, n.value(skName)); !strings.HasPrefix(n.value(skPub), bare+" ") {
+		t.Fatalf("the imported public key %q does not belong to the imported private key", n.value(skPub))
+	}
+	if k, _ := n.kindOf(skName); k != "secret" {
+		t.Fatalf("private kind = %q", k)
+	}
+	if k, _ := n.kindOf(skPub); k != "text" {
+		t.Fatalf("public kind = %q", k)
+	}
+}
