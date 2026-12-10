@@ -466,6 +466,11 @@ func newSet(g *globals) *cobra.Command {
 				value, scope = bytes.TrimSpace(raw), chosen
 			}
 			rec.Value = secret.New(name, value)
+			// S9: a hint, never a gate. After the value is in hand, so a
+			// cancelled or refused set keeps its own error as the first line.
+			if !followsNamingConvention(name) {
+				_, _ = io.WriteString(cmd.ErrOrStderr(), warnNaming)
+			}
 
 			// Settle the grant before anything is stored, so a refused
 			// grant leaves the vault as it was.

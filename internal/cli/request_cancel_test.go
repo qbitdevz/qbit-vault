@@ -311,3 +311,110 @@ func TestCancelledCallStoresWithTheSameValidation(t *testing.T) {
 		})
 	}
 }
+
+// A retry sent while a detached form is open waits for the dialog turn; by the
+// time it has it, the form stored the value, so the retry gets the permission
+// grid for the stored name and never a second SAVE form (S5).
+func TestRetryWhileDetachedFormIsOpenFindsTheStoredValue(t *testing.T) {
+	w := newWorld(t)
+	t.Chdir(w.outside)
+	b := newBlocking()
+	useBlocking(t, b)
+	s := w.startMCP()
+
+	s.send(requestCall(10, "A", ""))
+	waitChan(t, b.st.opened, "the form")
+	s.send(cancelCall(10))
+	w.waitCancelRefusal(t)
+
+	s.send(requestCall(11, "A", "")) // the retry: it waits for the turn behind the open form
+	time.Sleep(300 * time.Millisecond)
+	close(b.st.release) // the user submits the form
+	s.waitFor(`"id":11,`)
+	turnFree(t)
+	out, errs := s.finish()
+
+	if len(b.st.opened) != 0 {
+		t.Fatalf("a second SAVE form opened for %q", <-b.st.opened)
+	}
+	answer := out[strings.Index(out, `"id":11,`):]
+	if strings.Contains(answer, "changed while it was being asked") || !strings.Contains(answer, "secret://A") {
+		t.Fatalf("the retry did not get the grant for the stored value: %s", answer)
+	}
+	if got := w.value("A"); got != "TESTSECRET_mcp_dialog_A" {
+		t.Fatalf("stored %d bytes", len(got))
+	}
+	noFixtures(t, "mcp output", out+errs)
+	noFixtures(t, "audit log", w.auditText())
+}
+
+// A failure building the detached backend answers the call and must not leave
+// the server waiting for a form that never opened.
+func TestDetachedBackendFailureDoesNotHangExit(t *testing.T) {
+	w := newWorld(t)
+	t.Chdir(w.outside)
+	b := newBlocking()
+	calls := 0
+	old := newPrompt
+	newPrompt = func(*globals) (prompt.Backend, error) {
+		calls++
+		if calls > 1 {
+			return nil, prompt.ErrUnavailable
+		}
+		return b, nil
+	}
+	t.Cleanup(func() { newPrompt = old })
+	s := w.startMCP()
+
+	s.send(requestCall(10, "A", ""))
+	s.waitFor(`"id":10,`)
+	out, errs := s.finish() // fatal when the server does not stop
+	if len(b.st.opened) != 0 || !strings.Contains(out, "Nobody can answer here") {
+		t.Fatalf("out=%q err=%q", out, errs)
+	}
+	turnFree(t)
+	noFixtures(t, "mcp output", out+errs)
+}
+
+// projectChoice answers the "where is it saved" question with the project.
+type projectChoice struct{ blockingBackend }
+
+func (p projectChoice) WithContext(ctx context.Context) prompt.Backend {
+	return projectChoice{p.blockingBackend.WithContext(ctx).(blockingBackend)}
+}
+func (projectChoice) Choose(string, []string, int) (int, error) { return 1, nil }
+
+// A store the form cannot complete (here the project layer was paused while the
+// form was open) is audited as a failed capture: the names, never a value.
+func TestDetachedStoreFailureIsAudited(t *testing.T) {
+	w := newWorld(t)
+	w.setOrigin(originA)
+	w.inRepo()
+	w.mustRun("TESTSECRET_project\n", "set", "P_KEY", "--project", "--stdin")
+	b := newBlocking()
+	old := newPrompt
+	newPrompt = func(*globals) (prompt.Backend, error) { return projectChoice{b}, nil }
+	t.Cleanup(func() { newPrompt = old })
+	t.Chdir(w.repo)
+	s := w.startMCP()
+
+	s.send(requestCall(10, "A", ""))
+	waitChan(t, b.st.opened, "the form")
+	s.send(cancelCall(10))
+	w.waitCancelRefusal(t)
+	w.setOrigin(originB) // the project layer is paused now
+	close(b.st.release)
+	turnFree(t)
+	out, errs := s.finish()
+
+	caps := w.captures()
+	if len(caps) != 1 || caps[0].Detail != "store after the call ended failed" || strings.Join(caps[0].Names, ",") != "A" ||
+		caps[0].By != "agent" || caps[0].Reason != "" || caps[0].Command != "" {
+		t.Fatalf("capture records: %+v\n%s", caps, w.auditText())
+	}
+	if w.auditHas(storedAfterCall) {
+		t.Fatalf("a failed store was audited as stored: %s", w.auditText())
+	}
+	noFixtures(t, "mcp output", out+errs)
+	noFixtures(t, "audit log", w.auditText())
+}

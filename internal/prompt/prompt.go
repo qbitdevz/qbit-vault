@@ -96,6 +96,9 @@ type SecretRequest struct {
 	// "NAME (layer)" (escaped when shown). Only names the requester's
 	// directory can resolve; never a value. Empty adds no line.
 	Similar []string
+	// OffConvention reports that Name does not follow the naming convention
+	// (docs/NAMING.md): the form adds a note line. False adds nothing.
+	OffConvention bool
 	// Heading turns the request into a plain question (the joiner's
 	// confirmation code): the heading and Reason, none of the request lines
 	// of a capture.
@@ -533,6 +536,9 @@ func headerRows(loc i18n.Locale, req SecretRequest, withValue bool) []headerRow 
 	if row, ok := similarRow(loc, req.Similar); ok {
 		rows = append(rows, row)
 	}
+	if row, ok := namingRow(loc, req.OffConvention); ok {
+		rows = append(rows, row)
+	}
 	if req.Fields > 1 {
 		label := req.Label
 		if label == "" {
@@ -562,6 +568,15 @@ func similarRow(loc i18n.Locale, similar []string) (headerRow, bool) {
 		items[i] = escape(s)
 	}
 	return headerRow{label: loc.T("row.note"), value: loc.T("val.similar", strings.Join(items, ", "))}, true
+}
+
+// namingRow is the line that tells the user the name asked for does not follow
+// the naming convention. No flag, no row.
+func namingRow(loc i18n.Locale, off bool) (headerRow, bool) {
+	if !off {
+		return headerRow{}, false
+	}
+	return headerRow{label: loc.T("row.note"), value: loc.T("val.naming")}, true
 }
 
 // rowsText prints rows one per line, the values in a column.

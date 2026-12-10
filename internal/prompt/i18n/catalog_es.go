@@ -36,6 +36,7 @@ func init() {
 		"val.project":       "proyecto %[1]s",
 		"val.not_asked":     "%[1]s (no se vuelven a pedir)",
 		"val.similar":       "Ya guardado con un nombre parecido: %[1]s. Si es la misma credencial, cancelá y decile al agente que use ese nombre.",
+		"val.naming":        "Este nombre no sigue la convención de nombres (SERVICIO_INSTANCIA_DATO, ver docs/NAMING.md).",
 		"val.field_of":      "%[1]d de %[2]d (%[3]s)",
 		"val.new":           "nuevo",
 		"val.replaces":      "reemplaza el valor guardado",

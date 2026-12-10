@@ -64,18 +64,18 @@ func sameDialog(t *testing.T, c prompttest.Call, q string) {
 
 func TestSetOverwriteWithTheSameValueAsksFirst(t *testing.T) {
 	w := newWorld(t)
-	w.setSecret("A", sv, "--global")
+	w.setSecret("A_KEY", sv, "--global")
 	f := withBackend(t, answers(val(sv), pick(0)))
-	code, out, errs := w.run("", "set", "A", "--global")
-	if code != exitcode.OK || out != "stored A (global)\n" || errs != "" {
+	code, out, errs := w.run("", "set", "A_KEY", "--global")
+	if code != exitcode.OK || out != "stored A_KEY (global)\n" || errs != "" {
 		t.Fatalf("code=%d out=%q err=%q", code, out, errs)
 	}
 	if len(f.Calls) != 2 || f.Calls[0].Kind != "secret" {
 		t.Fatalf("calls = %+v", f.Calls)
 	}
-	sameDialog(t, f.Calls[1], "The new value of A is the same as the one it replaces.\n"+saveTail)
+	sameDialog(t, f.Calls[1], "The new value of A_KEY is the same as the one it replaces.\n"+saveTail)
 	noValueInDialogs(t, f.Calls, sv)
-	if w.value("A") != sv {
+	if w.value("A_KEY") != sv {
 		t.Fatal("not stored after the user said save anyway")
 	}
 	noFixtures(t, "output and audit", out+errs+w.auditText())

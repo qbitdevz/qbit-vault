@@ -410,11 +410,17 @@ func (g *globals) execIn(getenv func(string) string, args []string) (int, string
 	return code, errb.String()
 }
 
-// tuiError is the first line of a command's stderr without its "error: "
-// prefix, bounded and on one line. Those lines are fixed texts or name a
+// tuiError is the first line of a command's stderr that is not a warning,
+// without its "error: " prefix, bounded and on one line. Those lines are fixed texts or name a
 // secret, never a value. With nothing to show it points at doctor.
 func tuiError(stderr string, code int) error {
-	line, _, _ := strings.Cut(strings.TrimSpace(stderr), "\n")
+	var line string
+	for _, l := range strings.Split(stderr, "\n") {
+		if l = strings.TrimSpace(l); l != "" && !strings.HasPrefix(l, "warning:") {
+			line = l
+			break
+		}
+	}
 	line = strings.TrimSpace(strings.TrimPrefix(oneLine(line), "error: "))
 	if line == "" {
 		line = fmt.Sprintf("the command did not finish cleanly (exit %d); run 'qbit-vault doctor'", code)

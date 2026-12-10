@@ -39,6 +39,7 @@ func init() {
 		"val.project":       "project %[1]s",
 		"val.not_asked":     "%[1]s (not asked again)",
 		"val.similar":       "Already stored with a similar name: %[1]s. If it is the same credential, cancel and tell the agent to use that name.",
+		"val.naming":        "This name does not follow the naming convention (SERVICE_INSTANCE_DATA, see docs/NAMING.md).",
 		"val.field_of":      "%[1]d of %[2]d (%[3]s)",
 		"val.new":           "new",
 		"val.replaces":      "replaces the saved value",
