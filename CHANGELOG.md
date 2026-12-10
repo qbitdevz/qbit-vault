@@ -4,6 +4,10 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Added
+
+- `describe` shows the kind of an entry (`kind: secret` or `kind: text`, and `"kind"` in `--json`), `list` marks `text` entries with `(text)` after the name (and carries `"kind"` on every secret in `--json`), and `doctor` has an informational `identifiers` check that names the `secret` entries that look like identifiers (a name ending in `USER`, `HOST`, `URL`, `ID`, … or a value shorter than 8 bytes), with the `qbit-vault edit NAME --kind text` command to run if one is not secret (issue #109). The check reads a value's length only, never the value.
+
 ## [1.12.0] - 2026-12-10
 
 Agents stop asking you to store credentials you already gave: the save dialog shows the names you already have, secrets can be renamed and given aliases without retyping them, a naming convention (`docs/NAMING.md`) keeps names predictable, and a value typed into a dialog is kept when the agent's call is cut.

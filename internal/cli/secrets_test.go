@@ -135,7 +135,7 @@ func TestSetJSONAndReplace(t *testing.T) {
 		t.Fatalf("out=%q", out)
 	}
 	_, out, _ = w.run("", "--json", "describe", "A_KEY")
-	want = `{"ok":true,"name":"A_KEY","layer":"global","project":null,"overrides_global":false,"description":"first","sensitive":true,"binaries":["gh","git"],"hosts":["api.github.com"],"created_at":"TS","updated_at":"TS","grants":[],"previous_until":"TS"}` + "\n"
+	want = `{"ok":true,"name":"A_KEY","layer":"global","project":null,"overrides_global":false,"description":"first","sensitive":true,"kind":"secret","binaries":["gh","git"],"hosts":["api.github.com"],"created_at":"TS","updated_at":"TS","grants":[],"previous_until":"TS"}` + "\n"
 	if norm(out) != want {
 		t.Fatalf("out=%q", out)
 	}
@@ -145,7 +145,7 @@ func TestSetJSONAndReplace(t *testing.T) {
 	// Given again, metadata is replaced.
 	w.mustRun(fxVal, "set", "A_KEY", "--global", "--stdin", "--description", "second", "--sensitive=false", "--binaries", "", "--hosts", "")
 	_, out, _ = w.run("", "--json", "describe", "A_KEY")
-	want = `{"ok":true,"name":"A_KEY","layer":"global","project":null,"overrides_global":false,"description":"second","sensitive":false,"binaries":[],"hosts":[],"created_at":"TS","updated_at":"TS","grants":[],"previous_until":"TS"}` + "\n"
+	want = `{"ok":true,"name":"A_KEY","layer":"global","project":null,"overrides_global":false,"description":"second","sensitive":false,"kind":"secret","binaries":[],"hosts":[],"created_at":"TS","updated_at":"TS","grants":[],"previous_until":"TS"}` + "\n"
 	if norm(out) != want {
 		t.Fatalf("out=%q", out)
 	}
@@ -258,9 +258,9 @@ func TestListLayers(t *testing.T) {
 	t.Run("here json", func(t *testing.T) {
 		_, out, _ := w.run("", "--json", "list")
 		want := `{"ok":true,"project":` + w.projectJSON() + `,"secrets":[` +
-			`{"name":"DATABASE_URL","layer":"project","project_label":"shop-api","overrides_global":false,"description":"","sensitive":false,"binaries":[],"hosts":[],"created_at":"TS","updated_at":"TS"},` +
-			`{"name":"GITHUB_TOKEN","layer":"global","overrides_global":false,"description":"gh token","sensitive":false,"binaries":[],"hosts":[],"created_at":"TS","updated_at":"TS"},` +
-			`{"name":"STRIPE_KEY","layer":"project","project_label":"shop-api","overrides_global":true,"description":"test key","sensitive":false,"binaries":[],"hosts":[],"created_at":"TS","updated_at":"TS"}]}` + "\n"
+			`{"name":"DATABASE_URL","layer":"project","project_label":"shop-api","overrides_global":false,"description":"","sensitive":false,"kind":"secret","binaries":[],"hosts":[],"created_at":"TS","updated_at":"TS"},` +
+			`{"name":"GITHUB_TOKEN","layer":"global","overrides_global":false,"description":"gh token","sensitive":false,"kind":"secret","binaries":[],"hosts":[],"created_at":"TS","updated_at":"TS"},` +
+			`{"name":"STRIPE_KEY","layer":"project","project_label":"shop-api","overrides_global":true,"description":"test key","sensitive":false,"kind":"secret","binaries":[],"hosts":[],"created_at":"TS","updated_at":"TS"}]}` + "\n"
 		if norm(out) != want {
 			t.Fatalf("out=%s", out)
 		}
@@ -350,12 +350,12 @@ func TestDescribe(t *testing.T) {
 	w.mustRun(fxVal, "set", "STRIPE_KEY", "--project", "--stdin", "--description", "test key", "--sensitive", "--binaries", "curl", "--hosts", "api.stripe.com")
 
 	_, out, _ := w.run("", "--json", "describe", "STRIPE_KEY")
-	want := `{"ok":true,"name":"STRIPE_KEY","layer":"project","project":` + w.projectJSON() + `,"overrides_global":true,"description":"test key","sensitive":true,"binaries":["curl"],"hosts":["api.stripe.com"],"created_at":"TS","updated_at":"TS","grants":[]}` + "\n"
+	want := `{"ok":true,"name":"STRIPE_KEY","layer":"project","project":` + w.projectJSON() + `,"overrides_global":true,"description":"test key","sensitive":true,"kind":"secret","binaries":["curl"],"hosts":["api.stripe.com"],"created_at":"TS","updated_at":"TS","grants":[]}` + "\n"
 	if norm(out) != want {
 		t.Fatalf("out=%s", out)
 	}
 	_, out, _ = w.run("", "--json", "describe", "STRIPE_KEY", "--global")
-	want = `{"ok":true,"name":"STRIPE_KEY","layer":"global","project":null,"overrides_global":false,"description":"","sensitive":false,"binaries":[],"hosts":[],"created_at":"TS","updated_at":"TS","grants":[]}` + "\n"
+	want = `{"ok":true,"name":"STRIPE_KEY","layer":"global","project":null,"overrides_global":false,"description":"","sensitive":false,"kind":"secret","binaries":[],"hosts":[],"created_at":"TS","updated_at":"TS","grants":[]}` + "\n"
 	if norm(out) != want {
 		t.Fatalf("out=%s", out)
 	}
@@ -363,6 +363,7 @@ func TestDescribe(t *testing.T) {
 	wantHuman := "STRIPE_KEY (project shop-api)\n" +
 		"  description: test key\n" +
 		"  sensitive:   yes\n" +
+		"  kind:        secret\n" +
 		"  binaries:    curl\n" +
 		"  hosts:       api.stripe.com\n" +
 		"  overrides:   global STRIPE_KEY\n" +
@@ -413,7 +414,7 @@ func TestEditChangesMetadataOnly(t *testing.T) {
 		t.Fatalf("out=%q", out)
 	}
 	_, out, _ = w.run("", "--json", "describe", "A_KEY")
-	want := `{"ok":true,"name":"A_KEY","layer":"global","project":null,"overrides_global":false,"description":"new","sensitive":true,"binaries":[],"hosts":["a.example","b.example"],"created_at":"TS","updated_at":"TS","grants":[]}` + "\n"
+	want := `{"ok":true,"name":"A_KEY","layer":"global","project":null,"overrides_global":false,"description":"new","sensitive":true,"kind":"secret","binaries":[],"hosts":["a.example","b.example"],"created_at":"TS","updated_at":"TS","grants":[]}` + "\n"
 	if norm(out) != want {
 		t.Fatalf("out=%s", out)
 	}

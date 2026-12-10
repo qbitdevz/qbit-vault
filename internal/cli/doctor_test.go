@@ -48,6 +48,7 @@ func TestDoctorHealthyVaultOnly(t *testing.T) {
 		"ok    keychain     " + keyWhere(t, w.home) + "\n" +
 		"ok    permissions  owner-only\n" +
 		"ok    unused       none\n" +
+		"ok    identifiers  none\n" +
 		"ok    run          none\n" +
 		"healthy\n"
 	if code != exitcode.OK || out != want || errs != "" {
@@ -60,6 +61,7 @@ func TestDoctorHealthyVaultOnly(t *testing.T) {
 		`{"name":"keychain","status":"ok","detail":` + string(where) + `},` +
 		`{"name":"permissions","status":"ok","detail":"owner-only"},` +
 		`{"name":"unused","status":"ok","detail":"none"},` +
+		`{"name":"identifiers","status":"ok","detail":"none"},` +
 		`{"name":"run","status":"ok","detail":"none"}]}` + "\n"
 	if code != exitcode.OK || out != wantJSON || errs != "" {
 		t.Fatalf("json: code=%d out=%q want=%q err=%q", code, out, wantJSON, errs)
