@@ -23,13 +23,20 @@ which entries are `secret` versus `text`, so cannot fix them with `edit --kind t
   vault opened without a prompt (like `unused`). `doctor --json` carries the same check.
 - S4. Looks like an identifier: kind `secret` (or empty) and either the name's last `_` token is one of `USER`,
   `USERNAME`, `LOGIN`, `EMAIL`, `EMAILS`, `URL`, `URI`, `HOST`, `HOSTNAME`, `DOMAIN`, `PORT`, `ID`, `ACCOUNT`,
-  `REGION`, `ENDPOINT`, or its value is shorter than 8 bytes. The name rule needs no value; the length rule reads the
-  length only. Never print or log a value.
+  `REGION`, `ENDPOINT`, or its value is shorter than 8 bytes; and (T6, L6) no `_` token of the name is a credential
+  word (`WEBHOOK`, `TOKEN`, `KEY`, `APIKEY`, `SECRET`, `PASS`, `PASSWORD`, `PASSWD`, `PWD`) and the value, where it is
+  at hand, carries no credential: a URL with a password in its user info (read from the text, so a URL that does not
+  parse, an opaque `jdbc:` URL or a scheme-less DSN `user:pw@tcp(host)/db` counts), a query, fragment or `key=value` connection-string parameter whose name
+  contains `token`, `key`, `secret`, `sig`, `pass`, `pwd`, `auth` or `credential`, or a URL with a second line. The
+  credential words include their plurals and `CREDENTIAL(S)` (L8). The value is only inspected in memory;
+  never print or log a value.
 - S5. Docs: docs/CLI.md (describe, list, doctor rows), docs/AGENT_INTEGRATIONS.md user-prompt row, SKILL.md block
   handling (tell the user the exact edit command), CHANGELOG [Unreleased] `### Changed`/`### Added`.
 
-- S6. Default kind at creation. A new name whose last `_` token is in the S4 suffix list is stored as `text`
-  unless told otherwise; any other name stays `secret`. In the `secret_request` SAVE form each new field shows a
+- S6. Default kind at creation. A new name whose last `_` token is in the S4 suffix list, with no credential word
+  in it and, where the value is already known (`set --stdin`), no credential in the value (S4), is stored
+  as `text` unless told otherwise; any other name stays `secret`. A requester's `kind: "text"` hint on a credential
+  name preselects `secret` (T6, L6). In the `secret_request` SAVE form each new field shows a
   `Kind` choice (EN `Secret (blocked in prompts)` / `Not secret: user name, URL, email, ID (text)`; ES
   `Secreto (se bloquea en los prompts)` / `No secreto: usuario, URL, email, ID (text)`), preselected by that rule,
   editable by the user; an explicit `kind` field in the request is a hint that preselects too, never forces. `set`
@@ -60,7 +67,7 @@ which entries are `secret` versus `text`, so cannot fix them with `edit --kind t
 | T3 | Default kind by name at creation (SAVE form choice, set --kind) | S6, S9 | worker | 2 | 9333485, d08c157 |
 | T4 | reclassify command + identifier hint wording + i18n | S7, S8, S9 | worker | 2 | 1ec778f, 6b0d1d1, 42d675d |
 | T5 | Regression battery case | S10 | worker | none | f51c470 |
-| T6 | Credential names and credential-bearing values stay secret; agent text hint never preselects text for a credential name | S4, S6 | worker | 2 | |
+| T6 | Credential names and credential-bearing values stay secret; agent text hint never preselects text for a credential name | S4, S6 | worker | 2 | f60ed11, c530683 |
 
 ## Log
 
@@ -70,4 +77,8 @@ which entries are `secret` versus `text`, so cannot fix them with `edit --kind t
 - L4. T3-T5 done on fix/identifier-entries. Decisions: (1) the Kind choice is its own question per new field (`Choose`, asked after the layer question and before the value, so the value box is visible only for `text`), not a control inside the native form: every backend, the terminal and the fakes answer it the same way, and a cancel is the usual decline. (2) The broker no longer turns an absent field `kind` into `secret`: empty is "no hint", `secret` and `text` both preselect and neither forces; `set` uses the same `defaultKind`/`askKind`. (3) `prompttest.Fake.Skip` lets tests of other behavior leave the Kind question unscripted (`answers` and `withBackend` set it; tests of the question clear it); `setSecret` pins `--kind secret` so older tests keep their meaning. (4) `vault.SetKinds` is the one locked write of `reclassify`; nothing is written until every question is answered, a paused layer is skipped (or refused when named), `<layer>` in the question is `global` or the project label as doctor shows it. (5) S8: in the general advice the `who` and the `edit` hint name the first identifier-like matched entry (`NAME` when none), singular. Not done: `import` and the TUI still store new names as `secret` (outside S6); docs/THREAT_MODEL.md R9, docs/REMOTE_SYNC.md and docs/TESTING.md list user-only commands or batteries and were outside the allowed surfaces; the Docker battery has no hook cases, so S10 is the Go integration test only.
 - L5. Integrated on feat/v1.13-integration with feat/ssh-keygen (both build and pass together). Follow-ups: `import --from-file`/`--from-env` store a new name with the default kind by name and keep the kind of an existing one, asking nothing (S6); the TUI add form has no kind control and gets none: it hands over to `set`, which asks the Kind question preselected by the name, and the detail pane now has a `kind` line (`secret` or `text, not blocked`); `set --kind` that changes a stored entry's kind also records an `edit` audit event `kind: secret -> text`; the plural identifier advice agrees (`If they are secret, they reached … refer to them by name`); a test pins that `reclassify --yes` across layers is one snapshot. ssh-keygen keeps its explicit kinds (private `secret`, public `text`) whatever the name says; because the S4 name rule looks at the last token, a key named like `DEPLOY_HOST` would be offered by `reclassify` and `doctor`. Docs: THREAT_MODEL R9, REMOTE_SYNC push list, TESTING sections and STORAGE audit events updated. Pending with the user: the S6 suffix list for credential-bearing URLs.
 - L6. 2026-12-10. Independent verifier: `set DATABASE_URL --stdin` with `postgres://admin:<pw>@…` (and SLACK_WEBHOOK_URL) became `text` with no question, so the prompt guard stopped blocking it (origin/main blocked it); an agent `kind:"text"` hint on API_KEY preselected text. User choice (verbatim): "Regla que mira nombre y valor (recomendado)" — "Queda `secret` si el nombre dice WEBHOOK, TOKEN, KEY, SECRET, PASS o PWD, o si la URL trae usuario:clave@ o parámetros como token=, key=, sig=. Si no, `text`. Y si el agente sugiere text para un nombre de credencial, el diálogo preselecciona secret." Opens T6; S4 and S6 are rewritten by T6.
+- L7. T6 done inline as f60ed11 (8c5cb69 before the rebase) after three worker launches stalled before their first model event (bridge); RED: 5 new cli tests and the redact credential tests failed, then green with the full suite.
+- L8. Independent verifier of T6: a credential URL that url.Parse rejects (`p#ss`, `p/ss`, `p%zz`, `p?w` in the password), an opaque `jdbc:mysql://u:pw@db`, a two-line value, a `#access_token=` fragment, libpq and ADO `password=` strings, and plural tokens (`SECRETS_URL`) were treated as identifiers. Fixed in redact.CredentialValue/credentialWords; pinned by TestCredentialValueOddURLsAndConnectionStrings and TestCredentialNamePlurals.
 - L9. Native review of the follow-ups (R1-import-name-only-kind, CRITICAL): `import` defaulted new identifier names to `text` with no question, so a dotenv `DATABASE_URL` with a password left the prompt guard. Correction: import stores every new name as `secret` again (L4's decision; it asks no Kind question), `reclassify` handles identifiers afterwards; pinned by TestImportStoresNewNamesAsSecret.
+- L10. Follow-ups of the native review advisories: `reclassify` sorts its candidates by name (S7 says so; it relied on the vault's list order), a paused project layer is skipped without a flag and refused with `--project` (pinned), interactive `set` refuses an impossible grant before the Kind question, and doc wording (the `kind` field is on every entry; the user-prompt advice sentences; `list --json` notes).
+- L11. Last native review advisories: a scheme-less DSN with a password (`user:pw@tcp(host)/db`) is a credential (pinned by TestCredentialValueSchemelessDSN); the doctor docs no longer say only the length is read. Known and accepted: in interactive `set` and the SAVE form the Kind question comes before the value, so the value check applies to `set --stdin` only (S6); the user's explicit choice stands.

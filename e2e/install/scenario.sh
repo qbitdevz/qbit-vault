@@ -184,7 +184,7 @@ jqt "4.4 the MCP entry runs the installed binary from GOPATH/bin" "$CLAUDE_JSON"
 
 step "5. set a TESTSECRET_ value through the scripted prompt, list it"
 answers "$SECRET"
-qbv set "$SECRET_NAME" --global
+qbv set "$SECRET_NAME" --global --kind secret
 expect_rc "5.1 set exits 0" 0
 expect_no_out "5.1 set prints no value" "$SECRET"
 expect_eq "5.1 the scripted prompt asked once" "$(grep -c '^ASK ' "$QBIT_VAULT_SCRIPTED_TRANSCRIPT")" 1

@@ -220,7 +220,7 @@ func (b *cliBackend) Request(ctx context.Context, e broker.Envelope, r broker.Re
 	// name only preselect (S6). A text entry is not checked in prompts, so
 	// this stays the user's decision.
 	for _, a := range fresh {
-		k, err := askKind(ask, loc, a.f.Name, defaultKind(a.f.Name, a.f.Kind))
+		k, err := askKind(ask, loc, a.f.Name, defaultKind(a.f.Name, a.f.Kind, nil))
 		if err != nil {
 			return broker.RequestResponse{}, fail(err)
 		}

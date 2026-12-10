@@ -15,7 +15,11 @@ be predictable: two agents that never talked should pick the same name for the s
 4. **Identifiers default to text.** A name whose last token is `USER`, `USERNAME`, `LOGIN`, `EMAIL`, `EMAILS`, `URL`,
    `URI`, `HOST`, `HOSTNAME`, `DOMAIN`, `PORT`, `ID`, `ACCOUNT`, `REGION` or `ENDPOINT` holds an identifier, so a new
    entry with that name is stored as `text` (not checked in prompts, still redacted in command output) unless you
-   choose `secret` in the dialog or with `set --kind secret`. Every other name is `secret`. Existing entries never
+   choose `secret` in the dialog or with `set --kind secret`. Every other name is `secret`. Credentials win: a name
+   with `WEBHOOK`, `TOKEN`, `KEY`, `APIKEY`, `SECRET`, `PASS`, `PASSWORD`, `PASSWD` or `PWD` anywhere in it
+   (`SLACK_WEBHOOK_URL`, `API_KEY_ID`; plurals and `CREDENTIAL(S)` too) stays `secret`, and so does a value that
+   carries a credential (`postgres://admin:password@db/app`, `https://…?access_token=…`, `host=db password=…`), even
+   when its name ends in `URL`. Existing entries never
    change by this rule: `qbit-vault edit NAME --kind text` changes one, `qbit-vault reclassify` the ones that look like
    identifiers.
 5. **Always a description** naming the service, the instance and the account:

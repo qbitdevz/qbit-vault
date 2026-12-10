@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -29,7 +30,7 @@ type reclassifyBody struct {
 }
 
 // reclassifyCandidates are the entries of kind secret that look like
-// identifiers (redact.IdentifierLike) in the layers reclassify looks at: the
+// identifiers (identifierEntry) in the layers reclassify looks at: the
 // one named, else the global layer and this repository's. A paused layer is
 // left alone (it cannot be written); naming it is the paused refusal. Only a
 // value's length is read, never the value.
@@ -60,7 +61,7 @@ func reclassifyCandidates(s *session, lf layerFlags, cwd string) ([]vault.Entry,
 	defer wipeEntries(all)
 	var out []vault.Entry
 	for _, e := range all {
-		if e.Paused || e.Unlinked || kindOf(e.Record) != "secret" || !redact.IdentifierLike(e.Name, e.Record.Value.Len()) {
+		if e.Paused || e.Unlinked || kindOf(e.Record) != "secret" || !identifierEntry(e) {
 			continue
 		}
 		for _, l := range layers {
@@ -70,6 +71,9 @@ func reclassifyCandidates(s *session, lf layerFlags, cwd string) ([]vault.Entry,
 			}
 		}
 	}
+	// Name order (S7), whatever order the vault lists them in, so the
+	// questions, the audit records and the output always match.
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
 }
 
@@ -168,4 +172,14 @@ func newReclassify(g *globals) *cobra.Command {
 	lf.bind(cmd)
 	cmd.Flags().BoolVar(&yes, "yes", false, "mark every one without asking (for scripts)")
 	return cmd
+}
+
+// identifierEntry reports whether a stored entry looks like an identifier
+// (redact.IdentifierValue): its name or a short value says so, the name is not
+// a credential name and the value carries no credential. The value is only
+// inspected in memory and wiped.
+func identifierEntry(e vault.Entry) bool {
+	v := e.Record.Value.Reveal()
+	defer clear(v)
+	return redact.IdentifierValue(e.Name, v)
 }

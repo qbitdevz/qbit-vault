@@ -86,7 +86,10 @@ func generateSSHPair(name, comment string) (sshPair, error) {
 		return sshPair{}, fail
 	}
 	// An empty comment leaves the line without a trailing space.
-	line := strings.TrimRight(strings.TrimSpace(string(ssh.MarshalAuthorizedKey(sshPub)))+" "+comment, " ")
+	line := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(sshPub)))
+	if comment != "" {
+		line += " " + comment
+	}
 	return sshPair{
 		// The stored value has no trailing newline, like every value `set`
 		// stores; exec --secret-file adds one when it writes the file.
@@ -121,6 +124,9 @@ func newSSHKeygen(g *globals) *cobra.Command {
 					return err
 				}
 			}
+			// Spaces around the comment are dropped, so the public line and
+			// the private key carry the same comment.
+			comment = strings.TrimSpace(comment)
 			if !cmd.Flags().Changed("comment") {
 				comment = name + "@qbit-vault"
 			}
@@ -212,7 +218,13 @@ func newSSHKeygen(g *globals) *cobra.Command {
 				{Name: name, Record: vault.Record{Value: pair.private, Kind: "secret", Description: sshKeyDesc}},
 				{Name: pubName, Record: vault.Record{Value: secret.New(pubName, []byte(pair.public)), Kind: "text", Description: "SSH public key of " + name}},
 			}, force, newGrantsEditor())
-			if err != nil {
+			// The vault write is saved and only ending the old grants failed:
+			// the new key is real, so it is still audited and pushed, and the
+			// error says so. The old grants are inert (they are bound to the
+			// replaced records' ids, and the new records have new ones).
+			var grantsStep vault.GrantsStepError
+			stepFailed := errors.As(err, &grantsStep)
+			if err != nil && !stepFailed {
 				var ex vault.ExistsError
 				switch {
 				case errors.As(err, &ex) && ex.Alias:
@@ -231,6 +243,10 @@ func newSSHKeygen(g *globals) *cobra.Command {
 			g.noteGrantsReset(cmd.ErrOrStderr(), res.Reset)
 			g.record(cmd.ErrOrStderr(), audit.Record{Event: audit.EventSSHKeygen, Names: []string{name, pubName}, Layer: auditLayer(layer), Detail: "ed25519 " + pair.fingerprint})
 			remoteState := g.pushAfterCmd(cmd, s)
+			if stepFailed {
+				// No cause: it may name a path.
+				return fmt.Errorf("stored SSH key %s (%s), but ending the permissions of the old key failed; they are inert and cannot apply to the new key", name, layerText(layer))
+			}
 			if g.JSON {
 				return writeJSON(cmd.OutOrStdout(), sshKeygenBody{OK: true, Name: name, PublicName: pubName, Layer: layerName(layer), PublicKey: pair.public, Fingerprint: pair.fingerprint, Remote: remoteState})
 			}
