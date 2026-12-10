@@ -232,8 +232,8 @@ expect_empty_err "6.0 the MCP server wrote nothing to stderr"
 expect_eq "6.0 mcpclient printed one line per call" "$(wc -l <"$WORK/o" | tr -d ' ')" 7
 cp "$WORK/o" "$WORK/mcp.out"
 for n in 1 2 3 4 5 6 7; do sed -n "${n}p" "$WORK/mcp.out" >"$WORK/l$n"; done
-# grant_required and unknown_secret are next-step refusals: not MCP error results (CONTRACT.md § MCP tool results).
-refused() { jq -e --arg t "$1" '(.result.isError == (($t != "grant_required") and ($t != "unknown_secret"))) and ((.result.content[0].text | fromjson) | .ok == false and .refusal.type == $t)' "$2" >/dev/null 2>&1 && echo true || echo false; }
+# grant_required and unknown_secret are next-step refusals: not MCP error results (CONTRACT.md § MCP tool results). The wire omits isError when it is false, so an absent field counts as false.
+refused() { jq -e --arg t "$1" '((.result.isError // false) == (($t != "grant_required") and ($t != "unknown_secret"))) and ((.result.content[0].text | fromjson) | .ok == false and .refusal.type == $t)' "$2" >/dev/null 2>&1 && echo true || echo false; }
 
 jqt "6.1 tools/list returns exactly the eight tools" "$WORK/l1" '[.result.tools[].name] | sort == ["secret_check","secret_exec","secret_exec_start","secret_exec_status","secret_exec_stop","secret_list","secret_manage","secret_request"]'
 jqt "6.2 secret_list shows $SECRET_NAME by name, no value field" "$WORK/l2" ".result.isError != true and ((.result.content[0].text | fromjson) | .ok == true and ([.secrets[].name] | index(\"$SECRET_NAME\")) != null and ([.secrets[] | keys | index(\"value\")] | all(. == null)))"
