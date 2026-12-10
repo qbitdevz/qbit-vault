@@ -22,7 +22,7 @@ const BlockAdvice = "If you typed or pasted it, store it with 'qbit-vault set NA
 // identifiers (redact.IdentifierLike), the second for the rest. The text is
 // fixed apart from the entry name: a reason never holds a value.
 const (
-	identAdviceFmt  = "If %[1]s not secret (a user name, URL, email or ID), run 'qbit-vault edit %[2]s --kind text' in your own terminal; text entries are not checked in prompts but are still redacted in command output. If it is secret, it reached this message from a paste, a command output or another agent's report: refer to it by name and run commands through qbit-vault (secret_exec)."
+	identAdviceFmt  = "If %[1]s not secret (a user name, URL, email or ID), run 'qbit-vault edit %[2]s --kind text' in your own terminal; text entries are not checked in prompts but are still redacted in command output. If %[3]s secret, %[4]s reached this message from a paste, a command output or another agent's report: refer to %[5]s by name and run commands through qbit-vault (secret_exec)."
 	storedAdviceFmt = "If you typed or pasted it, store it with 'qbit-vault set NAME' in your own terminal and refer to it by name. If it came from a command output or another agent's report, run the command through qbit-vault (secret_exec), which redacts its output. If %[1]s not secret (a user name, URL, email or ID), 'qbit-vault edit %[2]s --kind text' stops this check for it."
 )
 
@@ -124,7 +124,10 @@ func storedReason(names []string, red *redact.Redactor) string {
 	for _, n := range names {
 		identifiers = identifiers && red.LooksLikeIdentifier(n)
 	}
+	// The identifier advice's second sentence agrees with its subject: "it
+	// is secret, it reached … refer to it" for one entry, "they … them" for several.
 	advice, who, hint := storedAdviceFmt, "NAME is", "NAME"
+	isSecret, reached, refer := "it is", "it", "it"
 	for _, n := range names {
 		if red.LooksLikeIdentifier(n) {
 			hint = n
@@ -135,10 +138,10 @@ func storedReason(names []string, red *redact.Redactor) string {
 	if identifiers {
 		advice, hint, who = identAdviceFmt, names[0], names[0]+" is"
 		if len(names) > 1 {
-			who = "these entries are"
+			who, isSecret, reached, refer = "these entries are", "they are", "they", "them"
 		}
 	}
-	return "This message contains the value of " + namesPhrase(names) + ", so qbit-vault blocked it. " + fmt.Sprintf(advice, who, hint)
+	return "This message contains the value of " + namesPhrase(names) + ", so qbit-vault blocked it. " + fmt.Sprintf(advice, who, hint, isSecret, reached, refer)
 }
 
 // namesPhrase is "a stored secret", "the stored secret A" or "the stored
