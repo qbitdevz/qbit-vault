@@ -28,7 +28,7 @@ func writeEvent(w *world, content string) (int, string, string) {
 
 func TestEditKindTextStopsPromptAndWriteGuardsAndKindSecretRestoresThem(t *testing.T) {
 	w := editKindWorld(t)
-	blockPrompt := fmt.Sprintf(wantHookBlockFmt, "SSH_USER")
+	blockPrompt := fmt.Sprintf(wantHookBlockIdentFmt, "SSH_USER")
 	if code, out, errs := userPrompt(w, "ssh "+editKindValue); code != 0 || errs != "" || out != blockPrompt {
 		t.Fatalf("before: prompt code=%d out=%q err=%q", code, out, errs)
 	}
@@ -142,7 +142,7 @@ func TestEditKindInvalidIsAUsageErrorAndWritesNothing(t *testing.T) {
 	if w.snapshot() != before {
 		t.Fatal("a refused edit changed the vault")
 	}
-	if code, out, errs := userPrompt(w, editKindValue); code != 0 || errs != "" || out != fmt.Sprintf(wantHookBlockFmt, "SSH_USER") {
+	if code, out, errs := userPrompt(w, editKindValue); code != 0 || errs != "" || out != fmt.Sprintf(wantHookBlockIdentFmt, "SSH_USER") {
 		t.Fatalf("still secret: code=%d out=%q err=%q", code, out, errs)
 	}
 }

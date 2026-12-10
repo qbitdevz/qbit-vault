@@ -21,7 +21,12 @@ const (
 
 const (
 	wantHookLockedPrompt = `{"systemMessage":"qbit-vault could not check this prompt for secrets (vault locked); a QBit Vault tool call such as secret_list opens the unlock dialog","hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"qbit-vault could not check this prompt for secrets (vault locked); a QBit Vault tool call such as secret_list opens the unlock dialog"}}` + "\n"
-	wantHookBlockFmt     = `{"decision":"block","reason":"This message contains the value of the stored secret %s, so qbit-vault blocked it. If you typed or pasted it, store it with 'qbit-vault set NAME' in your own terminal and refer to it by name. If it came from a background job or another agent's report, the command printed the value: run it through qbit-vault (secret_exec), which redacts its output.","hookSpecificOutput":{"hookEventName":"UserPromptSubmit","suppressOriginalPrompt":true}}` + "\n"
+	// wantHookShapeFmt is a shape block: the advice of before issue #109.
+	wantHookShapeFmt = `{"decision":"block","reason":"This message looks like it contains %s, so qbit-vault blocked it. If you typed or pasted it, store it with 'qbit-vault set NAME' in your own terminal and refer to it by name. If it came from a background job or another agent's report, the command printed the value: run it through qbit-vault (secret_exec), which redacts its output.","hookSpecificOutput":{"hookEventName":"UserPromptSubmit","suppressOriginalPrompt":true}}` + "\n"
+	// wantHookBlockFmt is a block of one stored entry that does not look like an
+	// identifier; wantHookBlockIdentFmt one that does (odd/tasks/identifier-entries.md S2).
+	wantHookBlockFmt      = `{"decision":"block","reason":"This message contains the value of the stored secret %[1]s, so qbit-vault blocked it. If you typed or pasted it, store it with 'qbit-vault set NAME' in your own terminal and refer to it by name. If it came from a command output or another agent's report, run the command through qbit-vault (secret_exec), which redacts its output. If %[1]s is not secret (a user name, URL, email or ID), 'qbit-vault edit %[1]s --kind text' stops this check for it.","hookSpecificOutput":{"hookEventName":"UserPromptSubmit","suppressOriginalPrompt":true}}` + "\n"
+	wantHookBlockIdentFmt = `{"decision":"block","reason":"This message contains the value of the stored secret %[1]s, so qbit-vault blocked it. If %[1]s is not secret (a user name, URL, email or ID), run 'qbit-vault edit %[1]s --kind text' in your own terminal; text entries are not checked in prompts but are still redacted in command output. If it is secret, it reached this message from a paste, a command output or another agent's report: refer to it by name and run commands through qbit-vault (secret_exec).","hookSpecificOutput":{"hookEventName":"UserPromptSubmit","suppressOriginalPrompt":true}}` + "\n"
 )
 
 func postBashEvent(t *testing.T, stdout string) string {
@@ -218,7 +223,7 @@ func TestHookUserPromptLetsTextEntriesThrough(t *testing.T) {
 		t.Fatalf("text and secret: code=%d out=%q err=%q", code, out, errs)
 	}
 	noFixtures(t, "hook output", out+errs)
-	wantShaped := strings.Replace(fmt.Sprintf(wantHookBlockFmt, "X"), "contains the value of the stored secret X,", "looks like it contains a GitHub token,", 1)
+	wantShaped := fmt.Sprintf(wantHookShapeFmt, "a GitHub token")
 	code, out, errs = prompt("token " + shaped)
 	if code != 0 || errs != "" || out != wantShaped {
 		t.Fatalf("shaped text: code=%d out=%q err=%q", code, out, errs)

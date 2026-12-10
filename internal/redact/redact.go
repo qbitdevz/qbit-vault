@@ -74,6 +74,10 @@ type state struct {
 	warnings []string
 	wiped    bool
 
+	// idents says, per registered name, whether every value of it looks like
+	// an identifier (IdentifierLike). Names and a verdict only, never a value.
+	idents map[string]bool
+
 	// wholeWord is set by NewWholeWordShort: patterns derived from a value
 	// shorter than ShortLen carry the word flag. curWord is that decision for
 	// the value addSecret is registering.
@@ -121,6 +125,7 @@ func newRedactor(values []secret.Secret, wholeWord bool) (*Redactor, error) {
 			return nil, fmt.Errorf("%w: %q", ErrInvalidName, name)
 		}
 		v := sec.Reveal()
+		s.noteIdentifier(name, len(v))
 		s.curWord = wholeWord && len(v) < ShortLen
 		s.addSecret(name, v)
 		clear(v)
@@ -130,6 +135,20 @@ func newRedactor(values []secret.Secret, wholeWord bool) (*Redactor, error) {
 	}
 	s.index()
 	return &Redactor{s: s}, nil
+}
+
+// noteIdentifier records whether a value of name looks like an identifier. A
+// name with several values (a previous value, another layer) is an identifier
+// only when every one is.
+func (s *state) noteIdentifier(name string, valueLen int) {
+	if s.idents == nil {
+		s.idents = map[string]bool{}
+	}
+	like := IdentifierLike(name, valueLen)
+	if prev, ok := s.idents[name]; ok {
+		like = like && prev
+	}
+	s.idents[name] = like
 }
 
 func contains(list []string, x string) bool {
@@ -397,6 +416,17 @@ func (r *Redactor) Warnings() []string {
 		return nil
 	}
 	return append([]string(nil), r.s.warnings...)
+}
+
+// LooksLikeIdentifier reports whether every value registered under name looks
+// like an identifier (IdentifierLike). The redactor keeps that verdict and the
+// name, never the value; it still answers after Wipe, and is false for a name
+// it does not hold.
+func (r *Redactor) LooksLikeIdentifier(name string) bool {
+	if r == nil || r.s == nil {
+		return false
+	}
+	return r.s.idents[name]
 }
 
 // Bytes redacts a whole buffer and returns a new slice plus the number of

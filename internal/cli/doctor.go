@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -16,6 +17,7 @@ import (
 	"github.com/qbitdevz/qbit-vault/internal/hosts/pi"
 	"github.com/qbitdevz/qbit-vault/internal/keychain"
 	"github.com/qbitdevz/qbit-vault/internal/prompt"
+	"github.com/qbitdevz/qbit-vault/internal/redact"
 	"github.com/qbitdevz/qbit-vault/internal/vault"
 )
 
@@ -75,7 +77,7 @@ func (g *globals) runDoctor() doctor.Report {
 				}
 				return doctor.Opened{
 					Keychain: string(s.mode), KeyLocation: where, GrantsReset: reset, UsageUnreadable: errors.Is(uerr, vault.ErrUsageUnreadable),
-					UnusedDetail: g.unusedDetail(s, usage),
+					UnusedDetail: g.unusedDetail(s, usage), IdentifiersDetail: identifiersDetail(s),
 				}, nil
 			case errors.Is(err, errSessionLocked):
 				return doctor.Opened{}, doctor.ErrLocked
@@ -161,4 +163,34 @@ func layerLabel(l vault.Layer) string {
 		return oneLine(l.Label)
 	}
 	return "global"
+}
+
+// identifiersDetail is the text of doctor's `identifiers` check: the entries
+// of kind secret that look like identifiers (redact.IdentifierLike), by name
+// and layer, so the user can turn the ones that are not secret into text
+// entries. It reads each value's length only, never the value. A vault that
+// cannot be listed says nothing (the other checks already report it).
+func identifiersDetail(s *session) string {
+	entries, err := s.v.ListAll()
+	if err != nil {
+		return ""
+	}
+	defer wipeEntries(entries)
+	sort.SliceStable(entries, func(i, j int) bool { return entries[i].Name < entries[j].Name })
+	var names []string
+	for _, e := range entries {
+		if kindOf(e.Record) == "secret" && redact.IdentifierLike(e.Name, e.Record.Value.Len()) {
+			names = append(names, oneLine(e.Name)+" ("+layerLabel(e.Layer)+")")
+		}
+	}
+	if len(names) == 0 {
+		return "none"
+	}
+	shown := names[:min(len(names), maxUnusedNames)]
+	list := strings.Join(shown, ", ")
+	if more := len(names) - len(shown); more > 0 {
+		list += ", and " + strconv.Itoa(more) + " more"
+	}
+	return "secrets that look like identifiers (" + strconv.Itoa(len(names)) + "): " + list +
+		"; if one is not secret, run 'qbit-vault edit NAME --kind text'"
 }

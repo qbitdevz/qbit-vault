@@ -67,7 +67,7 @@ func TestHookUserPromptShortValueMatchesOnlyWholeWords(t *testing.T) {
 	}
 	for _, p := range block {
 		code, out, errs := userPrompt(w, p)
-		if code != 0 || errs != "" || out != fmt.Sprintf(wantHookBlockFmt, "PANEL_USER") {
+		if code != 0 || errs != "" || out != fmt.Sprintf(wantHookBlockIdentFmt, "PANEL_USER") {
 			t.Errorf("block %q: code=%d out=%q err=%q", p, code, out, errs)
 		}
 		noFixtures(t, "hook output", out+errs)

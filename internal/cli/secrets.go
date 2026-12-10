@@ -83,6 +83,7 @@ type describeBody struct {
 	OverridesGlobal bool            `json:"overrides_global"`
 	Description     string          `json:"description"`
 	Sensitive       bool            `json:"sensitive"`
+	Kind            string          `json:"kind"`
 	Binaries        []string        `json:"binaries"`
 	Hosts           []string        `json:"hosts"`
 	CreatedAt       string          `json:"created_at"`
@@ -108,6 +109,7 @@ type listEntry struct {
 	OverridesGlobal bool     `json:"overrides_global"`
 	Description     string   `json:"description"`
 	Sensitive       bool     `json:"sensitive"`
+	Kind            string   `json:"kind"`
 	Binaries        []string `json:"binaries"`
 	Hosts           []string `json:"hosts"`
 	CreatedAt       string   `json:"created_at"`
@@ -666,7 +668,7 @@ func newDescribe(g *globals) *cobra.Command {
 				}
 				return writeJSON(cmd.OutOrStdout(), describeBody{
 					OK: true, Name: name, Layer: layerName(e.Layer), Project: projectOf(e.Layer),
-					OverridesGlobal: e.OverridesGlobal, Description: r.Description, Sensitive: r.Sensitive,
+					OverridesGlobal: e.OverridesGlobal, Description: r.Description, Sensitive: r.Sensitive, Kind: kindOf(r),
 					Binaries: nonNil(r.Binaries), Hosts: nonNil(r.Hosts), CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 					Aliases: r.Aliases, Grants: shown, PreviousUntil: previousUntilText(r),
 					LastUsedAt: use.LastUsedAt, LastExitCode: use.LastExitCode, LastOKAt: use.LastOKAt,
@@ -676,6 +678,7 @@ func newDescribe(g *globals) *cobra.Command {
 			fmt.Fprintf(&b, "%s (%s)\n", name, layerText(e.Layer))
 			fmt.Fprintf(&b, "  description: %s\n", oneLine(r.Description))
 			fmt.Fprintf(&b, "  sensitive:   %s\n", yesNo(r.Sensitive))
+			fmt.Fprintf(&b, "  kind:        %s\n", kindOf(r))
 			fmt.Fprintf(&b, "  binaries:    %s\n", listText(r.Binaries))
 			fmt.Fprintf(&b, "  hosts:       %s\n", listText(r.Hosts))
 			if len(r.Aliases) > 0 {
@@ -844,7 +847,7 @@ func newList(g *globals) *cobra.Command {
 				for _, e := range shown {
 					le := listEntry{
 						Name: e.Name, Layer: layerName(e.Layer), OverridesGlobal: e.OverridesGlobal,
-						Description: e.Record.Description, Sensitive: e.Record.Sensitive,
+						Description: e.Record.Description, Sensitive: e.Record.Sensitive, Kind: kindOf(e.Record),
 						Binaries: nonNil(e.Record.Binaries), Hosts: nonNil(e.Record.Hosts),
 						CreatedAt: e.Record.CreatedAt, UpdatedAt: e.Record.UpdatedAt,
 					}
@@ -959,9 +962,16 @@ func listTable(es []vault.Entry, cur vault.Layer, marks map[string]string) strin
 		}
 		b.WriteString(head + "\n")
 		sort.SliceStable(sec.entries, func(i, j int) bool { return sec.entries[i].Name < sec.entries[j].Name })
+		// A text entry is marked after its name; the mark counts in the column.
+		label := func(e vault.Entry) string {
+			if kindOf(e.Record) == "text" {
+				return e.Name + " (text)"
+			}
+			return e.Name
+		}
 		width := 0
 		for _, e := range sec.entries {
-			width = max(width, len(e.Name))
+			width = max(width, len(label(e)))
 		}
 		for _, e := range sec.entries {
 			desc := oneLine(e.Record.Description)
@@ -977,7 +987,7 @@ func listTable(es []vault.Entry, cur vault.Layer, marks map[string]string) strin
 			if mark := marks[e.Record.ID]; mark != "" {
 				desc += "  " + mark
 			}
-			line := fmt.Sprintf("  %-*s  %s", width, e.Name, desc)
+			line := fmt.Sprintf("  %-*s  %s", width, label(e), desc)
 			b.WriteString(strings.TrimRight(line, " "))
 			b.WriteByte('\n')
 		}

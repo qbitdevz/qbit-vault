@@ -71,6 +71,10 @@ type Opened struct {
 	// UnusedDetail is the detail of the informational `unused` check (the
 	// records not used for a long time, by name and layer); empty adds none.
 	UnusedDetail string
+	// IdentifiersDetail is the detail of the informational `identifiers`
+	// check (the secret entries that look like identifiers, by name and
+	// layer); empty adds none.
+	IdentifiersDetail string
 }
 
 // Inputs are the facts doctor cannot get on its own.
@@ -149,6 +153,9 @@ func Run(in Inputs) Report {
 	}
 	if err == nil && opened.UnusedDetail != "" {
 		add("unused", OK, opened.UnusedDetail) // information: never a warning
+	}
+	if err == nil && opened.IdentifiersDetail != "" {
+		add("identifiers", OK, opened.IdentifiersDetail) // information: never a warning
 	}
 	if in.RunMaxAge > 0 {
 		cs = append(cs, runCheck(in))

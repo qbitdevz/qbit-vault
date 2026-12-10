@@ -47,19 +47,20 @@ func TestEndToEndSecretLifecycle(t *testing.T) {
 	step("", "GITHUB_TOKEN (project shop-api)\n"+
 		"  description: shop token\n"+
 		"  sensitive:   no\n"+
+		"  kind:        secret\n"+
 		"  binaries:    -\n"+
 		"  hosts:       -\n"+
 		"  overrides:   global GITHUB_TOKEN\n"+
 		"  created:     TS\n"+
 		"  updated:     TS\n"+
 		"  grants:      none\n", "describe", "GITHUB_TOKEN")
-	step("", `{"ok":true,"name":"GITHUB_TOKEN","layer":"global","project":null,"overrides_global":false,"description":"gh token","sensitive":false,"binaries":[],"hosts":[],"created_at":"TS","updated_at":"TS","grants":[]}`+"\n",
+	step("", `{"ok":true,"name":"GITHUB_TOKEN","layer":"global","project":null,"overrides_global":false,"description":"gh token","sensitive":false,"kind":"secret","binaries":[],"hosts":[],"created_at":"TS","updated_at":"TS","grants":[]}`+"\n",
 		"--json", "describe", "GITHUB_TOKEN", "--global")
 
 	// edit changes metadata only.
 	step("", "updated GITHUB_TOKEN (project shop-api)\n",
 		"edit", "GITHUB_TOKEN", "--binaries", "gh,git", "--sensitive")
-	step("", `{"ok":true,"name":"GITHUB_TOKEN","layer":"project","project":`+w.projectJSON()+`,"overrides_global":true,"description":"shop token","sensitive":true,"binaries":["gh","git"],"hosts":[],"created_at":"TS","updated_at":"TS","grants":[]}`+"\n",
+	step("", `{"ok":true,"name":"GITHUB_TOKEN","layer":"project","project":`+w.projectJSON()+`,"overrides_global":true,"description":"shop token","sensitive":true,"kind":"secret","binaries":["gh","git"],"hosts":[],"created_at":"TS","updated_at":"TS","grants":[]}`+"\n",
 		"--json", "describe", "GITHUB_TOKEN")
 	if w.value("GITHUB_TOKEN") != fxVal+"_project" {
 		t.Fatal("edit changed the value")

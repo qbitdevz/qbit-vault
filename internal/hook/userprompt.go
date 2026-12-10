@@ -1,16 +1,30 @@
 package hook
 
 import (
+	"fmt"
 	"io"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/qbitdevz/qbit-vault/internal/redact"
 )
 
-// BlockAdvice ends every block reason. It is fixed text: a reason never holds
-// the message, a value or any part of one.
+// BlockAdvice ends the block reason of a message that matches a well-known
+// secret shape. It is fixed text: a reason never holds the message, a value or
+// any part of one.
 const BlockAdvice = "If you typed or pasted it, store it with 'qbit-vault set NAME' in your own terminal and refer to it by name. If it came from a background job or another agent's report, the command printed the value: run it through qbit-vault (secret_exec), which redacts its output."
+
+// Advice for a message that carries the value of a stored entry
+// (odd/tasks/identifier-entries.md S2). Both say how to stop the check for an
+// entry that is not secret; the first is for matches that all look like
+// identifiers (redact.IdentifierLike), the second for the rest. The text is
+// fixed apart from the entry name: a reason never holds a value.
+const (
+	identAdviceFmt  = "If %[1]s not secret (a user name, URL, email or ID), run 'qbit-vault edit %[2]s --kind text' in your own terminal; text entries are not checked in prompts but are still redacted in command output. If it is secret, it reached this message from a paste, a command output or another agent's report: refer to it by name and run commands through qbit-vault (secret_exec)."
+	storedAdviceFmt = "If you typed or pasted it, store it with 'qbit-vault set NAME' in your own terminal and refer to it by name. If it came from a command output or another agent's report, run the command through qbit-vault (secret_exec), which redacts its output. If %[1]s not secret (a user name, URL, email or ID), 'qbit-vault edit %[2]s --kind text' stops this check for it."
+)
 
 // maxNamed is how many names a reason lists before "and N more".
 const maxNamed = 5
@@ -70,7 +84,7 @@ func UserPrompt(src Source) Handler {
 			return nil, errRedact
 		}
 		if n > 0 {
-			return block(storedReason(matchedNames(ev.Prompt, out))), nil
+			return block(storedReason(matchedNames(ev.Prompt, out), red)), nil
 		}
 		return nil, nil
 	}
@@ -99,8 +113,29 @@ func matchedNames(in string, out []byte) []string {
 	return names
 }
 
-func storedReason(names []string) string {
-	return "This message contains the value of " + namesPhrase(names) + ", so qbit-vault blocked it. " + BlockAdvice
+// storedReason names the matched entries and says what to do. When every one
+// looks like an identifier the advice is about turning it into a text entry;
+// otherwise (one that does not, or no name at all) it is the general advice,
+// which says that too. With several names the sentence is about "these
+// entries" and the command names the first.
+func storedReason(names []string, red *redact.Redactor) string {
+	first := "NAME"
+	if len(names) > 0 {
+		first = names[0]
+	}
+	who := first + " is"
+	if len(names) > 1 {
+		who = "these entries are"
+	}
+	identifiers := len(names) > 0
+	for _, n := range names {
+		identifiers = identifiers && red.LooksLikeIdentifier(n)
+	}
+	advice := storedAdviceFmt
+	if identifiers {
+		advice = identAdviceFmt
+	}
+	return "This message contains the value of " + namesPhrase(names) + ", so qbit-vault blocked it. " + fmt.Sprintf(advice, who, first)
 }
 
 // namesPhrase is "a stored secret", "the stored secret A" or "the stored
