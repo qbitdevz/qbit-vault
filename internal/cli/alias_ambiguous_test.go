@@ -28,7 +28,17 @@ func TestAmbiguousProjectAliasDoesNotReachTheGlobalValue(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer key.Wipe()
-	layer := vault.Layer{Project: true, Root: foldPath(w.repo)}
+	// The layer as the vault resolves it from the repository (its root is
+	// the canonical path: /private/var on macOS, the long form on Windows).
+	v, err := vault.Open(w.home, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, layer, err := v.Resolve("PROJ_ONE", w.repo)
+	if err != nil || !layer.Project {
+		t.Fatalf("resolve PROJ_ONE: layer=%+v err=%v", layer, err)
+	}
+	rec.Value.Wipe()
 	for _, n := range []string{"PROJ_ONE", "PROJ_TWO"} {
 		if err := vault.SetAliasesForTesting(w.home, key, layer, n, "CLASH_ALIAS"); err != nil {
 			t.Fatal(err)
