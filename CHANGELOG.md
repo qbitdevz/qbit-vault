@@ -4,6 +4,10 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-10
+
+Agents stop asking you to store credentials you already gave: the save dialog shows the names you already have, secrets can be renamed and given aliases without retyping them, a naming convention (`docs/NAMING.md`) keeps names predictable, and a value typed into a dialog is kept when the agent's call is cut.
+
 ### Added
 
 - `qbit-vault rename OLD NEW [--global|--project] [--yes]` renames a secret in its layer without retyping it: the value, description, metadata, previous value, aliases and the last-use history on this device (`describe`, the unused notice) stay, its permissions end because they are bound to the name, and other devices receive it as a change of the record. It asks `Rename OLD to NEW in <layer>? Its permissions end.` (also in Spanish) unless you pass `--yes`, refuses a NEW that already exists in the layer, and is user-only: an agent's shell cannot run it and there is no MCP tool.
