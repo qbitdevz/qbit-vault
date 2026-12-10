@@ -1,6 +1,9 @@
 package cli
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -129,5 +132,53 @@ func TestManageEditBlankEntriesAreWidening(t *testing.T) {
 	w.broker("manage", manageReq(w.outside, `"action":"edit","name":"A","layer":"global","changes":{"binaries":[" gh "]}`))
 	if q := f.Calls[0].Q; !strings.Contains(q, "binaries: gh -> gh;") && !strings.HasSuffix(strings.Split(q, ".\nWhy")[0], "binaries: gh -> gh") {
 		t.Fatalf("question=%q", q)
+	}
+}
+
+// grantsWrites is how many times grants.enc was written, from the counter in
+// state.json: a decline's cooldown is one write per name it starts.
+func (w *world) grantsWrites() int {
+	w.t.Helper()
+	data, err := os.ReadFile(filepath.Join(w.home, "state.json"))
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	var st map[string]json.RawMessage
+	if err := json.Unmarshal(data, &st); err != nil {
+		w.t.Fatal(err)
+	}
+	var n int
+	if raw, ok := st["grants_writes"]; ok {
+		if err := json.Unmarshal(raw, &n); err != nil {
+			w.t.Fatal(err)
+		}
+	}
+	return n
+}
+
+// A declined manage of a secret by its own name starts one cooldown, one write
+// of the grants; by an alias it starts two (the alias and the record), and
+// both names are then cooling down.
+func TestManageDeclineWritesOneCooldownPerNameAsked(t *testing.T) {
+	for _, tc := range []struct {
+		name, asked string
+		writes      int
+	}{{"by its own name", alReal, 1}, {"by an alias", alName, 2}} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := aliasWorld(t)
+			before := w.grantsWrites()
+			withBackend(t, answers(no()))
+			req := manageReq(w.outside, `"action":"edit","name":"`+tc.asked+`","layer":"global","changes":{"description":"new"}`)
+			if code, m, _ := w.broker("manage", req); code != exitcode.Refusal || refusalType(m) != "user_declined" {
+				t.Fatalf("decline: code=%d m=%v", code, m)
+			}
+			if got := w.grantsWrites() - before; got != tc.writes {
+				t.Fatalf("%d grants writes, want %d", got, tc.writes)
+			}
+			f := withBackend(t, answers())
+			if code, m, _ := w.broker("manage", req); code != exitcode.Refusal || refusalType(m) != "rate_limited" || len(f.Calls) != 0 {
+				t.Fatalf("cooldown: code=%d m=%v", code, m)
+			}
+		})
 	}
 }

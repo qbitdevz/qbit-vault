@@ -552,6 +552,33 @@ func TestRenameKeepsTheAliasesAndCountsTheirGrants(t *testing.T) {
 	}
 }
 
+// `mv ALIAS` moves the record the alias stands for, not a record named like the
+// alias: the value, the alias and the layer follow it, and nothing stays behind.
+func TestMvByAliasMovesTheAliasedRecord(t *testing.T) {
+	w := aliasWorld(t)
+	w.inRepo()
+	code, out, errs := w.run("", "mv", alName, "--to", "project", "--yes")
+	if code != 0 || !strings.HasPrefix(out, "moved "+alReal+" from global to project ") || errs != "" {
+		t.Fatalf("code=%d out=%q err=%q", code, out, errs)
+	}
+	if strings.Contains(out, alName+" ") {
+		t.Fatalf("the output names the alias as the moved secret: %q", out)
+	}
+	for _, name := range []string{alReal, alName} {
+		_, d, _ := w.run("", "--json", "describe", name)
+		if !strings.Contains(d, `"name":"`+alReal+`"`) || !strings.Contains(d, `"layer":"project"`) || !strings.Contains(d, `"aliases":["`+alName+`"]`) {
+			t.Fatalf("describe %s after mv: %s", name, d)
+		}
+	}
+	if l := w.globalList(); strings.Contains(l, alReal) || strings.Contains(l, alName) {
+		t.Fatalf("the global layer still has it: %s", l)
+	}
+	if w.value(alReal) != alVal {
+		t.Fatal("the value changed")
+	}
+	noFixtures(t, "mv by alias", out+errs)
+}
+
 func TestMvMovesTheAliasesWithTheRecord(t *testing.T) {
 	w := aliasWorld(t)
 	w.inRepo()

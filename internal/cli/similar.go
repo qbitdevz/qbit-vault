@@ -36,6 +36,10 @@ func similarNames(name string, stored []string) []string {
 
 func tokensOf(name string) []string { return strings.Split(strings.ToLower(name), "_") }
 
+// similarTokens is the rule of S1: one name's tokens are a suffix of the
+// other's (the first two clauses), or both names have at least two tokens and
+// end with the same two (the third: a ends with the last two tokens of b, so
+// `DEV_DOKPLOY_URL` and `PROD_DOKPLOY_URL` match on `DOKPLOY_URL`).
 func similarTokens(a, b []string) bool {
 	return hasTokenSuffix(a, b) || hasTokenSuffix(b, a) || (len(a) >= 2 && len(b) >= 2 && hasTokenSuffix(a, b[len(b)-2:]))
 }
@@ -58,7 +62,7 @@ func hasTokenSuffix(tokens, suffix []string) bool {
 // the layer text each one is listed under.
 type similarSet struct {
 	byName map[string][]string // asked name -> similar stored names, sorted
-	layers map[string]string   // stored name -> "global" or "project <label>"
+	layers map[string][]string // stored name -> its layer texts ("global", "project <label>"), global first
 }
 
 // similarStored finds, for every new name, the stored names visible from cwd
@@ -66,7 +70,7 @@ type similarSet struct {
 // another project's, a paused layer or one not linked here) that look like
 // it. A vault that cannot be listed gives none: it is a hint, never a gate.
 func similarStored(v *vault.Vault, cwd string, fresh []*asked) similarSet {
-	set := similarSet{byName: map[string][]string{}, layers: map[string]string{}}
+	set := similarSet{byName: map[string][]string{}, layers: map[string][]string{}}
 	if len(fresh) == 0 {
 		return set
 	}
@@ -80,8 +84,15 @@ func similarStored(v *vault.Vault, cwd string, fresh []*asked) similarSet {
 		if en.Paused {
 			continue
 		}
-		stored = append(stored, en.Name)
-		set.layers[en.Name] = layerText(vault.Layer{Project: en.Layer.Project, Label: oneLine(en.Layer.Label)})
+		if _, seen := set.layers[en.Name]; !seen {
+			stored = append(stored, en.Name)
+		}
+		// A name kept in both layers is listed under each: the project entry
+		// hides the global one in List, and its flag says it is there.
+		if en.OverridesGlobal {
+			set.layers[en.Name] = append(set.layers[en.Name], layerText(vault.Global()))
+		}
+		set.layers[en.Name] = append(set.layers[en.Name], layerText(vault.Layer{Project: en.Layer.Project, Label: oneLine(en.Layer.Label)}))
 	}
 	for _, a := range fresh {
 		if names := similarNames(a.f.Name, stored); len(names) > 0 {
@@ -91,11 +102,14 @@ func similarStored(v *vault.Vault, cwd string, fresh []*asked) similarSet {
 	return set
 }
 
-// shown is the dialog text of name's similar names: "NAME (layer)", in order.
+// shown is the dialog text of name's similar names: "NAME (layer)", one per
+// layer the stored name is in, in order.
 func (s similarSet) shown(name string) []string {
 	var out []string
 	for _, n := range s.byName[name] {
-		out = append(out, n+" ("+s.layers[n]+")")
+		for _, l := range s.layers[n] {
+			out = append(out, n+" ("+l+")")
+		}
 	}
 	return out
 }

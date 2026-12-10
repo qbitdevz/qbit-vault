@@ -312,6 +312,18 @@ func TestCancelledCallStoresWithTheSameValidation(t *testing.T) {
 	}
 }
 
+// waitDialogsWaiting waits until n calls are queued for the dialog turn.
+func waitDialogsWaiting(t *testing.T, n int) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for prompt.DialogsWaiting() < n {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d calls queued for the dialog turn, want %d", prompt.DialogsWaiting(), n)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
 // A retry sent while a detached form is open waits for the dialog turn; by the
 // time it has it, the form stored the value, so the retry gets the permission
 // grid for the stored name and never a second SAVE form (S5).
@@ -327,8 +339,12 @@ func TestRetryWhileDetachedFormIsOpenFindsTheStoredValue(t *testing.T) {
 	s.send(cancelCall(10))
 	w.waitCancelRefusal(t)
 
+	queued := prompt.DialogsWaiting()
 	s.send(requestCall(11, "A", "")) // the retry: it waits for the turn behind the open form
-	time.Sleep(300 * time.Millisecond)
+	// The retry has found "A" missing and is queued for the turn: only now
+	// does the user submit, so the stored value reaches it through the
+	// re-resolve after the turn, never through the first one.
+	waitDialogsWaiting(t, queued+1)
 	close(b.st.release) // the user submits the form
 	s.waitFor(`"id":11,`)
 	turnFree(t)

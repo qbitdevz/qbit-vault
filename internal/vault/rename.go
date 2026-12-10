@@ -28,6 +28,15 @@ func (v *Vault) NameTaken(layer Layer, name string) (bool, error) {
 	return taken, err
 }
 
+// GrantsStepError is the error of RenameWithGrants when the vault write was
+// saved and the grants step after it failed: the rename is done, only the
+// cleanup of the old name's grants is not. They are inert (a grant is bound to
+// the record id, and the renamed record has a new one).
+type GrantsStepError struct{ Err error }
+
+func (e GrantsStepError) Error() string { return "vault: grants step failed: " + e.Err.Error() }
+func (e GrantsStepError) Unwrap() error { return e.Err }
+
 // RenameWithGrants renames the record oldName of layer to newName in one
 // locked write, then drops the grants of oldName in the same operation (vault
 // first, then grants). The record keeps its value, metadata, creation time and
@@ -86,7 +95,10 @@ func (v *Vault) RenameWithGrants(layer Layer, oldName, newName string, ed Grants
 		res, err = v.editGrantsLocked(ed, func(ed GrantsEditor, body []byte) ([]byte, int, error) {
 			return dropNames(ed, body, append([]string{oldName}, aliases...), layer.Key())
 		})
-		return err
+		if err != nil {
+			return GrantsStepError{Err: err}
+		}
+		return nil
 	})
 	return res, err
 }

@@ -108,10 +108,12 @@ func (b *cliBackend) Refused(e broker.Envelope, rf refusal.Refusal) {
 
 // internalCause names why an `internal` refusal was answered, from the fixed
 // markers the command code puts on it (never from free text): `cancelled`
-// (the call ended before the user answered, errCallCancelled), `busy` (the
-// vault lock was held, mapErr), `no_dialog` (nobody could be asked, the
-// msgNoPrompt refusals) and `error` for everything else, including a bare
-// internal from an error that was not a refusal.
+// (the call ended before the user answered: the HintCancelled marker of
+// errCallCancelled), `busy` (the vault lock was held: HintBusy, set by
+// mapErr) and `error` for everything else, including a bare internal from an
+// error that was not a refusal. `no_dialog` (nobody could be asked) has no
+// hint of its own yet, so it is matched by the fixed message msgNoPrompt that
+// every such refusal carries; it moves to a hint when the contract has one.
 func internalCause(rf refusal.Refusal) string {
 	switch {
 	case rf.Hint == refusal.HintCancelled:

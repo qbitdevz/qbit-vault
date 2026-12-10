@@ -11,19 +11,26 @@ import (
 const aliasDroppedNote = "note: alias SY_SHARED was removed: another device gave it to a different secret\n"
 
 // clashingAlias makes A give SY_SHARED to SY_ONE and B give it to SY_TWO, and
-// returns what B printed while its change met A's.
-func clashingAlias(t *testing.T, bFlags ...string) (a, b *world, stdout, stderr string) {
+// returns what B printed while its change met A's. B makes its change while
+// the server is unreachable, so the merge happens in the sync that follows,
+// run as syncArgs (`remote sync` when empty), not in the alias command.
+func clashingAlias(t *testing.T, syncArgs ...string) (*world, *world, string, string) {
 	t.Helper()
-	_, _, a, b = syncPair(t)
+	_, tp, a, b := syncPair(t)
 	a.mustRun(syV1, "set", "SY_ONE", "--global", "--stdin")
 	a.mustRun(syV2, "set", "SY_TWO", "--global", "--stdin")
 	b.mustRun("", "remote", "sync")
 	a.mustRun("", "alias", "SY_ONE", "SY_SHARED")
-	code, out, errs := b.run("", append(bFlags, "alias", "SY_TWO", "SY_SHARED")...)
+	tp.down.Store(true)
+	code, out, errs := b.run("", "alias", "SY_TWO", "SY_SHARED")
+	tp.down.Store(false)
 	if code != 0 {
 		t.Fatalf("alias on B: code=%d out=%q err=%q", code, out, errs)
 	}
-	code, out2, errs2 := b.run("", append(bFlags, "remote", "sync")...)
+	if len(syncArgs) == 0 {
+		syncArgs = []string{"remote", "sync"}
+	}
+	code, out2, errs2 := b.run("", syncArgs...)
 	if code != 0 {
 		t.Fatalf("sync on B: code=%d out=%q err=%q", code, out2, errs2)
 	}
@@ -49,9 +56,21 @@ func TestAnAliasRemovedByAMergeIsSaidOnce(t *testing.T) {
 	noFixtures(t, "sync note", out+errs)
 }
 
+// --json silences the note whether it is the global flag before the command or
+// a flag of the command itself, and the merge still drops the alias.
 func TestAnAliasRemovedByAMergeIsNotSaidInJSON(t *testing.T) {
-	_, _, out, errs := clashingAlias(t, "--json")
-	if strings.Contains(out+errs, "was removed") {
-		t.Fatalf("--json says it: out=%q err=%q", out, errs)
+	for _, args := range [][]string{
+		{"--json", "remote", "sync"},
+		{"remote", "sync", "--json"},
+	} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			_, b, out, errs := clashingAlias(t, args...)
+			if strings.Contains(out+errs, "was removed") || strings.Contains(out+errs, "note:") {
+				t.Fatalf("--json says it: out=%q err=%q", out, errs)
+			}
+			if l := b.globalList(); strings.Contains(l, "SY_SHARED") {
+				t.Fatalf("the alias was not dropped: %s", l)
+			}
+		})
 	}
 }

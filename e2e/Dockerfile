@@ -40,7 +40,7 @@ CMD ["sleep", "infinity"]
 FROM alpine:3.21 AS hosts
 RUN apk add --no-cache bash jq python3 coreutils && adduser -D -u 1000 qbv
 COPY --from=build /out/qbit-vault /out/leakscan /out/mcpclient /usr/local/bin/
-COPY e2e/hosts/scenario.sh /usr/local/bin/hosts-scenario
+COPY --chmod=755 e2e/hosts/scenario.sh /usr/local/bin/hosts-scenario
 USER qbv
 WORKDIR /home/qbv
 ENV HOME=/home/qbv/fakehome \

@@ -498,3 +498,82 @@ func TestAmbiguousAliasClaimsResolveToNothing(t *testing.T) {
 		t.Fatal("an ambiguous alias must still count as taken")
 	}
 }
+
+// A project alias that two records claim is nobody's, and the lookup stops
+// there (STORAGE.md § Aliases): it never falls through to the global secret of
+// that name, which is not the one this repository's project meant.
+func TestAmbiguousProjectAliasDoesNotFallBackToGlobal(t *testing.T) {
+	v, home := aliasVault(t)
+	pl := layerOf(t, mkRepo(t, t.TempDir(), "shop", false))
+	mustPut(t, v, pl, "PROJ_ONE", rec("TESTSECRET_one"))
+	mustPut(t, v, pl, "PROJ_TWO", rec("TESTSECRET_two"))
+	// The global layer has a secret of the name both project records claim.
+	mustPut(t, v, Global(), "CLASH_ALIAS", rec("TESTSECRET_global_clash"))
+	var m map[string]any
+	if err := json.Unmarshal([]byte(plainBody(t, v)), &m); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range m["projects"].(map[string]any) {
+		secrets := p.(map[string]any)["secrets"].(map[string]any)
+		for _, n := range []string{"PROJ_ONE", "PROJ_TWO"} {
+			secrets[n].(map[string]any)["aliases"] = []string{"CLASH_ALIAS"}
+		}
+	}
+	raw, _ := json.Marshal(m)
+	writeBody(t, home, string(raw))
+
+	got, l, err := v.Resolve("CLASH_ALIAS", pl.Root)
+	if !errors.Is(err, ErrNotFound) {
+		t.Fatalf("an ambiguous project alias resolved: layer=%+v name=%q err=%v", l, got.Name, err)
+	}
+	if sameValue(got, "TESTSECRET_global_clash") {
+		t.Fatal("the ambiguous project alias answered with the global value")
+	}
+	// Outside the repository the global secret is the one that answers.
+	if got, l, err := v.Resolve("CLASH_ALIAS", t.TempDir()); err != nil || l.Project || !sameValue(got, "TESTSECRET_global_clash") {
+		t.Fatalf("outside the repository: layer=%+v err=%v", l, err)
+	}
+	// An unambiguous name of the project still resolves there.
+	if got, _, err := v.Resolve("PROJ_ONE", pl.Root); err != nil || !sameValue(got, "TESTSECRET_one") {
+		t.Fatalf("a project secret stopped resolving: %v", err)
+	}
+}
+
+// failingEditor is a grants editor whose drops always fail: the vault write of
+// a rename is committed and the grants step is what breaks.
+type failingEditor struct{}
+
+func (failingEditor) DropRecord([]byte, string, string) ([]byte, int, error) {
+	return nil, 0, errors.New("simulated drop failure")
+}
+
+func (failingEditor) DropNonOnce([]byte, string, string, string) ([]byte, int, error) {
+	return nil, 0, errors.New("simulated drop failure")
+}
+
+func (failingEditor) DropLayer([]byte, string) ([]byte, int, error) {
+	return nil, 0, errors.New("simulated drop failure")
+}
+
+// A grants step that fails after the vault write leaves the rename done; the
+// error says which step failed, so a caller can tell it from a rename that
+// did not happen.
+func TestRenameWithAFailedGrantsStepSaysTheRenameIsDone(t *testing.T) {
+	v, _ := aliasVault(t)
+	setGrants(t, v, fakeBody(fakeRow{Name: "DOKPLOY_URL", Layer: "global"}))
+	_, err := v.RenameWithGrants(Global(), "DOKPLOY_URL", "DOKPLOY_PROD_URL", failingEditor{})
+	var step GrantsStepError
+	if !errors.As(err, &step) {
+		t.Fatalf("want a GrantsStepError, got %v", err)
+	}
+	if got, _, err := v.Resolve("DOKPLOY_PROD_URL", t.TempDir()); err != nil || !sameValue(got, "TESTSECRET_url") {
+		t.Fatalf("the rename is not in the vault: %v", err)
+	}
+	if _, _, err := v.Resolve("DOKPLOY_URL", t.TempDir()); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("the old name remains: %v", err)
+	}
+	// A rename that fails before the write is not a grants step error.
+	if _, err := v.RenameWithGrants(Global(), "NOPE_KEY", "OTHER_NEW", failingEditor{}); errors.As(err, &step) {
+		t.Fatalf("a missing record reported a grants step: %v", err)
+	}
+}

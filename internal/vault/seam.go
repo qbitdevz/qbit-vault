@@ -1,6 +1,10 @@
 package vault
 
-import "time"
+import (
+	"time"
+
+	"github.com/qbitdevz/qbit-vault/internal/secret"
+)
 
 // SetWalkStopForTesting makes the upward search for a repository root stop
 // before inspecting dir or anything above it, and returns a func that
@@ -21,4 +25,25 @@ func SetNowForTesting(fn func() time.Time) (restore func()) {
 	old := now
 	now = fn
 	return func() { now = old }
+}
+
+// SetAliasesForTesting writes aliases straight into the record name of layer,
+// skipping the checks AddAlias makes, so tests outside this package can build
+// the body that two devices produce independently and nothing merged yet (an
+// alias claimed by two records). Production code must not call it.
+func SetAliasesForTesting(home string, key secret.Secret, layer Layer, name string, aliases ...string) error {
+	v, err := Open(home, key)
+	if err != nil {
+		return err
+	}
+	return v.mutate(func(b *body) error {
+		layerRecords := b.secrets(layer, false)
+		w, ok := layerRecords[name]
+		if !ok {
+			return withName(ErrNotFound, name)
+		}
+		w.Aliases = sortedAliases(aliases)
+		layerRecords[name] = w
+		return nil
+	})
 }

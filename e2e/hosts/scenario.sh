@@ -58,7 +58,7 @@ expect_empty_err() { if [[ -z $ERR ]]; then pass "$1"; else fail "$1" "stderr: $
 expect_eq() { if [[ "$2" == "$3" ]]; then pass "$1"; else fail "$1" "got [$2], want [$3]"; fi; }
 # jqt DESC FILE FILTER: the jq filter must output true.
 jqt() { if [[ $(jq -r "$3" "$2" 2>&1) == true ]]; then pass "$1"; else fail "$1" "jq $3 on $2 => $(jq -c "$3" "$2" 2>&1 | head -c 300)"; fi; }
-has() { if grep -qF -- "$3" "$2"; then pass "$1"; else fail "$1" "$2 lacks [$3]"; fi; }
+has() { if grep -qF -- "$3" "$2"; then pass "$1"; else fail "$1" "$2 lacks [$3]; it holds: $(head -c 600 "$2" | tr '\n' ' ')"; fi; }
 sha() { sha256sum "$1" | cut -d' ' -f1; }
 
 CLAUDE_JSON=$HOME/.claude.json
@@ -214,7 +214,8 @@ expect_rc "codex post-bash exits 0" 0
 expect_out "codex post-bash blocks with the redacted output as the reason" '"decision":"block"'
 expect_no_out "codex post-bash answer does not hold the value" "$SECRET"
 jqt "codex post-bash: the reason is the redacted output" "$WORK/o" '.decision == "block" and (.reason | contains("[REDACTED:") and (contains("TESTSECRET_") | not))'
-PATCH=$(jq -cn --arg c "*** Begin Patch\n*** Add File: x.env\n+KEY=$SECRET\n*** End Patch" '{session_id:"s1",hook_event_name:"PreToolUse",tool_name:"apply_patch",tool_input:{command:$c}}')
+# Real newlines: pre-write scans only the lines a patch adds ("+..."), so a one-line patch with a literal \n adds nothing.
+PATCH=$(jq -cn --arg c $'*** Begin Patch\n*** Add File: x.env\n+KEY='"$SECRET"$'\n*** End Patch' '{session_id:"s1",hook_event_name:"PreToolUse",tool_name:"apply_patch",tool_input:{command:$c}}')
 runin "$PATCH" qbit-vault hook pre-write --host codex
 expect_rc "codex pre-write exits 0" 0
 expect_out "codex pre-write denies a patch that holds a stored value" '"permissionDecision":"deny"'
@@ -303,8 +304,8 @@ expect_rc "mcpclient: all seven calls were answered" 0
 expect_empty_err "the MCP server wrote nothing to stderr"
 expect_eq "mcpclient printed one line per call" "$(wc -l <"$WORK/o" | tr -d ' ')" 7
 for n in 1 2 3 4 5 6 7; do sed -n "${n}p" "$WORK/o" >"$WORK/l$n"; done
-# grant_required and unknown_secret are next-step refusals: not MCP error results (CONTRACT.md § MCP tool results).
-refused() { jq -e --arg t "$1" '(.result.isError == (($t != "grant_required") and ($t != "unknown_secret"))) and ((.result.content[0].text | fromjson) | .ok == false and .refusal.type == $t)' "$2" >/dev/null 2>&1 && echo true || echo false; }
+# grant_required and unknown_secret are next-step refusals: not MCP error results (CONTRACT.md § MCP tool results). The wire omits isError when it is false, so an absent field counts as false.
+refused() { jq -e --arg t "$1" '((.result.isError // false) == (($t != "grant_required") and ($t != "unknown_secret"))) and ((.result.content[0].text | fromjson) | .ok == false and .refusal.type == $t)' "$2" >/dev/null 2>&1 && echo true || echo false; }
 
 # 1. tools/list
 jqt "1. tools/list returns exactly the eight tools (no grant tool)" "$WORK/l1" '[.result.tools[].name] | sort == ["secret_check","secret_exec","secret_exec_start","secret_exec_status","secret_exec_stop","secret_list","secret_manage","secret_request"]'
@@ -327,7 +328,7 @@ expect_eq "7. a further secret_exec needs a new grant (once is consumed)" "$(ref
 
 # one prompt only: the approval of step 4, nothing was asked again
 expect_eq "one prompt in the whole session (the scope choice of step 4)" "$(grep -c '^ASK ' "$QBIT_VAULT_SCRIPTED_TRANSCRIPT")" 1
-has "the only prompt was the scope choice for $TOKEN_NAME" "$QBIT_VAULT_SCRIPTED_TRANSCRIPT" "ASK choose q=\"Allow the agent to use $TOKEN_NAME (all projects)? Why: e2e: measure the length of the test token\""
+has "the only prompt was the scope choice for $TOKEN_NAME" "$QBIT_VAULT_SCRIPTED_TRANSCRIPT" "ASK choose q=\"Claude Code wants to use $TOKEN_NAME (all projects).\\nWhy: e2e: measure the length of the test token\""
 if grep -q '^EXHAUSTED' "$QBIT_VAULT_SCRIPTED_TRANSCRIPT"; then fail "no prompt ran out of scripted answers"; else pass "no prompt ran out of scripted answers"; fi
 
 # audit (D4): the refusals of this MCP session are recorded, names only

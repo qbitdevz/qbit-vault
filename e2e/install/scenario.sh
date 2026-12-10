@@ -165,13 +165,17 @@ expect_empty_err "4.1 init writes nothing to stderr"
 expect_out "4.1 init: claude-code registered" $'host claude-code: registered (mcp, hooks, deny)\n'
 expect_out "4.1 init: codex registered" $'host codex: registered (mcp)\n'
 expect_out "4.1 init: pi registered" $'host pi: registered (mcp)\n'
-if [[ $OUT == *healthy ]]; then pass "4.1 init ends with a healthy doctor report"; else fail "4.1 init ends with a healthy doctor report" "$(snippet "$OUT")"; fi
+# init prints the doctor report, then the optional Pi extension line and the restart notice: "healthy" is a line of it, not its end.
+if grep -qx healthy <<<"$OUT"; then pass "4.1 init prints a healthy doctor report"; else fail "4.1 init prints a healthy doctor report" "$(snippet "$OUT")"; fi
 expect_no_out "4.1 init output holds no passphrase" "$PASSPHRASE"
 if [[ -f $VAULT/vault.enc && -f $VAULT/key.enc ]]; then pass "4.2 the vault exists (vault.enc, key.enc) with no OS keychain"; else fail "4.2 the vault exists" "$(ls -A "$VAULT" 2>&1 | tr '\n' ' ')"; fi
 qbv list
 expect_rc "4.3 list on the fresh vault exits 0" 0
 jqt "4.4 claude.json: our MCP entry, the user's server intact" "$CLAUDE_JSON" '.mcpServers["qbit-vault"].args == ["mcp"] and .mcpServers["other-mcp"].command == "npx" and .numStartups == 42'
-jqt "4.4 settings.json: our hooks, the user's Stop hook and lists intact" "$SETTINGS" '([.hooks[][] | .hooks[] | select(.statusMessage? // "" | startswith("qbit-vault hook "))] | length == 4) and ([.hooks.Stop[].hooks[].command] == ["notify-send done"]) and .permissions.allow == ["Bash(git status)"] and .model == "opus"'
+HOOK_MARKS=$(jq -c '[.hooks[][] | .hooks[] | .statusMessage? // empty | select(startswith("qbit-vault hook "))]' "$SETTINGS" 2>&1)
+# pre-bash, post-bash, post-read, pre-write and user-prompt (the Grep|Glob guard has its own marker).
+if [[ $(jq -r 'length' <<<"$HOOK_MARKS" 2>&1) == 5 ]]; then pass "4.4 settings.json: our five qbit-vault hooks"; else fail "4.4 settings.json: our five qbit-vault hooks" "statusMessages: $HOOK_MARKS"; fi
+jqt "4.4 settings.json: the user's Stop hook and lists intact" "$SETTINGS" '([.hooks.Stop[].hooks[].command] == ["notify-send done"]) and .permissions.allow == ["Bash(git status)"] and .model == "opus"'
 if grep -qF '[mcp_servers.qbit-vault]' "$CODEX" && grep -qF '[mcp_servers.x]' "$CODEX"; then pass "4.4 codex config: our table, the user's [mcp_servers.x] intact"; else fail "4.4 codex config tables"; fi
 jqt "4.4 pi mcp.json: our MCP entry, the user's server intact" "$PI_MCP" '.mcpServers["qbit-vault"].args == ["mcp"] and .mcpServers["pi-other"].command == "pi-other"'
 jqt "4.4 the MCP entry runs the installed binary from GOPATH/bin" "$CLAUDE_JSON" ".mcpServers[\"qbit-vault\"].command == \"$GOPATH/bin/qbit-vault\""
@@ -232,8 +236,8 @@ expect_empty_err "6.0 the MCP server wrote nothing to stderr"
 expect_eq "6.0 mcpclient printed one line per call" "$(wc -l <"$WORK/o" | tr -d ' ')" 7
 cp "$WORK/o" "$WORK/mcp.out"
 for n in 1 2 3 4 5 6 7; do sed -n "${n}p" "$WORK/mcp.out" >"$WORK/l$n"; done
-# grant_required and unknown_secret are next-step refusals: not MCP error results (CONTRACT.md § MCP tool results).
-refused() { jq -e --arg t "$1" '(.result.isError == (($t != "grant_required") and ($t != "unknown_secret"))) and ((.result.content[0].text | fromjson) | .ok == false and .refusal.type == $t)' "$2" >/dev/null 2>&1 && echo true || echo false; }
+# grant_required and unknown_secret are next-step refusals: not MCP error results (CONTRACT.md § MCP tool results). The wire omits isError when it is false, so an absent field counts as false.
+refused() { jq -e --arg t "$1" '((.result.isError // false) == (($t != "grant_required") and ($t != "unknown_secret"))) and ((.result.content[0].text | fromjson) | .ok == false and .refusal.type == $t)' "$2" >/dev/null 2>&1 && echo true || echo false; }
 
 jqt "6.1 tools/list returns exactly the eight tools" "$WORK/l1" '[.result.tools[].name] | sort == ["secret_check","secret_exec","secret_exec_start","secret_exec_status","secret_exec_stop","secret_list","secret_manage","secret_request"]'
 jqt "6.2 secret_list shows $SECRET_NAME by name, no value field" "$WORK/l2" ".result.isError != true and ((.result.content[0].text | fromjson) | .ok == true and ([.secrets[].name] | index(\"$SECRET_NAME\")) != null and ([.secrets[] | keys | index(\"value\")] | all(. == null)))"

@@ -240,6 +240,11 @@ func importFromExport(g *globals, cmd *cobra.Command, file string, yes bool) err
 	if errors.As(err, &clash) {
 		// A name or alias of the file is used in the vault by something else:
 		// nothing was written (STORAGE.md § Aliases).
+		if clash.InVault {
+			// Two names of the vault clash by themselves (an unmerged body):
+			// the file is not what clashes.
+			return usageError{clash.Name + " clashes with another name or alias already in the vault, not with the export; nothing was imported"}
+		}
 		return usageError{clash.Name + " in the export is already used as a name or an alias in the vault; nothing was imported"}
 	}
 	if err != nil {

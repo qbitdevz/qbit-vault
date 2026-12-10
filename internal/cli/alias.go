@@ -12,6 +12,7 @@ import (
 
 	"github.com/qbitdevz/qbit-vault/internal/audit"
 	"github.com/qbitdevz/qbit-vault/internal/grants"
+	"github.com/qbitdevz/qbit-vault/internal/refusal"
 	"github.com/qbitdevz/qbit-vault/internal/vault"
 )
 
@@ -229,12 +230,8 @@ func findAsked(s *session, asked string, lf layerFlags, cwd string) (vault.Entry
 		if layer, err = lf.pick(cwd); err != nil {
 			return vault.Entry{}, err
 		}
-		// A secret of that name needs no alias lookup, and is found even in a
-		// paused layer (which RecordName refuses, as Resolve does): removing
-		// from it narrows access and stays allowed.
-		if e, ferr := findEntry(s, asked, lf, cwd); ferr == nil {
-			return e, nil
-		}
+		// RecordName refuses a paused layer, as Resolve does, for a secret
+		// name as for an alias.
 		if name, err = s.v.RecordName(layer, asked); err != nil {
 			return vault.Entry{}, mapErr(err, asked)
 		}
@@ -247,6 +244,21 @@ func findAsked(s *session, asked string, lf layerFlags, cwd string) (vault.Entry
 		name = rec.Name
 	}
 	return findEntry(s, name, layerFlags{global: !layer.Project, project: layer.Project}, cwd)
+}
+
+// findAskedToRemove is findAsked for rm: removing narrows access, so a secret
+// named in an explicit layer is found even when the layer is paused. Only a
+// name that layer does not hold goes on to the alias lookup, which refuses a
+// paused layer; any other error is the answer.
+func findAskedToRemove(s *session, asked string, lf layerFlags, cwd string) (vault.Entry, error) {
+	if lf.explicit() {
+		e, err := findEntry(s, asked, lf, cwd)
+		var rf refusal.Refusal
+		if err == nil || !errors.As(err, &rf) || rf.Type != refusal.UnknownSecret {
+			return e, err
+		}
+	}
+	return findAsked(s, asked, lf, cwd)
 }
 
 // grantNames are the names a grant of the record may be stored under: its own

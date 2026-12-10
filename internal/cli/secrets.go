@@ -471,12 +471,6 @@ func newSet(g *globals) *cobra.Command {
 				value, scope = bytes.TrimSpace(raw), chosen
 			}
 			rec.Value = secret.New(name, value)
-			// S9: a hint, never a gate. After the value is in hand, so a
-			// cancelled or refused set keeps its own error as the first line.
-			if !followsNamingConvention(name) {
-				_, _ = io.WriteString(cmd.ErrOrStderr(), warnNaming)
-			}
-
 			// Settle the grant before anything is stored, so a refused
 			// grant leaves the vault as it was.
 			var (
@@ -510,6 +504,12 @@ func newSet(g *globals) *cobra.Command {
 			res, err := s.v.ReplaceWithGrants(layer, name, rec, newGrantsEditor())
 			if err != nil {
 				return mapErr(err, name)
+			}
+			// S9: a hint, never a gate. Only once the grant step has passed and
+			// the value is stored: a cancelled or refused set prints its own
+			// error and no warning.
+			if !followsNamingConvention(name) {
+				_, _ = io.WriteString(cmd.ErrOrStderr(), warnNaming)
 			}
 			g.noteGrantsReset(cmd.ErrOrStderr(), res.Reset)
 			recd := audit.Record{Event: audit.EventCapture, Names: []string{name}, Layer: auditLayer(layer)}
@@ -588,7 +588,7 @@ func newRm(g *globals) *cobra.Command {
 				return err
 			}
 			defer s.close()
-			e, err := findAsked(s, name, lf, cwd)
+			e, err := findAskedToRemove(s, name, lf, cwd)
 			if err != nil {
 				return err
 			}

@@ -98,12 +98,22 @@ func newRename(g *globals) *cobra.Command {
 			if errors.Is(err, vault.ErrExists) {
 				return exists
 			}
-			if err != nil {
+			// The vault write is saved and only the grants cleanup failed: the
+			// rename is real, so it is still audited and pushed, and the error
+			// says so. The old grants are inert (they are bound to the old
+			// record id, and the renamed record has a new one).
+			var grantsStep vault.GrantsStepError
+			stepFailed := errors.As(err, &grantsStep)
+			if err != nil && !stepFailed {
 				return mapErr(err, oldName)
 			}
 			g.noteGrantsReset(cmd.ErrOrStderr(), res.Reset)
 			g.record(cmd.ErrOrStderr(), audit.Record{Event: audit.EventRename, Names: []string{newName}, Layer: auditLayer(e.Layer), Detail: oldName + " -> " + newName})
 			remoteState := g.pushAfterCmd(cmd, s)
+			if stepFailed {
+				// No cause: it may name a path.
+				return fmt.Errorf("renamed %s to %s (%s), but ending the permissions of %s failed; they are inert and cannot apply to %s", oldName, newName, layerText(e.Layer), oldName, newName)
+			}
 			if g.JSON {
 				return writeJSON(cmd.OutOrStdout(), renameBody{OK: true, Old: oldName, New: newName, Layer: layerName(e.Layer), Project: projectOf(e.Layer), GrantsDropped: res.Changed, Remote: remoteState})
 			}

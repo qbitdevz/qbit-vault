@@ -301,3 +301,26 @@ func TestPausedRootListNoteSaysTheProjectIsPaused(t *testing.T) {
 		t.Fatalf("after accept-origin: grant=%v note=%v", e["grant"], e["grant_note"])
 	}
 }
+
+// A secret named in a paused layer is refused as paused by every command that
+// reads or changes it, with the layer flag as without it (findAsked used to
+// skip the check when the flag was given). Only rm stays allowed there.
+func TestByNameLookupInAPausedLayerIsRefusedWithAndWithoutTheLayerFlag(t *testing.T) {
+	w := pausedWorld(t)
+	want := "error: P_KEY" + pausedMsg + "\n"
+	before := w.snapshot()
+	for _, args := range [][]string{
+		{"describe", "P_KEY"},
+		{"describe", "P_KEY", "--project"},
+		{"edit", "P_KEY", "--description", "changed"},
+		{"edit", "P_KEY", "--project", "--description", "changed"},
+	} {
+		code, out, errs := w.run("", args...)
+		if code != exitcode.Refusal || out != "" || errs != want {
+			t.Fatalf("%v: code=%d out=%q err=%q", args, code, out, errs)
+		}
+	}
+	if w.snapshot() != before {
+		t.Fatal("a refused edit changed the vault")
+	}
+}

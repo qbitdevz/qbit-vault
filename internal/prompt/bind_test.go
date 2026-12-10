@@ -135,3 +135,58 @@ func TestAcquireDialogHonoursTheWaitersContext(t *testing.T) {
 	}
 	r3()
 }
+
+// A call whose context has already ended never takes the turn, even when the
+// turn is free at that moment: a select with both ready picks at random, and a
+// cancelled call that wins the turn goes on to open a dialog (S5).
+func TestAcquireDialogRefusesAnEndedContextWhenTheTurnIsFree(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	for i := 0; i < 300; i++ {
+		release, err := AcquireDialog(ctx)
+		if err == nil {
+			release()
+			t.Fatalf("round %d: a cancelled call was given the turn", i)
+		}
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("round %d: err = %v, want context.Canceled", i, err)
+		}
+	}
+	// The turn was not kept by the refused calls.
+	r, err := AcquireDialog(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r()
+}
+
+// DialogsWaiting counts the calls queued for the turn, so a test can tell
+// that one is behind an open dialog without sleeping.
+func TestDialogsWaitingCountsTheQueuedCalls(t *testing.T) {
+	// The counter is process-wide: compare with what it reads now, so a
+	// waiter left by another test cannot fail this one.
+	base := DialogsWaiting()
+	release, err := AcquireDialog(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := DialogsWaiting(); n != base {
+		t.Fatalf("the holder of the turn counts as waiting: %d (was %d)", n, base)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	errc := make(chan error, 1)
+	go func() { _, err := AcquireDialog(ctx); errc <- err }()
+	deadline := time.Now().Add(5 * time.Second)
+	for DialogsWaiting() != base+1 {
+		if time.Now().After(deadline) {
+			t.Fatalf("waiting = %d, want %d", DialogsWaiting(), base+1)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	cancel()
+	<-errc
+	if n := DialogsWaiting(); n != base {
+		t.Fatalf("a waiter that gave up still counts: %d (was %d)", n, base)
+	}
+	release()
+}

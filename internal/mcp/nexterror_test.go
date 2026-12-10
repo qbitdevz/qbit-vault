@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/qbitdevz/qbit-vault/internal/broker"
@@ -25,17 +26,23 @@ func (r *refuser) Exec(context.Context, broker.Envelope, broker.ExecRequest) (br
 // not an error result; its text is the same ok:false answer as any refusal,
 // and every other refusal stays an error result.
 func TestNextStepRefusalsAreNotErrorResults(t *testing.T) {
-	cases := []struct {
+	// The next-step set is read from the server's own list; the others are
+	// the refusals that must stay errors.
+	var cases []struct {
 		typ     refusal.Type
 		wantErr bool
-	}{
-		{refusal.GrantRequired, false},
-		{refusal.UnknownSecret, false},
-		{refusal.UserDeclined, true},
-		{refusal.VaultLocked, true},
-		{refusal.Internal, true},
-		{refusal.DumpCommand, true},
-		{refusal.RateLimited, true},
+	}
+	for _, typ := range nextStepRefusals {
+		cases = append(cases, struct {
+			typ     refusal.Type
+			wantErr bool
+		}{typ, false})
+	}
+	for _, typ := range []refusal.Type{refusal.UserDeclined, refusal.VaultLocked, refusal.Internal, refusal.DumpCommand, refusal.RateLimited} {
+		cases = append(cases, struct {
+			typ     refusal.Type
+			wantErr bool
+		}{typ, true})
 	}
 	for _, c := range cases {
 		for _, tool := range []string{"secret_check", "secret_exec"} {
@@ -53,6 +60,13 @@ func TestNextStepRefusalsAreNotErrorResults(t *testing.T) {
 				t.Errorf("%s %s: IsError=%v, want %v", tool, c.typ, isErr, c.wantErr)
 			}
 		}
+	}
+}
+
+// S12 names exactly these two: a change of the set is a change of the spec.
+func TestNextStepRefusalSetIsTheSpecOne(t *testing.T) {
+	if len(nextStepRefusals) != 2 || !slices.Contains(nextStepRefusals, refusal.GrantRequired) || !slices.Contains(nextStepRefusals, refusal.UnknownSecret) {
+		t.Fatalf("nextStepRefusals = %v", nextStepRefusals)
 	}
 }
 
