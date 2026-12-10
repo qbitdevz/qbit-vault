@@ -192,7 +192,7 @@ pre 'qbit-vault list'
 expect_eq "pre-bash passes the read-only 'qbit-vault list'" "$OUT$ERR" ""
 
 answers "$SECRET"
-qbv set "$SECRET_NAME" --global
+qbv set "$SECRET_NAME" --global --kind secret
 expect_rc "set stores a TESTSECRET_ value (scripted prompt)" 0
 expect_no_out "set prints no value" "$SECRET"
 qbv unlock
@@ -274,7 +274,7 @@ TOKEN_NAME=QBIT_TEST_TOKEN
 TOKEN=TESTSECRET_mcp_e2e_token_7d2b9e41
 MCP_SESSION=claude-code:e2e-5b-session
 answers "$TOKEN"
-qbv set "$TOKEN_NAME" --global
+qbv set "$TOKEN_NAME" --global --kind secret
 expect_rc "set stores $TOKEN_NAME (scripted prompt)" 0
 answers
 # the value must not stay in the answers file after the prompt read it

@@ -212,14 +212,14 @@ done
 
 step "A: global and project secrets before the first sync"
 set_answers a "$V_GLOBAL"
-qbv a set "$N_GLOBAL" --global
+qbv a set "$N_GLOBAL" --global --kind secret
 expect_rc "A set global" 0
 set_answers a "$V_SHARED"
-qbv a set "$N_SHARED" --global
+qbv a set "$N_SHARED" --global --kind secret
 expect_rc "A set shared" 0
 "${DC[@]}" exec -T a sh -c "mkdir -p $PROJECT_PATH_A/.git"
 set_answers a "$V_PROJECT"
-WD=$PROJECT_PATH_A qbv a set "$N_PROJECT" --project
+WD=$PROJECT_PATH_A qbv a set "$N_PROJECT" --project --kind secret
 expect_rc "A set project secret" 0
 
 step "A registers the account (recovery key shown through the prompt backend)"
@@ -286,12 +286,12 @@ expect_eq "C exec injects the value A set" "$(reveal c e2e:sess-c-1 "$N_GLOBAL")
 step "offline edits of one record on A and B: one winner, one conflict"
 EXECENV=(-e QBIT_VAULT_NO_REMOTE=1)
 set_answers a "$V_A_EDIT"
-qbv a set "$N_SHARED" --global
+qbv a set "$N_SHARED" --global --kind secret
 expect_rc "A edits offline" 0
 sleep 1
 EXECENV=(-e QBIT_VAULT_NO_REMOTE=1)
 set_answers b "$V_B_EDIT"
-qbv b set "$N_SHARED" --global
+qbv b set "$N_SHARED" --global --kind secret
 expect_rc "B edits offline" 0
 qbv a remote sync --json
 expect_rc "A syncs (pushes its edit)" 0
@@ -359,7 +359,7 @@ expect_out "C keeps its local vault readable" "\"name\":\"$N_GLOBAL\""
 
 step "a secret set on A after the revoke reaches B (generation 2)"
 set_answers a "$V_LATE"
-qbv a set "$N_LATE" --global
+qbv a set "$N_LATE" --global --kind secret
 expect_rc "A set after revoke" 0
 qbv b remote sync --json
 expect_rc "B pulls it" 0
@@ -405,11 +405,11 @@ set_origin "$REPO_TWO" git@example.test:acme/two.git
 set_origin "$REPO_PAUSED" git@example.test:acme/paused.git
 EXECENV=(-e QBIT_VAULT_NO_REMOTE=1)
 set_answers a "$V_ALLPROJ"
-qbv a set "$N_ALLPROJ" --global --binaries sh
+qbv a set "$N_ALLPROJ" --global --binaries sh --kind secret
 expect_rc "A set the all_projects secret (binaries: sh)" 0
 EXECENV=(-e QBIT_VAULT_NO_REMOTE=1)
 set_answers a "$V_PAUSED"
-WD=$REPO_PAUSED qbv a set "$N_PAUSED" --project
+WD=$REPO_PAUSED qbv a set "$N_PAUSED" --project --kind secret
 expect_rc "A saved a project secret in the repository that will be paused" 0
 
 EXECENV=(-e QBIT_VAULT_NO_REMOTE=1)
