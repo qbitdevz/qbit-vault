@@ -82,3 +82,41 @@ func TestIdentifierValueNeedsBothANameOrShortValueAndNoCredential(t *testing.T) 
 		}
 	}
 }
+
+// A credential URL that url.Parse cannot read, an opaque URL with user info,
+// a second line, a fragment parameter or a key=value connection string with a
+// password is still a credential (independent verifier of T6).
+func TestCredentialValueOddURLsAndConnectionStrings(t *testing.T) {
+	for _, v := range []string{
+		"postgres://app:p#ss@db/x",
+		"postgres://app:p/ss@db/x",
+		"postgres://app:p%zz@db/x",
+		"postgres://app:p?w@db/x",
+		"jdbc:mysql://app:pw@db/x",
+		"https://h.example.com/?page=1\nhttps://other.example.com/",
+		"https://h.example.com/cb#access_token=t",
+		"host=db user=app password=TESTSECRET_x dbname=app",
+		"Server=db;Database=app;User Id=app;Password=TESTSECRET_x;",
+		"https://h.example.com/x?Api%2DKey=k",
+	} {
+		if !CredentialValue([]byte(v)) {
+			t.Errorf("CredentialValue(%q) = false, want true", v)
+		}
+		if IdentifierValue("DATABASE_URL", []byte(v)) {
+			t.Errorf("IdentifierValue(DATABASE_URL, %q) = true", v)
+		}
+	}
+	for _, v := range []string{"https://h.example.com/a/b?lang=es#section-2", "db.example.com", "https://h.example.com:8443/app"} {
+		if CredentialValue([]byte(v)) {
+			t.Errorf("CredentialValue(%q) = true, want false", v)
+		}
+	}
+}
+
+func TestCredentialNamePlurals(t *testing.T) {
+	for _, n := range []string{"SECRETS_URL", "KEYS_URL", "WEBHOOKS_URL", "TOKENS_URL", "PASSWORDS_URL", "CREDENTIALS_URL", "APP_CREDENTIAL_ID"} {
+		if !CredentialName(n) || IdentifierName(n) {
+			t.Errorf("%s: CredentialName=%v IdentifierName=%v", n, CredentialName(n), IdentifierName(n))
+		}
+	}
+}

@@ -25,8 +25,10 @@ which entries are `secret` versus `text`, so cannot fix them with `edit --kind t
   `USERNAME`, `LOGIN`, `EMAIL`, `EMAILS`, `URL`, `URI`, `HOST`, `HOSTNAME`, `DOMAIN`, `PORT`, `ID`, `ACCOUNT`,
   `REGION`, `ENDPOINT`, or its value is shorter than 8 bytes; and (T6, L6) no `_` token of the name is a credential
   word (`WEBHOOK`, `TOKEN`, `KEY`, `APIKEY`, `SECRET`, `PASS`, `PASSWORD`, `PASSWD`, `PWD`) and the value, where it is
-  at hand, is not a URL carrying a credential (a password in its user info, or a query parameter whose name contains
-  `token`, `key`, `secret`, `sig`, `pass`, `pwd`, `auth` or `credential`). The value is only inspected in memory;
+  at hand, carries no credential: a URL with a password in its user info (read from the text, so a URL that does not
+  parse or an opaque `jdbc:` URL counts), a query, fragment or `key=value` connection-string parameter whose name
+  contains `token`, `key`, `secret`, `sig`, `pass`, `pwd`, `auth` or `credential`, or a URL with a second line. The
+  credential words include their plurals and `CREDENTIAL(S)` (L8). The value is only inspected in memory;
   never print or log a value.
 - S5. Docs: docs/CLI.md (describe, list, doctor rows), docs/AGENT_INTEGRATIONS.md user-prompt row, SKILL.md block
   handling (tell the user the exact edit command), CHANGELOG [Unreleased] `### Changed`/`### Added`.
@@ -77,3 +79,4 @@ which entries are `secret` versus `text`, so cannot fix them with `edit --kind t
 - L6. 2026-12-10. Independent verifier: `set DATABASE_URL --stdin` with `postgres://admin:<pw>@…` (and SLACK_WEBHOOK_URL) became `text` with no question, so the prompt guard stopped blocking it (origin/main blocked it); an agent `kind:"text"` hint on API_KEY preselected text. User choice (verbatim): "Regla que mira nombre y valor (recomendado)" — "Queda `secret` si el nombre dice WEBHOOK, TOKEN, KEY, SECRET, PASS o PWD, o si la URL trae usuario:clave@ o parámetros como token=, key=, sig=. Si no, `text`. Y si el agente sugiere text para un nombre de credencial, el diálogo preselecciona secret." Opens T6; S4 and S6 are rewritten by T6.
 - L9. Native review of the follow-ups (R1-import-name-only-kind, CRITICAL): `import` defaulted new identifier names to `text` with no question, so a dotenv `DATABASE_URL` with a password left the prompt guard. Correction: import stores every new name as `secret` again (L4's decision; it asks no Kind question), `reclassify` handles identifiers afterwards; pinned by TestImportStoresNewNamesAsSecret.
 - L7. T6 done inline as 8c5cb69 after three worker launches stalled before their first model event (bridge); RED: 5 new cli tests and the redact credential tests failed, then green with the full suite.
+- L8. Independent verifier of T6: a credential URL that url.Parse rejects (`p#ss`, `p/ss`, `p%zz`, `p?w` in the password), an opaque `jdbc:mysql://u:pw@db`, a two-line value, a `#access_token=` fragment, libpq and ADO `password=` strings, and plural tokens (`SECRETS_URL`) were treated as identifiers. Fixed in redact.CredentialValue/credentialWords; pinned by TestCredentialValueOddURLsAndConnectionStrings and TestCredentialNamePlurals.

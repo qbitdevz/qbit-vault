@@ -2,6 +2,7 @@ package redact
 
 import (
 	"net/url"
+	"regexp"
 	"strings"
 )
 
@@ -19,6 +20,9 @@ var identifierWords = map[string]bool{
 var credentialWords = map[string]bool{
 	"WEBHOOK": true, "TOKEN": true, "KEY": true, "APIKEY": true, "SECRET": true,
 	"PASS": true, "PASSWORD": true, "PASSWD": true, "PWD": true,
+	// Plurals, and CREDENTIAL itself.
+	"WEBHOOKS": true, "TOKENS": true, "KEYS": true, "APIKEYS": true, "SECRETS": true,
+	"PASSWORDS": true, "CREDENTIAL": true, "CREDENTIALS": true,
 }
 
 // credentialParams are parts of a URL query parameter name that say its value
@@ -36,26 +40,41 @@ func CredentialName(name string) bool {
 	return false
 }
 
-// CredentialValue reports whether value is a URL that carries a credential: a
-// password in its user info (postgres://admin:pw@db) or a query parameter
-// whose name says it is one (?access_token=…). It only inspects the value in
+// paramName finds the parameter names of a URL query or fragment
+// (?a=…&b=…#c=…) and of a key=value connection string (host=db password=…,
+// Server=db;Password=…).
+var paramName = regexp.MustCompile(`(?:^|[?&#;\s])([^=?&#;\s/]+)=`)
+
+// CredentialValue reports whether value carries a credential: a URL with a
+// password in its user info (postgres://admin:pw@db, jdbc:mysql://u:pw@db), or
+// a URL query, fragment or key=value connection string with a parameter whose
+// name says it is one (?access_token=…, #token=…, password=…, Password=…). A
+// value of several lines that holds a URL counts too: it is not one
+// identifier. It errs on the side of a credential, only inspects the value in
 // memory and returns a verdict; it never keeps or returns any of it.
 func CredentialValue(value []byte) bool {
 	s := strings.TrimSpace(string(value))
-	if !strings.Contains(s, "://") {
-		return false
+	scheme := strings.Index(s, "://")
+	if scheme >= 0 {
+		if strings.ContainsAny(s, "\r\n") {
+			return true
+		}
+		// User info: a ':' before the last '@' of what follows the scheme,
+		// read from the text itself so a password url.Parse rejects ('#',
+		// '/', '?', a bad '%') or an opaque URL is still seen.
+		rest := s[scheme+3:]
+		if at := strings.LastIndexByte(rest, '@'); at >= 0 && strings.Contains(rest[:at], ":") {
+			return true
+		}
 	}
-	u, err := url.Parse(s)
-	if err != nil || u.Scheme == "" {
-		return false
-	}
-	if _, ok := u.User.Password(); ok {
-		return true
-	}
-	for k := range u.Query() {
-		lk := strings.ToLower(k)
+	for _, m := range paramName.FindAllStringSubmatch(s, -1) {
+		name := m[1]
+		if u, err := url.QueryUnescape(name); err == nil {
+			name = u
+		}
+		name = strings.ToLower(name)
 		for _, p := range credentialParams {
-			if strings.Contains(lk, p) {
+			if strings.Contains(name, p) {
 				return true
 			}
 		}
