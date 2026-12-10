@@ -149,6 +149,28 @@ func (v *Vault) RecordUses(ids []string, at time.Time, exitCode int) error {
 	})
 }
 
+// moveUsageLocked gives the usage entry of record id from to record id to and
+// drops the old one, for a record whose id changed while its value did not (a
+// rename). The caller holds the lock. It writes nothing when there is no entry
+// to move, and ignores a file that cannot be read or written: the history is
+// only this device's convenience.
+func (v *Vault) moveUsageLocked(from, to string) {
+	if from == "" || to == "" || from == to {
+		return
+	}
+	b, prev, err := loadUsage(v.st.home, v.st.key)
+	if err != nil {
+		return
+	}
+	u, ok := b.Records[from]
+	if !ok {
+		return
+	}
+	delete(b.Records, from)
+	b.Records[to] = u
+	_ = saveUsage(v.st.home, v.st.key, prev, b)
+}
+
 // allSecretMaps lists every layer's record map of b, unlinked layers included.
 func allSecretMaps(b *body) []map[string]wireRecord {
 	out := []map[string]wireRecord{b.Global}

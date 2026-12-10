@@ -62,11 +62,12 @@ func newRevert(g *globals) *cobra.Command {
 				return err
 			}
 			defer s.close()
-			e, err := findEntry(s, name, lf, cwd)
+			e, err := findAsked(s, name, lf, cwd)
 			if err != nil {
 				return err
 			}
 			e.Record.Value.Wipe()
+			name = e.Name // an alias reverts its record
 			if err := pausedLayer(s.v, e.Layer, name); err != nil {
 				return err
 			}

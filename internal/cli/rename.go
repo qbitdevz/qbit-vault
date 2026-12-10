@@ -11,12 +11,6 @@ import (
 	"github.com/qbitdevz/qbit-vault/internal/vault"
 )
 
-// renameQuestion is what rename asks without --yes (S10). English only for
-// now: the catalog keys are added with the other CLI questions (q.remove,
-// q.overwrite). %[1]s is OLD, %[2]s is NEW, %[3]s the layer as whereText
-// writes it.
-const renameQuestion = "Rename %[1]s to %[2]s in %[3]s? Its permissions end."
-
 type renameBody struct {
 	OK      bool        `json:"ok"`
 	Old     string      `json:"old"`
@@ -92,7 +86,10 @@ func newRename(g *globals) *cobra.Command {
 			}
 			if !yes {
 				loc := g.loc()
-				q := fmt.Sprintf(renameQuestion, oldName, newName, whereText(loc, e.Layer))
+				// The layer is named as mv's and rm's questions name it
+				// (whereText: "all projects" or "project LABEL"), in the
+				// dialog language; the command's own output says "global".
+				q := loc.T("q.rename", oldName, newName, whereText(loc, e.Layer))
 				if err := confirmChange(ask, q, usageError{"confirmation required; pass --yes"}); err != nil {
 					return err
 				}

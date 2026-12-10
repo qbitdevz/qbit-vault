@@ -490,6 +490,7 @@ func TestRevoke(t *testing.T) {
 		}{
 			{[]string{"revoke"}, 2, usageErr("give exactly one of NAME, --all or --session-only")},
 			{[]string{"revoke", "A_KEY", "--all"}, 2, usageErr("give exactly one of NAME, --all or --session-only")},
+			{[]string{"--session", sessA, "revoke", "A_KEY", "--session-only"}, 2, usageErr("give exactly one of NAME, --all or --session-only")},
 			{[]string{"revoke", "--all", "--session-only"}, 2, usageErr("give exactly one of NAME, --all or --session-only")},
 			{[]string{"revoke", "--session-only"}, 2, usageErr("--session-only requires --session")},
 			{[]string{"revoke", "--all", "--global"}, 2, usageErr("--global and --project apply to NAME only")},

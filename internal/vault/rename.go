@@ -31,8 +31,11 @@ func (v *Vault) NameTaken(layer Layer, name string) (bool, error) {
 // RenameWithGrants renames the record oldName of layer to newName in one
 // locked write, then drops the grants of oldName in the same operation (vault
 // first, then grants). The record keeps its value, metadata, creation time and
-// previous value and its aliases (they travel in the wire record). It gets a new id, so no grant of the old record can apply
-// to it even if the grants write is interrupted. newName must not be used in
+// previous value and its aliases (they travel in the wire record). It gets a
+// new id, so no grant of the old record can apply to it even if the grants
+// write is interrupted; its last-use history on this device (usage.enc, which
+// is keyed by id) moves to the new id in the same locked step, because the
+// value is the same. newName must not be used in
 // the layer (ErrExists), which includes renaming a name to itself.
 //
 // Records are keyed by name in the body and in the sync merge, so a rename
@@ -49,8 +52,9 @@ func (v *Vault) RenameWithGrants(layer Layer, oldName, newName string, ed Grants
 		return GrantsResult{}, err
 	}
 	var (
-		res     GrantsResult
-		aliases []string
+		res          GrantsResult
+		aliases      []string
+		oldID, newID string
 	)
 	err := v.locked(true, func() error {
 		if err := v.mutateLocked(func(b *body) error {
@@ -66,13 +70,18 @@ func (v *Vault) RenameWithGrants(layer Layer, oldName, newName string, ed Grants
 				return ExistsError{Name: newName}
 			}
 			aliases = w.Aliases
+			oldID = w.ID
 			w.ID = newRecordID()
+			newID = w.ID
 			secrets[newName] = w
 			delete(secrets, oldName)
 			return nil
 		}); err != nil {
 			return err
 		}
+		// Best effort, like every write of the usage file: losing the history
+		// never fails a rename that is already saved.
+		v.moveUsageLocked(oldID, newID)
 		var err error
 		res, err = v.editGrantsLocked(ed, func(ed GrantsEditor, body []byte) ([]byte, int, error) {
 			return dropNames(ed, body, append([]string{oldName}, aliases...), layer.Key())

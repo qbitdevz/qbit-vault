@@ -85,11 +85,29 @@ func (b *cliBackend) Manage(ctx context.Context, e broker.Envelope, r broker.Man
 	} else if on {
 		return broker.ManageResponse{}, refusal.New(refusal.RateLimited, r.Name)
 	}
-	en, err := findEntry(s, r.Name, layerFlags{global: r.Layer == "global", project: r.Layer == "project"}, e.Cwd)
+	// The name asked may be an alias: the record it stands for is what changes,
+	// and what the user is asked about. r.Name is the record's from here on;
+	// asked is what the agent sent, for the cooldown, the audit and the answer.
+	asked := r.Name
+	en, err := findAsked(s, asked, layerFlags{global: r.Layer == "global", project: r.Layer == "project"}, e.Cwd)
 	if err != nil {
 		return broker.ManageResponse{}, asRefusal(err)
 	}
 	defer en.Record.Value.Wipe()
+	if en.Name != asked {
+		if r.Action == "remove" {
+			// Removing a secret through one of its names is the user's call by
+			// the secret's own name; answered before any dialog.
+			return broker.ManageResponse{}, refusal.New(refusal.Internal, "").
+				WithMessage(asked + " is an alias of " + en.Name + "; propose the removal with its own name, " + en.Name)
+		}
+		if on, err := g.coolingDown(s, en.Name); err != nil {
+			return broker.ManageResponse{}, asRefusal(err)
+		} else if on {
+			return broker.ManageResponse{}, refusal.New(refusal.RateLimited, asked)
+		}
+		r.Name = en.Name
+	}
 	// Changing a paused project layer is refused before any dialog; removing
 	// from it narrows access and stays allowed.
 	if r.Action != "remove" {
@@ -137,13 +155,18 @@ func (b *cliBackend) Manage(ctx context.Context, e broker.Envelope, r broker.Man
 	}
 	defer release()
 	audited := func(outcome string) {
-		g.record(io.Discard, audit.Record{Event: audit.EventManage, Names: []string{r.Name}, Layer: auditLayer(en.Layer),
-			By: "agent", Reason: r.Reason, Detail: r.Action, Outcome: outcome})
+		detail := r.Action
+		if via := viaAlias([]string{asked}, []vault.Entry{en}); via != "" {
+			detail += "; " + via
+		}
+		g.record(io.Discard, audit.Record{Event: audit.EventManage, Names: []string{asked}, Layer: auditLayer(en.Layer),
+			By: "agent", Reason: r.Reason, Detail: detail, Outcome: outcome})
 	}
 	declined := func() error {
+		g.coolDown(s, asked)
 		g.coolDown(s, r.Name)
 		audited("declined")
-		return refusal.New(refusal.UserDeclined, r.Name)
+		return refusal.New(refusal.UserDeclined, asked)
 	}
 	q := manageQuestion(loc, prompt.RequesterIn(loc, hostOf(e.Session), ""), r, en.Layer, to, targetExists, diff)
 	var (
@@ -255,7 +278,7 @@ func (b *cliBackend) Manage(ctx context.Context, e broker.Envelope, r broker.Man
 		_ = g.grantReplaced(s, r.Name, en.Layer, en.Record.Sensitive, grantScope, e.Cwd)
 	}
 	g.pushAfter(context.Background(), stderrOf(g), s)
-	return broker.ManageResponse{OK: true, Applied: true, Action: r.Action, Name: r.Name, Layer: after}, nil
+	return broker.ManageResponse{OK: true, Applied: true, Action: r.Action, Name: asked, Layer: after}, nil
 }
 
 func ptr(s string) *string { return &s }

@@ -86,6 +86,7 @@ func init() {
 		"q.link":            "Use the secrets of project %[1]s in %[2]s?",
 		"q.overwrite":       "%[1]s already exists in %[2]s; overwrite?",
 		"q.remove":          "Remove %[1]s (%[2]s)?",
+		"q.rename":          "Rename %[1]s to %[2]s in %[3]s? Its permissions end.",
 		"q.revert":          "Restore the previous value of %[1]s (%[2]s), the one replaced on %[3]s? The current value becomes the previous one, and the permissions given for %[1]s end.",
 		"q.restore":         "Restore the vault from %[1]s? The current vault is backed up first.",
 		"q.update":          "Update QBit Vault %[1]s to %[2]s?",

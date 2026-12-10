@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"time"
@@ -50,10 +51,20 @@ func aliasDetail(alias, name string) string { return alias + " -> " + name }
 // were aliases, "via alias: ALIAS -> NAME[, ...]", and is empty when every
 // name asked was the record's own.
 func viaAlias(asked []string, recs []vault.Entry) string {
-	var pairs []string
+	names := make([]string, len(recs))
 	for i, e := range recs {
-		if i < len(asked) && asked[i] != e.Name {
-			pairs = append(pairs, aliasDetail(asked[i], e.Name))
+		names[i] = e.Name
+	}
+	return viaNames(asked, names)
+}
+
+// viaNames is viaAlias for the record names alone: names[i] is the record the
+// name asked[i] found, or "" when it found none yet.
+func viaNames(asked, names []string) string {
+	var pairs []string
+	for i, n := range names {
+		if i < len(asked) && n != "" && asked[i] != n {
+			pairs = append(pairs, aliasDetail(asked[i], n))
 		}
 	}
 	if len(pairs) == 0 {
@@ -218,6 +229,12 @@ func findAsked(s *session, asked string, lf layerFlags, cwd string) (vault.Entry
 		if layer, err = lf.pick(cwd); err != nil {
 			return vault.Entry{}, err
 		}
+		// A secret of that name needs no alias lookup, and is found even in a
+		// paused layer (which RecordName refuses, as Resolve does): removing
+		// from it narrows access and stays allowed.
+		if e, ferr := findEntry(s, asked, lf, cwd); ferr == nil {
+			return e, nil
+		}
 		if name, err = s.v.RecordName(layer, asked); err != nil {
 			return vault.Entry{}, mapErr(err, asked)
 		}
@@ -297,11 +314,18 @@ func lookupRecord(st *grants.Store, e vault.Entry, session string, cwd grants.Cw
 	return nil, why
 }
 
-// sameRecordNames are the other names of every record that name stands for in
-// any layer: its own name and its aliases, name itself left out. It is what
-// revoke widens a name to, narrowing access only. A vault that cannot be read
-// widens nothing.
-func (s *session) sameRecordNames(name string) []string {
+// layeredName is one name of a record together with the layer that record
+// lives in.
+type layeredName struct{ name, layer string }
+
+// sameRecordNames are the other names of every record that name stands for
+// (in layerKey, or in any layer when it is empty): its own name and its
+// aliases, name itself left out, each with the layer of its record. It is what
+// revoke widens a name to, narrowing access only: a name is revoked only in
+// the layer of the record it belongs to, so a record of another layer that
+// shares that name keeps its grants. A vault that cannot be read widens
+// nothing.
+func (s *session) sameRecordNames(name, layerKey string) []layeredName {
 	if name == "" {
 		return nil
 	}
@@ -310,16 +334,40 @@ func (s *session) sameRecordNames(name string) []string {
 		return nil
 	}
 	defer wipeEntries(all)
-	var out []string
+	var out []layeredName
 	for _, e := range all {
+		if layerKey != "" && e.Layer.Key() != layerKey {
+			continue
+		}
 		if e.Name != name && !slices.Contains(e.Record.Aliases, name) {
 			continue
 		}
 		for _, n := range grantNames(e) {
-			if n != name && !slices.Contains(out, n) {
-				out = append(out, n)
+			ln := layeredName{n, e.Layer.Key()}
+			if n != name && !slices.Contains(out, ln) {
+				out = append(out, ln)
 			}
 		}
 	}
 	return out
+}
+
+// revokeRecord is revokeGrants of one name widened to the whole record: a
+// grant is stored under the name it was asked with (an alias for older
+// binaries, the record's own name now), so revoking the secret by its name, or
+// by any alias, ends the grants of every name of it. layerKey limits it to one
+// layer, as for revokeGrants. It returns how many grants ended.
+func (g *globals) revokeRecord(stderr io.Writer, s *session, name, layerKey string) (int, error) {
+	n, err := g.revokeGrants(stderr, s, name, layerKey, false, false)
+	if err != nil {
+		return 0, err
+	}
+	for _, other := range s.sameRecordNames(name, layerKey) {
+		more, err := g.revokeGrants(stderr, s, other.name, other.layer, false, false)
+		if err != nil {
+			return 0, err
+		}
+		n += more
+	}
+	return n, nil
 }

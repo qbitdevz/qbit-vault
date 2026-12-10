@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -28,14 +29,18 @@ func gaveUp(err error) bool {
 
 // asked is one field of a request and where it stands before the prompt.
 type asked struct {
-	f         broker.Field
-	exists    bool
-	layer     vault.Layer
-	recordID  string
-	sensitive bool
-	binaries  []string // the record's allowlist; none for a value not saved yet
-	layers    []string // layer keys the value lives in or could be saved in
-	value     []byte
+	f broker.Field
+	// recordName is the record's own name once the field resolves: the name
+	// asked, or the record's name when the name asked is an alias. Grants are
+	// stored under it.
+	recordName string
+	exists     bool
+	layer      vault.Layer
+	recordID   string
+	sensitive  bool
+	binaries   []string // the record's allowlist; none for a value not saved yet
+	layers     []string // layer keys the value lives in or could be saved in
+	value      []byte
 }
 
 // Request is CONTRACT.md § request (R-API-02, R-CAP-02..05, R-CAP-08/09):
@@ -111,6 +116,7 @@ func (b *cliBackend) Request(ctx context.Context, e broker.Envelope, r broker.Re
 			case rerr == nil:
 				rec.Value.Wipe()
 				a.exists, a.layer, a.recordID, a.sensitive = true, l, rec.ID, rec.Sensitive
+				a.recordName = rec.Name
 				a.binaries = rec.Binaries
 				a.layers = []string{l.Key()}
 			case errors.Is(rerr, vault.ErrNotFound):
@@ -168,7 +174,7 @@ func (b *cliBackend) Request(ctx context.Context, e broker.Envelope, r broker.Re
 		for _, a := range fields {
 			g.coolDownIn(s, a.f.Name, a.layers)
 		}
-		g.record(io.Discard, audit.Record{Event: audit.EventPrompt, Names: namesOf(fields), Outcome: outcome})
+		g.record(io.Discard, audit.Record{Event: audit.EventPrompt, Names: namesOf(fields), Outcome: outcome, Detail: viaFields(fields)})
 		r := refusal.New(refusal.UserDeclined, firstName(fields))
 		if names := similar.names(); len(names) > 0 {
 			r = r.WithMessage(r.Message + "; similar stored names: " + strings.Join(names, ", "))
@@ -357,6 +363,11 @@ func (b *cliBackend) Request(ctx context.Context, e broker.Envelope, r broker.Re
 	items := make([]allowItem, 0, len(fields))
 	for _, a := range fields {
 		it := layerItem(loc, a.f.Name, a.layer)
+		if a.recordName != "" && a.recordName != a.f.Name {
+			// Asked by an alias: the user approves a secret, so the dialog says
+			// which one ("ALIAS (NAME)").
+			it.name = a.f.Name + " (" + a.recordName + ")"
+		}
 		if a.exists && len(fields) > 1 {
 			it.saved = true
 		}
@@ -401,19 +412,21 @@ func (b *cliBackend) Request(ctx context.Context, e broker.Envelope, r broker.Re
 				return broker.RequestResponse{}, asRefusal(mapErr(err, a.f.Name))
 			}
 			rec.Value.Wipe()
-			a.recordID = rec.ID
+			a.recordID, a.recordName = rec.ID, rec.Name
 		}
 		g.record(io.Discard, audit.Record{Event: audit.EventCapture, Names: names, Layer: auditLayer(layer), By: "agent", Reason: r.Reason})
 	}
 
 	out := broker.RequestResponse{OK: true}
 	for _, a := range fields {
-		req := g.grantRequest(a.f.Name, a.layer, a.recordID, scope, 0, a.sensitive)
+		// Under the record's own name, so `revoke NAME` ends it whichever name
+		// the agent asked with; the ref below keeps the name asked.
+		req := g.grantRequest(cmp.Or(a.recordName, a.f.Name), a.layer, a.recordID, scope, 0, a.sensitive)
 		hash, err := g.promptToken(cmd, s, req)
 		if err != nil {
 			return broker.RequestResponse{}, asRefusal(err)
 		}
-		gr, err := g.create(cmd, s, req, hash)
+		gr, err := g.createVia(cmd, s, req, hash, viaNames([]string{a.f.Name}, []string{a.recordName}))
 		if err != nil {
 			return broker.RequestResponse{}, asRefusal(err)
 		}
@@ -422,11 +435,21 @@ func (b *cliBackend) Request(ctx context.Context, e broker.Envelope, r broker.Re
 		}
 		out.Refs = append(out.Refs, broker.Ref{Name: a.f.Name, Ref: "secret://" + a.f.Name, Layer: layerName(a.layer)})
 	}
-	g.record(io.Discard, audit.Record{Event: audit.EventPrompt, Names: namesOf(fields), Scope: string(scope), Outcome: "issued"})
+	g.record(io.Discard, audit.Record{Event: audit.EventPrompt, Names: namesOf(fields), Scope: string(scope), Outcome: "issued", Detail: viaFields(fields)})
 	if r.Single {
 		out.Ref, out.Layer = out.Refs[0].Ref, out.Refs[0].Layer
 	}
 	return out, nil
+}
+
+// viaFields is the audit note of the fields asked by an alias, "via alias:
+// ALIAS -> NAME[, ...]", or "" when each was asked by its own name or is new.
+func viaFields(fields []*asked) string {
+	names, recs := make([]string, len(fields)), make([]string, len(fields))
+	for i, a := range fields {
+		names[i], recs[i] = a.f.Name, a.recordName
+	}
+	return viaNames(names, recs)
 }
 
 // auditStoredAfterCall is the detail of the capture a form stored once its

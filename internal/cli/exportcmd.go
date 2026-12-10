@@ -269,6 +269,17 @@ func importLayers(p exportfile.Payload) ([]vault.LayerRecords, error) {
 				wipeLayers([]vault.LayerRecords{lr})
 				return nil, errExportDamaged
 			}
+			// A name, or an alias, that changes how a child starts is refused as
+			// `set` and `alias` refuse it: exec would never inject it, and the
+			// file is not trusted to have been made by this tool. Nothing is
+			// imported.
+			for _, n := range append([]string{r.Name}, r.Aliases...) {
+				if err := checkStartupEnv(n); err != nil {
+					wipeLayers(out)
+					wipeLayers([]vault.LayerRecords{lr})
+					return nil, err
+				}
+			}
 			lr.Records = append(lr.Records, vault.NamedRecord{Name: r.Name, Record: vault.Record{
 				Value: secret.New(r.Name, r.Value), Kind: r.Kind, Description: r.Description, Sensitive: r.Sensitive,
 				Binaries: r.Binaries, Hosts: r.Hosts, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, Aliases: r.Aliases,

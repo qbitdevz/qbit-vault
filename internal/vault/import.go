@@ -78,7 +78,13 @@ func (v *Vault) PutManyWithGrants(layer Layer, names []string, recs map[string]R
 }
 
 // ExistsError is the ErrExists of PutMissing: Name is the one that was found.
-type ExistsError struct{ Name string }
+// Alias is true when the clash is with an alias, not with a secret of that
+// name: overwriting a secret cannot settle it (a move that would bring an alias
+// into a layer that already uses the name).
+type ExistsError struct {
+	Name  string
+	Alias bool
+}
 
 func (e ExistsError) Error() string        { return ErrExists.Error() + ": " + e.Name }
 func (e ExistsError) Is(target error) bool { return target == ErrExists }
