@@ -165,13 +165,17 @@ expect_empty_err "4.1 init writes nothing to stderr"
 expect_out "4.1 init: claude-code registered" $'host claude-code: registered (mcp, hooks, deny)\n'
 expect_out "4.1 init: codex registered" $'host codex: registered (mcp)\n'
 expect_out "4.1 init: pi registered" $'host pi: registered (mcp)\n'
-if [[ $OUT == *healthy ]]; then pass "4.1 init ends with a healthy doctor report"; else fail "4.1 init ends with a healthy doctor report" "$(snippet "$OUT")"; fi
+# init prints the doctor report, then the optional Pi extension line and the restart notice: "healthy" is a line of it, not its end.
+if grep -qx healthy <<<"$OUT"; then pass "4.1 init prints a healthy doctor report"; else fail "4.1 init prints a healthy doctor report" "$(snippet "$OUT")"; fi
 expect_no_out "4.1 init output holds no passphrase" "$PASSPHRASE"
 if [[ -f $VAULT/vault.enc && -f $VAULT/key.enc ]]; then pass "4.2 the vault exists (vault.enc, key.enc) with no OS keychain"; else fail "4.2 the vault exists" "$(ls -A "$VAULT" 2>&1 | tr '\n' ' ')"; fi
 qbv list
 expect_rc "4.3 list on the fresh vault exits 0" 0
 jqt "4.4 claude.json: our MCP entry, the user's server intact" "$CLAUDE_JSON" '.mcpServers["qbit-vault"].args == ["mcp"] and .mcpServers["other-mcp"].command == "npx" and .numStartups == 42'
-jqt "4.4 settings.json: our hooks, the user's Stop hook and lists intact" "$SETTINGS" '([.hooks[][] | .hooks[] | select(.statusMessage? // "" | startswith("qbit-vault hook "))] | length == 4) and ([.hooks.Stop[].hooks[].command] == ["notify-send done"]) and .permissions.allow == ["Bash(git status)"] and .model == "opus"'
+HOOK_MARKS=$(jq -c '[.hooks[][] | .hooks[] | .statusMessage? // empty | select(startswith("qbit-vault hook "))]' "$SETTINGS" 2>&1)
+# pre-bash, post-bash, post-read, pre-write and user-prompt (the Grep|Glob guard has its own marker).
+if [[ $(jq -r 'length' <<<"$HOOK_MARKS" 2>&1) == 5 ]]; then pass "4.4 settings.json: our five qbit-vault hooks"; else fail "4.4 settings.json: our five qbit-vault hooks" "statusMessages: $HOOK_MARKS"; fi
+jqt "4.4 settings.json: the user's Stop hook and lists intact" "$SETTINGS" '([.hooks.Stop[].hooks[].command] == ["notify-send done"]) and .permissions.allow == ["Bash(git status)"] and .model == "opus"'
 if grep -qF '[mcp_servers.qbit-vault]' "$CODEX" && grep -qF '[mcp_servers.x]' "$CODEX"; then pass "4.4 codex config: our table, the user's [mcp_servers.x] intact"; else fail "4.4 codex config tables"; fi
 jqt "4.4 pi mcp.json: our MCP entry, the user's server intact" "$PI_MCP" '.mcpServers["qbit-vault"].args == ["mcp"] and .mcpServers["pi-other"].command == "pi-other"'
 jqt "4.4 the MCP entry runs the installed binary from GOPATH/bin" "$CLAUDE_JSON" ".mcpServers[\"qbit-vault\"].command == \"$GOPATH/bin/qbit-vault\""
