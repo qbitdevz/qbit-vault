@@ -414,7 +414,7 @@ func TestEndToEndGrants(t *testing.T) {
 		sessQ, "grant", "GITHUB_TOKEN", "--scope", "session", "--from-prompt-token", tok)
 	step("", 3, "", "error: "+msgNotModel+"\n", sessQ, "grant", "GITHUB_TOKEN", "--scope", "session", "--from-prompt-token", tok)
 	// Without a token and without a terminal: nothing.
-	step("y\n", 3, "", "error: "+msgNotModel+"\n", sessQ, "grant", "GITHUB_TOKEN", "--scope", "once")
+	step("y\n", 3, "", "error: "+msgNoQuestion("GITHUB_TOKEN")+"\n", sessQ, "grant", "GITHUB_TOKEN", "--scope", "once")
 	asTerminal(t, true)
 
 	// A sensitive secret refuses the session scope and accepts once.

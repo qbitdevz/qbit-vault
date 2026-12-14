@@ -59,12 +59,17 @@ type Options struct {
 }
 
 // NewSession returns a fresh session id for a host that did not pass one.
-func NewSession() string {
+func NewSession() string { return NewSessionID("mcp") }
+
+// NewSessionID returns a fresh session id "<host>:<16 lowercase hex>" (8 random
+// bytes). The id is a label, never a credential (THREAT_MODEL R20); host is
+// the caller's to validate.
+func NewSessionID(host string) string {
 	var b [8]byte
 	if _, err := rand.Read(b[:]); err != nil {
 		panic("mcp: random source failed")
 	}
-	return "mcp:" + hex.EncodeToString(b[:])
+	return host + ":" + hex.EncodeToString(b[:])
 }
 
 type requestIn struct {
