@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
-	"path/filepath"
+	"path"
 	"slices"
 	"strings"
 	"testing"
@@ -54,7 +54,7 @@ func withHelperAt(f fakeFiles, p string) fakeFiles {
 		f.links = map[string]string{}
 	}
 	f.facts[p] = fileFacts{Mode: 0o755}
-	for d := filepath.Dir(p); ; d = filepath.Dir(d) {
+	for d := path.Dir(p); ; d = path.Dir(d) {
 		f.facts[d] = fileFacts{Mode: fs.ModeDir | 0o755}
 		if d == "/" {
 			break
@@ -119,7 +119,7 @@ func TestSelectionOrderWithTheHelper(t *testing.T) {
 // S6: a regular file, executable, owned by root and not writable by group or
 // others, in directories of root all the way up. Anything else is not used.
 func TestUnsafeHelperIsNotUsed(t *testing.T) {
-	dir := filepath.Dir(firstHelper)
+	dir := path.Dir(firstHelper)
 	mut := func(f func(fakeFiles) fakeFiles) fakeFiles { return f(withHelperAt(fakeFiles{}, firstHelper)) }
 	setFile := func(m fs.FileMode, uid uint32) fakeFiles {
 		return mut(func(f fakeFiles) fakeFiles { f.facts[firstHelper] = fileFacts{Mode: m, UID: uid}; return f })
