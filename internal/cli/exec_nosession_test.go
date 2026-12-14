@@ -72,6 +72,7 @@ func TestExecWithoutSessionRefusesOnceAndSessionGrantsAndKeepsThem(t *testing.T)
 		t.Run(scope, func(t *testing.T) {
 			w := newExecWorld(t)
 			w.setSecret("GITHUB_TOKEN", xv, "--global")
+			w.inRepo()
 			w.grantTo(sessA, "GITHUB_TOKEN", scope)
 			mk := marker(t)
 			run := child(t, "mark", mk, 0)
@@ -92,6 +93,7 @@ func TestExecWithoutSessionRefusesOnceAndSessionGrantsAndKeepsThem(t *testing.T)
 func TestExecWithoutSessionRefusesASecretWithNoGrantWithTheSameHint(t *testing.T) {
 	w := newExecWorld(t)
 	w.setSecret("GITHUB_TOKEN", xv, "--global")
+	w.inRepo()
 	rf := refusal.New(refusal.GrantRequired, "GITHUB_TOKEN").WithMessage(wantNoSessionMsg).WithHint(wantNoSessionHint)
 	w.wantRefusalIs(rf, noSessionArgs([]string{"GITHUB_TOKEN"}, child(t, "mark", marker(t), 0))...)
 }
@@ -99,6 +101,7 @@ func TestExecWithoutSessionRefusesASecretWithNoGrantWithTheSameHint(t *testing.T
 func TestExecWithoutSessionNeverRunsASensitiveSecret(t *testing.T) {
 	w := newExecWorld(t)
 	w.setSecret("GITHUB_TOKEN", xv, "--global", "--sensitive")
+	w.inRepo()
 	w.grantTo(sessA, "GITHUB_TOKEN", "once")
 	mk := marker(t)
 	rf := refusal.New(refusal.GrantRequired, "GITHUB_TOKEN").WithMessage(wantNoSessionMsg).WithHint(wantNoSessionHint)

@@ -308,7 +308,13 @@ func (g *globals) noScopeError(name string, layer vault.Layer, sensitive bool, w
 		return usageError{"--session is required for the once and session scopes"}
 	}
 	for _, sc := range want {
-		if err := grants.Validate(g.grantRequest(name, layer, "", sc, 0, sensitive)); err != nil {
+		req := g.grantRequest(name, layer, "", sc, 0, sensitive)
+		if sc == grants.ScopeProject && !layer.Project {
+			// The token is redeemed by another call: never offered, so never
+			// refused for the directory this one runs in (S10).
+			req.ProjectRoot = ""
+		}
+		if err := grants.Validate(req); err != nil {
 			return grantErr(err, name)
 		}
 	}

@@ -65,7 +65,7 @@ func TestAllProjectsValidate(t *testing.T) {
 		{"sensitive wins over project layer", Request{Name: "K", Layer: projLayer("shop"), Scope: ScopeAllProjects, Sensitive: true}, ErrScopeNotAllowed, "scope_not_allowed"},
 		{"project layer", Request{Name: "K", Layer: projLayer("shop"), Scope: ScopeAllProjects, ProjectRoot: shop}, ErrScopeNotAllowed, "scope_not_allowed: all_projects scope applies to global secrets only"},
 		{"project layer wins over no repository", Request{Name: "K", Layer: projLayer("shop"), Scope: ScopeAllProjects}, ErrScopeNotAllowed, "scope_not_allowed: all_projects scope applies to global secrets only"},
-		{"no repository", Request{Name: "K", Layer: GlobalLayer, Scope: ScopeAllProjects, Session: sessA}, ErrScopeNotAllowed, "scope_not_allowed: all_projects scope needs a repository: run it inside one"},
+		{"no repository", Request{Name: "K", Layer: GlobalLayer, Scope: ScopeAllProjects, Session: sessA}, ErrScopeNotAllowed, "scope_not_allowed: all_projects scope needs a git repository, and the current directory is not inside one: run it inside a repository, or use --scope session --session <host>:<id>"},
 		{"ttl", Request{Name: "K", Layer: GlobalLayer, Scope: ScopeAllProjects, ProjectRoot: shop, TTL: time.Hour}, ErrInvalidTTL, "invalid_ttl"},
 		{"no name", Request{Layer: GlobalLayer, Scope: ScopeAllProjects, ProjectRoot: shop}, ErrInvalidRequest, "invalid_grant_request"},
 		{"bad layer", Request{Name: "K", Layer: "elsewhere", Scope: ScopeAllProjects, ProjectRoot: shop}, ErrInvalidRequest, "invalid_grant_request"},
@@ -493,7 +493,7 @@ func TestPreservedScopeRulesAndUnknownScopesStayRejected(t *testing.T) {
 			t.Errorf("%s: %v, want %v", tc.name, err, tc.want)
 		}
 	}
-	if ErrNeedsProject.Error() != "scope_not_allowed: project scope needs a repository: run it inside one" {
+	if ErrNeedsProject.Error() != "scope_not_allowed: project scope of a global secret is only granted by running 'qbit-vault grant' inside the repository; use another scope here" {
 		t.Fatalf("ErrNeedsProject changed: %q", ErrNeedsProject)
 	}
 }

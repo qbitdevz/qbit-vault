@@ -106,13 +106,31 @@ func (g *globals) recordStrict(r audit.Record) error {
 	return nil
 }
 
+// The refusals of a project or all_projects grant asked for outside a
+// repository (issue #119): the reason and the way out, no path.
+//
+// The project one is only said where the cwd decided the refusal: an
+// interactive `grant` or `set --grant` binds a global secret to the repository
+// it runs in, so outside one it is refused for that reason (noRepoProjectMsg).
+// Every other path that reaches grants.ErrNeedsProject never takes the root
+// from the cwd (`grant --from-prompt-token`, `set --stdin --grant`, `prompt`,
+// the broker `grant`: a prompt token never binds a global secret) and is
+// refused inside a repository too, so "the current directory is not inside
+// one" would be false there; grantErr says instead that only an interactive
+// `qbit-vault grant` inside the repository makes that grant (S10).
+const (
+	noRepoProjectMsg        = "project scope needs a git repository, and the current directory is not inside one: run it inside a repository, or use --scope session --session <host>:<id>"
+	noInteractiveProjectMsg = "project scope of a global secret is only granted by running 'qbit-vault grant' inside the repository; use another scope here"
+	noRepoAllProjectsMsg    = "all_projects scope needs a git repository, and the current directory is not inside one: run it inside a repository, or use --scope session --session <host>:<id>"
+)
+
 // grantErr maps a grants package failure to what the user sees.
 func grantErr(err error, name string) error {
 	switch {
 	case errors.Is(err, grants.ErrNeedsProject):
-		return refusal.New(refusal.ScopeNotAllowed, name).WithMessage("project scope needs a repository: run it inside one").WithHint(refusal.HintNeedsRepository)
+		return refusal.New(refusal.ScopeNotAllowed, name).WithMessage(noInteractiveProjectMsg).WithHint(refusal.HintProjectOfGlobal)
 	case errors.Is(err, grants.ErrAllProjectsNeedsRepo):
-		return refusal.New(refusal.ScopeNotAllowed, name).WithMessage("all_projects scope needs a repository: run it inside one").WithHint(refusal.HintNeedsRepository)
+		return refusal.New(refusal.ScopeNotAllowed, name).WithMessage(noRepoAllProjectsMsg).WithHint(refusal.HintNeedsRepository)
 	case errors.Is(err, grants.ErrAllProjectsGlobalOnly):
 		return refusal.New(refusal.ScopeNotAllowed, name).WithMessage("all_projects scope applies to global secrets only")
 	case errors.Is(err, grants.ErrScopeNotAllowed):
@@ -410,6 +428,10 @@ func newGrant(g *globals) *cobra.Command {
 				req.ProjectRoot = g.repoRoot()
 			}
 			if err := grants.Validate(req); err != nil {
+				if errors.Is(err, grants.ErrNeedsProject) && !fromToken {
+					// The root came from the cwd: it is not in a repository.
+					return refusal.New(refusal.ScopeNotAllowed, name).WithMessage(noRepoProjectMsg).WithHint(refusal.HintNeedsRepository)
+				}
 				return grantErr(err, name)
 			}
 			warnNoBinaries(cmd.ErrOrStderr(), req.Scope, name, e.Record.Binaries)

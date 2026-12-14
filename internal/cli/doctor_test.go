@@ -47,6 +47,7 @@ func TestDoctorHealthyVaultOnly(t *testing.T) {
 	want := "ok    vault        unlocked (keychain: " + mode + ")\n" +
 		"ok    keychain     " + keyWhere(t, w.home) + "\n" +
 		"ok    permissions  owner-only\n" +
+		"ok    prompt       tty (" + terminalPromptNote + ")\n" +
 		"ok    unused       none\n" +
 		"ok    identifiers  none\n" +
 		"ok    run          none\n" +
@@ -60,6 +61,7 @@ func TestDoctorHealthyVaultOnly(t *testing.T) {
 		`{"name":"vault","status":"ok","detail":"unlocked (keychain: ` + mode + `)"},` +
 		`{"name":"keychain","status":"ok","detail":` + string(where) + `},` +
 		`{"name":"permissions","status":"ok","detail":"owner-only"},` +
+		`{"name":"prompt","status":"ok","detail":"tty (` + terminalPromptNote + `)"},` +
 		`{"name":"unused","status":"ok","detail":"none"},` +
 		`{"name":"identifiers","status":"ok","detail":"none"},` +
 		`{"name":"run","status":"ok","detail":"none"}]}` + "\n"

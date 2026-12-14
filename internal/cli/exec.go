@@ -392,6 +392,13 @@ func grantRefusalAt(cwd grants.Cwd, name string, why grants.Why, session string)
 	if cwd.Dir == pausedCwd && (why == grants.WhyOtherDirectory || why == grants.WhyNoRepository) {
 		return pausedRefusal(name)
 	}
+	if why == grants.WhyNone && session == "" && !cwd.Applicable && cwd.Dir != pausedCwd {
+		// Outside a repository no project grant can be made or used: say so
+		// (issue #119), naming no path.
+		return refusal.New(refusal.GrantRequired, name).
+			WithMessage(name + " has no grant that applies here: the current directory is not inside a git repository, so no project or all_projects grant can apply; a once or session grant needs --session <host>:<id>").
+			WithHint(refusal.HintNeedsSessionNoRepo)
+	}
 	return grantRefusal(name, why, session)
 }
 

@@ -77,18 +77,20 @@ var hints = map[Type]string{
 
 // Hints for the cases where the type's own hint would mislead.
 const (
-	HintGrantNotApplying = "A grant exists but does not apply here; call secret_request to ask the user for a new one."
-	HintUnlockCooldown   = "The user cancelled the unlock dialog. Stop and ask the user in the chat before calling a QBit Vault tool again; do not retry in a loop."
-	HintNoUnlockDialog   = "No unlock dialog could be shown; ask the user to run 'qbit-vault unlock' in their terminal, then retry."
-	HintBusy             = "Another qbit-vault command holds the vault; retry in a moment."
-	HintBadRequest       = "Fix the request and call again."
-	HintCancelled        = "The call was cancelled before the user answered; call again only if the task still needs it."
-	HintNeedsRepository  = "Run it inside a repository, or ask for another scope."
-	HintJobsBusy         = "Four jobs are already running; wait for one to end with secret_exec_status, or stop one with secret_exec_stop, then start again."
-	HintUnknownJob       = "That job does not exist here: it was never started by this server, its final state was already reported, it was stopped, or its result expired. Start a new one with secret_exec_start."
-	HintNoPreviousValue  = "There is no previous value to restore: the secret was never replaced, the replaced value is older than 7 days, or it was removed. Ask the user for the right value with secret_manage replace."
-	HintPaused           = "The project secrets of this repository are paused because its origin remote changed; ask the user to run 'qbit-vault accept-origin' here if it is the same project. Do not call secret_request."
-	HintNeedsSession     = "Without --session only a project grant applies; a once or session grant needs --session <host>:<id>, the id of the session it was granted to. Ask the user for a project grant, or pass --session."
+	HintGrantNotApplying   = "A grant exists but does not apply here; call secret_request to ask the user for a new one."
+	HintUnlockCooldown     = "The user cancelled the unlock dialog. Stop and ask the user in the chat before calling a QBit Vault tool again; do not retry in a loop."
+	HintNoUnlockDialog     = "No unlock dialog could be shown; ask the user to run 'qbit-vault unlock' in their terminal, then retry."
+	HintBusy               = "Another qbit-vault command holds the vault; retry in a moment."
+	HintBadRequest         = "Fix the request and call again."
+	HintCancelled          = "The call was cancelled before the user answered; call again only if the task still needs it."
+	HintNeedsRepository    = "Run it inside a repository, or ask for another scope."
+	HintProjectOfGlobal    = "A project grant of a global secret is only made by the user running 'qbit-vault grant' inside the repository; ask for a once or session grant instead."
+	HintJobsBusy           = "Four jobs are already running; wait for one to end with secret_exec_status, or stop one with secret_exec_stop, then start again."
+	HintUnknownJob         = "That job does not exist here: it was never started by this server, its final state was already reported, it was stopped, or its result expired. Start a new one with secret_exec_start."
+	HintNoPreviousValue    = "There is no previous value to restore: the secret was never replaced, the replaced value is older than 7 days, or it was removed. Ask the user for the right value with secret_manage replace."
+	HintPaused             = "The project secrets of this repository are paused because its origin remote changed; ask the user to run 'qbit-vault accept-origin' here if it is the same project. Do not call secret_request."
+	HintNeedsSessionNoRepo = "Outside a git repository no project or all_projects grant applies; run the command inside the repository, or pass --session <host>:<id> with a once or session grant of that session."
+	HintNeedsSession       = "Without --session only a project grant applies; a once or session grant needs --session <host>:<id>, the id of the session it was granted to. Ask the user for a project grant, or pass --session."
 )
 
 // order is the contract table order.

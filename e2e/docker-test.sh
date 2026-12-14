@@ -416,7 +416,7 @@ EXECENV=(-e QBIT_VAULT_NO_REMOTE=1)
 set_answers a y
 WD=/tmp qbv a grant "$N_ALLPROJ" --global --scope all_projects
 expect_rc "all_projects is refused outside a repository (typed refusal)" 3
-expect_err "all_projects outside a repository says so" "all_projects scope needs a repository: run it inside one"
+expect_err "all_projects outside a repository says so" "all_projects scope needs a git repository, and the current directory is not inside one: run it inside a repository, or use --scope session --session <host>:<id>"
 EXECENV=(-e QBIT_VAULT_NO_REMOTE=1)
 set_answers a
 qbv a grants --json

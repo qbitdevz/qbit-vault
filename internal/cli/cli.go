@@ -205,6 +205,7 @@ func writeJSON(w io.Writer, v any) error {
 }
 
 func newRoot(g *globals, entered *bool) *cobra.Command {
+	var showVersion bool
 	root := &cobra.Command{
 		Use:           "qbit-vault",
 		Short:         "Local secrets broker for coding agents",
@@ -224,6 +225,9 @@ func newRoot(g *globals, entered *bool) *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if showVersion {
+				return printVersion(g, cmd.OutOrStdout())
+			}
 			if g.JSON {
 				return usageError{"no command given"}
 			}
@@ -235,6 +239,10 @@ func newRoot(g *globals, entered *bool) *cobra.Command {
 	}
 	root.CompletionOptions.DisableDefaultCmd = true
 	root.SetFlagErrorFunc(flagUsageError)
+	// --version is the version command, for the tools and install checks that
+	// try it first (issue #119); it belongs to the root only.
+	root.Flags().BoolVar(&showVersion, "version", false, "print version information (same as 'qbit-vault version')")
+	_ = root.Flags().MarkHidden("version") // the root help stays as it was
 
 	f := root.PersistentFlags()
 	f.StringVar(&g.home, "home", "", "vault directory (default $"+envHome+" or ~/.qbit-vault)")
@@ -296,16 +304,18 @@ func newVersion(g *globals) *cobra.Command {
 		Use:   "version",
 		Short: "Print version information",
 		Args:  noArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			out := cmd.OutOrStdout()
-			if g.JSON {
-				return writeJSON(out, versionBody{
-					OK: true, Version: Version, Commit: Commit,
-					Go: runtime.Version(), OS: runtime.GOOS, Arch: runtime.GOARCH,
-				})
-			}
-			_, err := fmt.Fprintf(out, "qbit-vault %s (%s, %s/%s)\n", Version, Commit, runtime.GOOS, runtime.GOARCH)
-			return err
-		},
+		RunE:  func(cmd *cobra.Command, _ []string) error { return printVersion(g, cmd.OutOrStdout()) },
 	}
+}
+
+// printVersion is the output of `version` and `--version`.
+func printVersion(g *globals, out io.Writer) error {
+	if g.JSON {
+		return writeJSON(out, versionBody{
+			OK: true, Version: Version, Commit: Commit,
+			Go: runtime.Version(), OS: runtime.GOOS, Arch: runtime.GOARCH,
+		})
+	}
+	_, err := fmt.Fprintf(out, "qbit-vault %s (%s, %s/%s)\n", Version, Commit, runtime.GOOS, runtime.GOARCH)
+	return err
 }

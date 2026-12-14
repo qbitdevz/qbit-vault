@@ -101,10 +101,5 @@ func TestDoctorWarnsWhenTheNamedPromptBackendCannotRun(t *testing.T) {
 	}
 }
 
-func TestDoctorStaysQuietWhenThePromptIsTheTerminal(t *testing.T) {
-	w := newWorld(t)
-	_, out, _ := w.run("", "doctor")
-	if strings.Contains(out, "prompt") {
-		t.Fatalf("out=%q", out)
-	}
-}
+// The terminal backend is shown too (issue #119); TestDoctorShowsTheTerminalPromptBackend
+// pins its line.

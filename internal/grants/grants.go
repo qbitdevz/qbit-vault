@@ -60,12 +60,15 @@ var (
 	ErrInvalidRequest  = errors.New("invalid_grant_request")
 	ErrInvalidTTL      = errors.New("invalid_ttl")
 	// ErrNeedsProject is a scope_not_allowed refusal with its own message:
-	// project scope on a global record has no project to bind to.
-	ErrNeedsProject = fmt.Errorf("%w: project scope needs a repository: run it inside one", ErrScopeNotAllowed)
+	// project scope on a global record has no project to bind to. The
+	// interactive commands that take the root from the cwd say instead that the
+	// directory is not a repository; every other caller (a prompt token, the
+	// broker) is refused wherever it runs, and this is its message.
+	ErrNeedsProject = fmt.Errorf("%w: project scope of a global secret is only granted by running 'qbit-vault grant' inside the repository; use another scope here", ErrScopeNotAllowed)
 	// ErrAllProjectsGlobalOnly is the all_projects request for a project record.
 	ErrAllProjectsGlobalOnly = fmt.Errorf("%w: all_projects scope applies to global secrets only", ErrScopeNotAllowed)
 	// ErrAllProjectsNeedsRepo is the all_projects request outside a repository.
-	ErrAllProjectsNeedsRepo = fmt.Errorf("%w: all_projects scope needs a repository: run it inside one", ErrScopeNotAllowed)
+	ErrAllProjectsNeedsRepo = fmt.Errorf("%w: all_projects scope needs a git repository, and the current directory is not inside one: run it inside a repository, or use --scope session --session <host>:<id>", ErrScopeNotAllowed)
 )
 
 // ProjectLayer is the layer text of the project record rooted at root.
