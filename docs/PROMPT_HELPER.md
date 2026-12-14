@@ -17,13 +17,13 @@ qbit-vault runs the helper only from one of these two fixed paths, the first tha
 
 Linux and macOS only. The path is never taken from `PATH`, an environment variable, a flag or a config file, so nothing the agent controls can point qbit-vault at a program of its own.
 
-The helper is used only when it is safe. Symbolic links are resolved first, and then:
+The helper is used only when it is safe. The first of the two paths that exists (a link counts as existing, even when its target is gone) decides; a second path is never used in place of an unsafe first one. Symbolic links are followed one hop at a time, and then:
 
-- the target is a regular file with an execute bit;
+- the file the chain ends at is a regular file with an execute bit;
 - it is owned by root (uid 0) and not writable by group or others;
-- every directory from the parent of the path as written, and from the parent of the target, up to `/` is owned by root and not writable by group or others.
+- every directory from the parent of the path as written, from the parent of **every link of the chain**, and from the parent of the final file, up to `/`, is owned by root and not writable by group or others (a chain of more than 40 links is refused).
 
-Whoever can write any of those could replace the program (or the link to it) and receive every value. A file that exists but fails a check is **not used**, and `QBIT_VAULT_PROMPT=helper` fails instead of falling back: `qbit-vault doctor` and the error say which file or directory is the problem (`helper <path> is not used: <reason>`). The check runs again at every prompt; the program is started by path right after it, which is safe because only root can change what it checks.
+Whoever can write any of those could replace the program, or repoint a link at a program of their own, and receive every value. A file that exists but fails a check is **not used**, and `QBIT_VAULT_PROMPT=helper` fails instead of falling back: `qbit-vault doctor` and the error say which file or directory is the problem (`helper <path> is not used: <reason>`). The check runs again at every prompt, and what is started is the **resolved** file it checked (the real path, not the path as written), so a link cannot be repointed between the check and the start. `doctor` and the error texts still name the path as written.
 
 Install it, as root:
 
@@ -67,11 +67,11 @@ A passphrase that must be confirmed is asked **twice**, as two separate requests
 
 | Exit status | Meaning | stdout |
 | --- | --- | --- |
-| `0` | `confirm`: yes. `choose`: an option. `secret`, `passphrase`: a value. | `choose`: the index of the option, from `0`, as digits and a newline (`1\n` is the second option); anything else, or an index outside `options`, is a failure. `secret`, `passphrase`: the typed value, then one newline, which is removed (for a `secret` surrounding whitespace is trimmed as everywhere; a passphrase keeps its spaces). At most 64 KiB; more is refused, never truncated. `confirm`: nothing. |
+| `0` | `confirm`: yes. `choose`: an option. `secret`, `passphrase`: a value. | `choose`: the index of the option, from `0`, as digits and a newline (`1\n` is the second option); the digits `0`-`9` with no sign, no space and no leading zero (`0` itself is fine), then an optional single `\n` or `\r\n`; anything else (`" 1"`, `"01"`, `"1 "`), or an index outside `options`, is a failure. `secret`, `passphrase`: the typed value, then one newline, which is removed (for a `secret` surrounding whitespace is trimmed as everywhere; a passphrase keeps its spaces). At most 64 KiB of value plus 4 KiB of surrounding whitespace and the newline (the same bound as the terminal: the output is read up to 64 KiB + 4096 bytes); more is refused, never truncated. `confirm`: nothing. |
 | `1` | `confirm`: no. Any other kind: the human cancelled. | ignored and wiped |
 | anything else | The helper failed (cannot reach the human, unknown version, a crash). The question counts as not answered: `prompt backend unavailable`. | ignored and wiped |
 
-stderr is read, bounded and thrown away: it is never shown, logged or returned, so a helper can write diagnostics there but must not write a value.
+stderr is sent to nowhere (`/dev/null`): it is never kept, shown, logged or returned, so a helper can write diagnostics there but must not write a value.
 
 ## Where a value travels
 

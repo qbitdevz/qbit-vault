@@ -12,3 +12,5 @@ func resolveFile(string) (string, error) { return "", errors.New("not supported 
 func statFacts(string) (fileFacts, error) {
 	return fileFacts{}, errors.New("not supported on this system")
 }
+
+func readLinkFile(string) (string, error) { return "", errors.New("not supported on this system") }

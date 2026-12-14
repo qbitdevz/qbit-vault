@@ -35,6 +35,13 @@ func (f fakeFiles) resolve(p string) (string, error) {
 	return p, nil
 }
 
+func (f fakeFiles) readlink(p string) (string, error) {
+	if t, ok := f.links[p]; ok {
+		return t, nil
+	}
+	return "", &fs.PathError{Op: "readlink", Path: p, Err: fs.ErrInvalid}
+}
+
 func (f fakeFiles) stat(p string) (fileFacts, error) {
 	if t, ok := f.links[p]; ok {
 		p = t
@@ -65,7 +72,7 @@ func withHelperAt(f fakeFiles, p string) fakeFiles {
 
 func helperEnvOf(goos string, vars map[string]string, f fakeFiles, onPath ...string) Env {
 	e := envOf(goos, vars, onPath...)
-	e.resolve, e.facts = f.resolve, f.stat
+	e.resolve, e.facts, e.readlink = f.resolve, f.stat, f.readlink
 	return e
 }
 
@@ -498,6 +505,16 @@ func TestHelperChoose(t *testing.T) {
 		{"first", ok("0\n"), 0, nil},
 		{"last", ok("2\n"), 2, nil},
 		{"crlf", ok("1\r\n"), 1, nil},
+		{"no line end", ok("1"), 1, nil},
+		{"zero", ok("0"), 0, nil},
+		{"leading space", ok(" 1\n"), 0, ErrUnavailable},
+		{"trailing space", ok("1 \n"), 0, ErrUnavailable},
+		{"leading zero", ok("01\n"), 0, ErrUnavailable},
+		{"zero zero", ok("00\n"), 0, ErrUnavailable},
+		{"plus sign", ok("+1\n"), 0, ErrUnavailable},
+		{"two line ends", ok("1\n\n"), 0, ErrUnavailable},
+		{"lone CR", ok("1\r"), 0, ErrUnavailable},
+		{"tab", ok("1\t"), 0, ErrUnavailable},
 		{"out of range", ok("3\n"), 0, ErrUnavailable},
 		{"negative", ok("-1\n"), 0, ErrUnavailable},
 		{"not a number", ok("deny\n"), 0, ErrUnavailable},
@@ -615,5 +632,20 @@ func TestHelperGridQuestions(t *testing.T) {
 	}
 	if q := decodeRequest(t, f.cmds[1]); q.Kind != "choose" || strings.Contains(q.Text, "\x1b") {
 		t.Errorf("request %+v", q)
+	}
+}
+
+// The helper's stderr is not kept: it is sent nowhere, so a value it wrote
+// there is in no buffer that outlives the question.
+func TestHelperStderrIsDiscarded(t *testing.T) {
+	c := helperTool{}.build("/h", dialog{kind: dialogConfirm})
+	if !c.NoStderr {
+		t.Fatal("the helper's stderr is kept")
+	}
+	run := helper("echo", "hello\r\n")
+	run.NoStderr = true
+	r, err := execRunner(context.Background(), run)
+	if err != nil || r.Exit != 3 || len(r.Stderr) != 0 || string(r.Stdout) != "hello\r\n" {
+		t.Fatalf("got %q %q %d, %v", r.Stdout, r.Stderr, r.Exit, err)
 	}
 }

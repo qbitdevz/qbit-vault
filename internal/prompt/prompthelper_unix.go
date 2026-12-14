@@ -12,6 +12,9 @@ import (
 // resolveFile follows every symbolic link of p.
 func resolveFile(p string) (string, error) { return filepath.EvalSymlinks(p) }
 
+// readLinkFile is the target of the link at p, as written in it.
+func readLinkFile(p string) (string, error) { return os.Readlink(p) }
+
 // statFacts is the mode and the owner of p, after following links.
 func statFacts(p string) (fileFacts, error) {
 	st, err := os.Stat(p)

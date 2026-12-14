@@ -21,7 +21,9 @@ import (
 // the 64 KiB cap, the wiping and the escaping of every text are the ones of
 // zenity and the others. What is different is where it lives and how it is
 // trusted: only at a fixed path that root owns, in directories only root can
-// write. It is never taken from PATH, an environment variable or a flag
+// write, and what is started is the resolved file, never the path as written
+// (a link of the chain could be repointed between the check and the start).
+// It is never taken from PATH, an environment variable or a flag
 // (L3): anything the agent could point qbit-vault at would be a program of its
 // own that approves its own questions. The helper answers questions; it
 // never mints, sees or redeems a prompt token (S7).
@@ -60,7 +62,8 @@ const (
 
 // helperProbe is what the fixed paths hold.
 type helperProbe struct {
-	path   string // the fixed path found (not the target of a link)
+	path   string // the fixed path found, as written (what doctor and Describe say)
+	exec   string // what is started: path with every link resolved (helperSafe only)
 	state  helperState
 	reason string // why it is unsafe
 }
@@ -81,14 +84,18 @@ func probeHelper(e Env) helperProbe {
 		resolved, err := e.resolve(p)
 		if err != nil {
 			if errors.Is(err, fs.ErrNotExist) {
+				// A link whose target is gone is still there: it decides.
+				if target, lerr := e.readLink(p); lerr == nil {
+					return helperProbe{path: p, state: helperUnsafe, reason: p + " is a link to " + target + ", which does not exist"}
+				}
 				continue
 			}
-			return helperProbe{p, helperUnsafe, "it cannot be inspected: " + err.Error()}
+			return helperProbe{path: p, state: helperUnsafe, reason: "it cannot be inspected: " + err.Error()}
 		}
 		if reason := helperUnsafeReason(e, p, resolved); reason != "" {
-			return helperProbe{p, helperUnsafe, reason}
+			return helperProbe{path: p, state: helperUnsafe, reason: reason}
 		}
-		return helperProbe{path: p, state: helperSafe}
+		return helperProbe{path: p, exec: resolved, state: helperSafe}
 	}
 	return helperProbe{}
 }
@@ -96,10 +103,13 @@ func probeHelper(e Env) helperProbe {
 // helperUnsafeReason is why the file at path (a link resolved to resolved)
 // cannot be trusted, or "" when it can: a regular, executable file owned by
 // root and not writable by group or others, and every directory from its
-// parent up to / (the ones of the path as written and the ones of its
-// target) owned by root and not writable by group or others. Whoever could
-// write any of them could replace the program between this check and its
-// start, or the link that points to it.
+// parent up to / owned by root and not writable by group or others: the ones
+// of the path as written, of every link of the chain it goes through, and of
+// the file it ends at. Whoever could write any of them could replace the
+// program, or a link that points to it. What is started is resolved (the
+// caller runs the file this checked, not the links), and every link's
+// directory is checked, so no link can be repointed by someone who is not
+// root.
 func helperUnsafeReason(e Env, path, resolved string) string {
 	f, err := e.facts(resolved)
 	if err != nil {
@@ -115,8 +125,16 @@ func helperUnsafeReason(e Env, path, resolved string) string {
 	case f.Mode.Perm()&0o022 != 0:
 		return resolved + " is writable by group or others"
 	}
+	links, err := helperChain(e, path)
+	if err != nil {
+		return err.Error()
+	}
+	starts := []string{filepath.Dir(path), filepath.Dir(resolved)}
+	for _, l := range links {
+		starts = append(starts, filepath.Dir(l))
+	}
 	seen := map[string]bool{}
-	for _, start := range []string{filepath.Dir(path), filepath.Dir(resolved)} {
+	for _, start := range starts {
 		for d := start; ; d = filepath.Dir(d) {
 			if !seen[d] {
 				seen[d] = true
@@ -130,6 +148,31 @@ func helperUnsafeReason(e Env, path, resolved string) string {
 		}
 	}
 	return ""
+}
+
+// maxHelperLinks bounds the links of one chain.
+const maxHelperLinks = 40
+
+// helperChain lists every symbolic link p goes through, one hop at a time
+// (Readlink, not the final answer of the system), so the directory each one
+// lives in can be checked: a link in a directory somebody else can write is
+// repointed at a program of their own.
+func helperChain(e Env, p string) ([]string, error) {
+	var links []string
+	for cur := p; ; {
+		target, err := e.readLink(cur)
+		if err != nil {
+			return links, nil // not a link: the end of the chain
+		}
+		if len(links) == maxHelperLinks {
+			return nil, errors.New(p + " goes through too many links")
+		}
+		links = append(links, cur)
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(filepath.Dir(cur), target)
+		}
+		cur = target
+	}
 }
 
 func helperDirReason(e Env, dir string) string {
@@ -149,17 +192,17 @@ func helperDirReason(e Env, dir string) string {
 
 // forcedHelper resolves QBIT_VAULT_PROMPT=helper: an error that says why when
 // the helper cannot be used, never a fall back to another backend.
-func forcedHelper(e Env) (string, error) {
+func forcedHelper(e Env) (helperProbe, error) {
 	if !helperSupported(e.GOOS) {
-		return "", unavailableError{"prompt backend helper is unavailable: it is supported on Linux and macOS only"}
+		return helperProbe{}, unavailableError{"prompt backend helper is unavailable: it is supported on Linux and macOS only"}
 	}
 	switch p := probeHelper(e); p.state {
 	case helperSafe:
-		return p.path, nil
+		return p, nil
 	case helperUnsafe:
-		return "", unavailableError{"prompt backend helper is unavailable: " + p.notUsed()}
+		return helperProbe{}, unavailableError{"prompt backend helper is unavailable: " + p.notUsed()}
 	}
-	return "", unavailableError{"prompt backend helper is unavailable: no prompt helper is installed at " + strings.Join(helperPaths, " or ")}
+	return helperProbe{}, unavailableError{"prompt backend helper is unavailable: no prompt helper is installed at " + strings.Join(helperPaths, " or ")}
 }
 
 // HelperProblem is doctor's warning about a prompt helper that is installed
@@ -232,7 +275,7 @@ func (helperTool) build(path string, d dialog) command {
 	enc := json.NewEncoder(&b)
 	enc.SetEscapeHTML(false)
 	_ = enc.Encode(helperRequest{V: helperProtocol, Kind: d.helperKind(), Title: d.title, Text: d.plain(), Options: opts, Default: d.def, Label: ok, Visible: d.visible, Locale: loc})
-	return command{Path: path, Stdin: b.Bytes()}
+	return command{Path: path, Stdin: b.Bytes(), NoStderr: true}
 }
 
 // classify: 0 is an answer, 1 is no (a question) or cancelled (a value or a
@@ -249,10 +292,15 @@ func (t helperTool) classify(d dialog, r result) status {
 }
 
 // parseChoice reads the answer of a menu: the index of the option, from 0,
-// as digits and nothing else but the line end.
+// as ASCII digits without a leading zero (but "0" itself) and nothing else
+// but one line end, "\n" or "\r\n".
 func (helperTool) parseChoice(out []byte, n int) (int, bool) {
-	out = bytes.TrimSpace(out)
-	if len(out) == 0 || len(out) > 9 {
+	if b, ok := bytes.CutSuffix(out, []byte("\r\n")); ok {
+		out = b
+	} else {
+		out = bytes.TrimSuffix(out, []byte("\n"))
+	}
+	if len(out) == 0 || len(out) > 9 || len(out) > 1 && out[0] == '0' {
 		return 0, false
 	}
 	for _, c := range out {

@@ -65,6 +65,8 @@ type command struct {
 	Args  []string
 	Stdin []byte
 	Env   []string
+	// NoStderr sends the helper's stderr nowhere: nothing of it is kept.
+	NoStderr bool
 }
 
 // result is what a helper did. Stdout may hold a secret: wipe it.
@@ -134,6 +136,18 @@ type Env struct {
 	// Nil means no helper exists, so a test Env never depends on the machine.
 	resolve func(string) (string, error)
 	facts   func(string) (fileFacts, error)
+	// readlink is the target of one symbolic link, as written in it (what
+	// os.Readlink says); nil means the real one. Together with resolve it
+	// lets the helper's whole chain of links be walked.
+	readlink func(string) (string, error)
+}
+
+// readLink is e.readlink or the system's.
+func (e Env) readLink(p string) (string, error) {
+	if e.readlink != nil {
+		return e.readlink(p)
+	}
+	return readLinkFile(p)
 }
 
 // nativeFor picks the native backend for the platform when a desktop session
@@ -276,9 +290,18 @@ func newNative(t tool, path string, run runner, timeout time.Duration) Backend {
 	return &native{t: t, path: path, run: run, timeout: timeout, open: openConsole}
 }
 
+// newHelper builds the backend over a safe prompt helper: it starts the
+// resolved file and says the path as written.
+func newHelper(h helperProbe, run runner, timeout time.Duration) Backend {
+	n := newNative(helperTool{}, h.exec, run, timeout).(*native)
+	n.shown = h.path
+	return n
+}
+
 type native struct {
 	t       tool
-	path    string
+	path    string // what is started
+	shown   string // what is said of it: the path as written (helper only)
 	run     runner
 	timeout time.Duration
 	open    func() (Terminal, error) // the terminal, for what a helper cannot show
@@ -481,7 +504,9 @@ func execRunner(ctx context.Context, c command) (result, error) {
 	cmd.WaitDelay = 2 * time.Second
 	detach(cmd)
 	var errOut capWriter
-	cmd.Stderr = &errOut
+	if !c.NoStderr {
+		cmd.Stderr = &errOut
+	}
 	pipe, err := cmd.StdoutPipe()
 	if err != nil {
 		return result{}, err

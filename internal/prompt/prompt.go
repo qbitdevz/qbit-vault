@@ -270,7 +270,7 @@ func SelectWith(e Env) (Backend, error) {
 			return newNative(t, path, run, timeout), nil
 		}
 		if h := probeHelper(e); h.state == helperSafe {
-			return newNative(helperTool{}, h.path, run, timeout), nil
+			return newHelper(h, run, timeout), nil
 		}
 		return New(openConsole, Timeout(timeout)), nil
 	case TerminalName:
@@ -283,11 +283,11 @@ func SelectWith(e Env) (Backend, error) {
 		}
 		return newNative(t, path, run, timeout), nil
 	case HelperName:
-		path, err := forcedHelper(e)
+		h, err := forcedHelper(e)
 		if err != nil {
 			return nil, err
 		}
-		return newNative(helperTool{}, path, run, timeout), nil
+		return newHelper(h, run, timeout), nil
 	default:
 		if b, ok := testBackend(name, e); ok {
 			return b, nil
@@ -342,7 +342,7 @@ func describeWith(e Env) (string, error) {
 		return n.t.name() + " (WSL)", nil
 	}
 	if n, ok := b.(*native); ok && n.t.name() == HelperName {
-		return HelperName + " (" + n.path + ")", nil
+		return HelperName + " (" + n.shown + ")", nil
 	}
 	return b.Name(), nil
 }
