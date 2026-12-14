@@ -239,9 +239,15 @@ type Terminal interface {
 
 // Select picks the backend for this machine: QBIT_VAULT_PROMPT when it is
 // set, else the platform's native dialog when a desktop session is available,
+// else the prompt helper when a safe one is installed (docs/PROMPT_HELPER.md),
 // else the terminal (L2). The wait is bounded by QBIT_VAULT_PROMPT_TIMEOUT.
 func Select(getenv func(string) string) (Backend, error) {
-	return SelectWith(Env{GOOS: runtime.GOOS, Getenv: getenv, LookPath: exec.LookPath, Interactive: interactiveSession, SystemRoot: systemRoot})
+	return SelectWith(systemEnv(getenv))
+}
+
+// systemEnv is the Env of this machine.
+func systemEnv(getenv func(string) string) Env {
+	return Env{GOOS: runtime.GOOS, Getenv: getenv, LookPath: exec.LookPath, Interactive: interactiveSession, SystemRoot: systemRoot, resolve: resolveFile, facts: statFacts}
 }
 
 // SelectWith is Select over an Env, for tests.
@@ -263,6 +269,9 @@ func SelectWith(e Env) (Backend, error) {
 		if t, path := nativeFor(e); t != nil {
 			return newNative(t, path, run, timeout), nil
 		}
+		if h := probeHelper(e); h.state == helperSafe {
+			return newNative(helperTool{}, h.path, run, timeout), nil
+		}
 		return New(openConsole, Timeout(timeout)), nil
 	case TerminalName:
 		return New(openConsole, Timeout(timeout)), nil
@@ -273,11 +282,17 @@ func SelectWith(e Env) (Backend, error) {
 			return nil, err
 		}
 		return newNative(t, path, run, timeout), nil
+	case HelperName:
+		path, err := forcedHelper(e)
+		if err != nil {
+			return nil, err
+		}
+		return newNative(helperTool{}, path, run, timeout), nil
 	default:
 		if b, ok := testBackend(name, e); ok {
 			return b, nil
 		}
-		return nil, fmt.Errorf("%w: %s=%q; use tty, osascript, powershell, zenity or kdialog", ErrUnknownBackend, EnvBackend, name)
+		return nil, fmt.Errorf("%w: %s=%q; use tty, osascript, powershell, zenity, kdialog or helper", ErrUnknownBackend, EnvBackend, name)
 	}
 }
 
@@ -295,7 +310,7 @@ const HelperHint = "no zenity or kdialog: questions fall back to the terminal, s
 // terminal, and an agent started outside one has no way to ask. It starts
 // no helper.
 func MissingHelper(getenv func(string) string) bool {
-	return missingHelperWith(Env{GOOS: runtime.GOOS, Getenv: getenv, LookPath: exec.LookPath, Interactive: interactiveSession, SystemRoot: systemRoot})
+	return missingHelperWith(systemEnv(getenv))
 }
 
 func missingHelperWith(e Env) bool {
@@ -306,7 +321,8 @@ func missingHelperWith(e Env) bool {
 		return false
 	}
 	t, _ := nativeFor(e)
-	return t == nil
+	// A prompt helper is a way to ask that is not the terminal.
+	return t == nil && probeHelper(e).state != helperSafe
 }
 
 // Describe names the backend Select would pick, for `doctor`: the backend
@@ -314,7 +330,7 @@ func missingHelperWith(e Env) bool {
 // no helper and shows nothing. A backend named by QBIT_VAULT_PROMPT that
 // cannot run is an error, as it is for any command.
 func Describe(getenv func(string) string) (string, error) {
-	return describeWith(Env{GOOS: runtime.GOOS, Getenv: getenv, LookPath: exec.LookPath, Interactive: interactiveSession, SystemRoot: systemRoot})
+	return describeWith(systemEnv(getenv))
 }
 
 func describeWith(e Env) (string, error) {
@@ -324,6 +340,9 @@ func describeWith(e Env) (string, error) {
 	}
 	if n, ok := b.(*native); ok && e.GOOS == "linux" && n.t.name() == "powershell" {
 		return n.t.name() + " (WSL)", nil
+	}
+	if n, ok := b.(*native); ok && n.t.name() == HelperName {
+		return HelperName + " (" + n.path + ")", nil
 	}
 	return b.Name(), nil
 }

@@ -1,0 +1,127 @@
+# Prompt helper
+
+A **prompt helper** is a program you install (as root) on a machine that has no dialog to show, so qbit-vault's questions can be answered somewhere the agent cannot reach. The case is an agent that runs on a headless server (no display, no `zenity`, no supported coding host) while you sit at another machine: without a helper every question goes to the terminal of the command, which on that server is the agent's own shell (THREAT_MODEL R9).
+
+The helper answers questions. It does not grant anything, mint anything or see anything of the vault: the **prompt token** that makes a grant valid is issued only by qbit-vault's own prompt flow, after the helper's answer (THREAT_MODEL R9, L48). The helper adds no way for the model to obtain a grant; it replaces the place the human answers.
+
+## The one requirement
+
+**The helper must show the question where the model's tools cannot click or type into it.** That means a separate OS-level window on the human's own machine, or a confirmation code shown only on another device that the human types back there. It does not mean a prompt on the server's terminal, a line written to a file the agent can write, a message in the agent's chat, or a local web page the agent's shell can `curl`: any of those lets the agent approve its own request, and then the helper only hides the problem. qbit-vault cannot check this; it is the contract between you and the helper you install, and `doctor` only reports which backend is active.
+
+## Where it lives
+
+qbit-vault runs the helper only from one of these two fixed paths, the first that exists:
+
+1. `/usr/local/libexec/qbit-vault/prompt-helper`
+2. `/usr/libexec/qbit-vault/prompt-helper`
+
+Linux and macOS only. The path is never taken from `PATH`, an environment variable, a flag or a config file, so nothing the agent controls can point qbit-vault at a program of its own.
+
+The helper is used only when it is safe. Symbolic links are resolved first, and then:
+
+- the target is a regular file with an execute bit;
+- it is owned by root (uid 0) and not writable by group or others;
+- every directory from the parent of the path as written, and from the parent of the target, up to `/` is owned by root and not writable by group or others.
+
+Whoever can write any of those could replace the program (or the link to it) and receive every value. A file that exists but fails a check is **not used**, and `QBIT_VAULT_PROMPT=helper` fails instead of falling back: `qbit-vault doctor` and the error say which file or directory is the problem (`helper <path> is not used: <reason>`). The check runs again at every prompt; the program is started by path right after it, which is safe because only root can change what it checks.
+
+Install it, as root:
+
+```sh
+sudo install -d -o root -g root -m 0755 /usr/local/libexec/qbit-vault
+sudo install -o root -g root -m 0755 ./my-prompt-helper /usr/local/libexec/qbit-vault/prompt-helper
+qbit-vault doctor        # prompt: helper (/usr/local/libexec/qbit-vault/prompt-helper)
+```
+
+On macOS `/usr/local` is often owned by the Homebrew user; the check then names it, and the fix is to own it as root again or to keep the helper out of this setup.
+
+## When it is chosen
+
+`QBIT_VAULT_PROMPT` unset: the desktop dialog of the platform when there is one (unchanged), then the helper when it exists and is safe, then the terminal. `QBIT_VAULT_PROMPT=helper` forces it and fails when it is missing or unsafe (`prompt backend helper is unavailable: …`); on any other OS it fails with a message that says it is supported on Linux and macOS only. `QBIT_VAULT_PROMPT=tty` (or any other backend) never uses it.
+
+## The request
+
+qbit-vault starts the helper with **no arguments** and writes one JSON object, one line, to its stdin:
+
+```json
+{"v":1,"kind":"confirm","title":"QBit Vault","text":"Confirm\n\nRemove OLD_KEY (all projects)?","options":[],"default":0,"label":"Confirm","visible":false,"locale":"en"}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `v` | Protocol version, `1`. A helper that does not know the version should exit `2`. |
+| `kind` | `confirm` (yes/no), `choose` (pick one of `options`), `secret` (a value), `passphrase` (a passphrase). |
+| `title` | The window title, always `QBit Vault`. |
+| `text` | What to show: a heading, then the lines of the question (who asks, the secret name, the reason, where it is saved). Lines are separated by `\n`. **Already escaped**: control characters, bidi marks and invalid UTF-8 appear as visible escapes (`\x1b`, `\u202e`), so the text carries no terminal sequence and a requester cannot add a line of their own. Show it as plain text, never as markup, HTML or a shell command. |
+| `options` | For `choose`, the options to offer, each one line and escaped; empty otherwise. |
+| `default` | For `choose`, the index of the preselected option. |
+| `label` | The text of the accept button (`Save`, `Confirm`, `Continue`), in the dialog's language. |
+| `visible` | For `secret`: the value is a text field, shown while typed. `false` means mask it. Always `false` for `passphrase`. |
+| `locale` | The language of the texts qbit-vault added (`en` or `es`). |
+
+The request never holds a value, not even a part of one, and neither do the arguments or the environment. The environment is qbit-vault's own, with nothing added.
+
+A passphrase that must be confirmed is asked **twice**, as two separate requests (the second says it is the confirmation); qbit-vault compares the two in constant time and asks again, at most three times, when they differ. The helper does not compare anything.
+
+## The answer
+
+| Exit status | Meaning | stdout |
+| --- | --- | --- |
+| `0` | `confirm`: yes. `choose`: an option. `secret`, `passphrase`: a value. | `choose`: the index of the option, from `0`, as digits and a newline (`1\n` is the second option); anything else, or an index outside `options`, is a failure. `secret`, `passphrase`: the typed value, then one newline, which is removed (for a `secret` surrounding whitespace is trimmed as everywhere; a passphrase keeps its spaces). At most 64 KiB; more is refused, never truncated. `confirm`: nothing. |
+| `1` | `confirm`: no. Any other kind: the human cancelled. | ignored and wiped |
+| anything else | The helper failed (cannot reach the human, unknown version, a crash). The question counts as not answered: `prompt backend unavailable`. | ignored and wiped |
+
+stderr is read, bounded and thrown away: it is never shown, logged or returned, so a helper can write diagnostics there but must not write a value.
+
+## Where a value travels
+
+The value goes from the helper to qbit-vault on the helper's **stdout**, a private pipe between the two processes. It is never put on qbit-vault's stdout, stderr, `--json`, logs, audit or arguments, and the buffer is wiped after use. A helper must do its part: no value in its own logs, temp files, command lines, environment or a swap-able file; write it to stdout and nothing else. A helper that forwards the question to another machine (for example over `ssh`) carries the value back over that channel, so that channel must be authenticated and encrypted.
+
+## Timeout and cancel
+
+The helper runs under `QBIT_VAULT_PROMPT_TIMEOUT` (default 5 minutes, one question each) and under the cancel of the caller (an MCP client cancelling its call): when either ends, the helper process is killed and the call ends with `No answer in time; nothing was saved.` or the cancelled refusal. A helper that opens something elsewhere (a window on another machine, a notification) should end it by itself in less time than the timeout, since being killed gives it no chance to clean up.
+
+## What it does not cover
+
+- **No form.** A capture of several secrets is asked one box at a time.
+- **Recovery keys and pairing confirmation codes** (`remote …`) are not shown by the helper: they stay on the terminal of the command, because they must be read and kept, not answered.
+- **A same-user agent with a PTY** can still answer a question that reaches the terminal. The helper closes that only for the questions it receives, and only if it follows the requirement above (THREAT_MODEL R9). An agent running as root can replace the helper; it is outside the model (THREAT_MODEL, Out of scope).
+
+## An example of the protocol
+
+This only illustrates the protocol: it reads the request, asks through a function you have to write (`human_says`, which must follow the requirement above), and answers with the exit status and stdout the contract defines. It needs `jq`.
+
+```sh
+#!/bin/sh
+# prompt-helper: protocol illustration, not a product.
+set -u
+req=$(cat)
+field() { printf '%s' "$req" | jq -r "$1"; }
+[ "$(field .v)" = "1" ] || exit 2
+
+# human_says KIND TEXT VISIBLE [OPTION...]
+#   Show TEXT (plain text) on the human's own machine, out of the model's reach,
+#   and print the answer: nothing for yes, the typed value, or the option index.
+#   Return 0 for an answer, 1 when the human declined or cancelled, 2 on failure.
+human_says() { echo "write me" >&2; return 2; }
+
+text=$(field .text)
+case "$(field .kind)" in
+confirm)
+  human_says confirm "$text" false >/dev/null; rc=$?
+  exit "$rc" ;;                      # 0 yes, 1 no, 2 failed
+choose)
+  # one option per line, in order
+  options=$(field '.options[]')
+  answer=$(printf '%s\n' "$options" | human_says choose "$text" false) || exit $(( $? == 1 ? 1 : 2 ))
+  printf '%s\n' "$answer"             # the index, from 0
+  exit 0 ;;
+secret|passphrase)
+  answer=$(human_says "$(field .kind)" "$text" "$(field .visible)") || exit $(( $? == 1 ? 1 : 2 ))
+  printf '%s\n' "$answer"             # the value: stdout only
+  exit 0 ;;
+*) exit 2 ;;
+esac
+```
+
+Test it without qbit-vault by piping a request into it and looking at the exit status; use a fake `human_says` and a value that is clearly a fixture.

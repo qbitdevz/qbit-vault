@@ -119,7 +119,7 @@ func TestUnknownBackendListsTheValidOnes(t *testing.T) {
 		}
 		return ""
 	}})
-	if err == nil || !strings.Contains(err.Error(), `QBIT_VAULT_PROMPT="bogus"; use tty, osascript, powershell, zenity or kdialog`) {
+	if err == nil || !strings.Contains(err.Error(), `QBIT_VAULT_PROMPT="bogus"; use tty, osascript, powershell, zenity, kdialog or helper`) {
 		t.Errorf("err = %v", err)
 	}
 }

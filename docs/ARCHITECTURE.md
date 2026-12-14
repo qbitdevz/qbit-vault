@@ -28,7 +28,7 @@
 │  internal/runner      child runner: env build/scrub, shell, tree kill, caps   │
 │  internal/dumpguard   dump-command guard (data file), wrapper/segment parser  │
 │  internal/redact      streaming multi-encoding replacer                       │
-│  internal/prompt      tty / osascript / powershell / zenity / kdialog capture │
+│  internal/prompt      tty / osascript / powershell / zenity / kdialog / helper│
 │  internal/audit       hash-chained JSONL                                      │
 │  internal/minisign    Minisign ED verifier + pinned release key (embedded)    │
 │  (tools/release-sign: release signer, not in the binary)                      │

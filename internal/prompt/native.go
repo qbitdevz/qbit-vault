@@ -51,6 +51,7 @@ type dialog struct {
 	options     []string
 	def         int
 	visible     bool        // a secret dialog for a text field: no masking
+	passphrase  bool        // a secret dialog that asks a passphrase, not a value
 	fields      []formField // a form dialog's boxes
 	okLabel     string      // the accept button, where the helper can set it
 	cancelLabel string
@@ -107,6 +108,8 @@ func toolByName(name string) tool {
 		return zenityTool{}
 	case "kdialog":
 		return kdialogTool{}
+	case HelperName:
+		return helperTool{}
 	}
 	return nil
 }
@@ -125,6 +128,12 @@ type Env struct {
 	SystemRoot func() string
 
 	run runner // tests; nil means execRunner
+
+	// resolve follows the symbolic links of a path and facts reads the mode
+	// and owner of a file: how the prompt helper is checked (probeHelper).
+	// Nil means no helper exists, so a test Env never depends on the machine.
+	resolve func(string) (string, error)
+	facts   func(string) (fileFacts, error)
 }
 
 // nativeFor picks the native backend for the platform when a desktop session
@@ -400,11 +409,21 @@ func (n *native) choose(d dialog, count int) (int, error) {
 		return 0, ErrCancelled
 	}
 	defer clear(r.Stdout)
-	i, ok := parseChoice(r.Stdout, count)
+	parse := parseChoice
+	if p, ok := n.t.(choiceParser); ok {
+		parse = p.parseChoice
+	}
+	i, ok := parse(r.Stdout, count)
 	if !ok {
 		return 0, ErrCancelled
 	}
 	return i, nil
+}
+
+// choiceParser is a tool whose menu answer is not the 1-based number of
+// parseChoice (the prompt helper answers with the index from 0).
+type choiceParser interface {
+	parseChoice(out []byte, n int) (int, bool)
 }
 
 func (n *native) Confirm(q string) (bool, error) {
