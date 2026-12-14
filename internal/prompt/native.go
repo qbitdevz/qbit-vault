@@ -140,12 +140,13 @@ type Env struct {
 	readlink func(string) (string, error)
 }
 
-// readLink is e.readlink or the system's.
-func (e Env) readLink(p string) (string, error) {
+// linkTarget is the target of the link at p: the readlink seam, or the
+// system's when a test did not set one.
+func (e Env) linkTarget(p string) (string, error) {
 	if e.readlink != nil {
 		return e.readlink(p)
 	}
-	return readLinkFile(p)
+	return osReadlink(p)
 }
 
 // nativeFor picks the native backend for the platform when a desktop session
@@ -323,8 +324,41 @@ func (n *native) WithLocale(loc i18n.Locale) Backend {
 
 func (n *native) Name() string { return n.t.name() }
 
-func (n *native) failed() error {
-	return unavailableError{"the " + n.t.name() + " dialog failed"}
+// failed is the error of a dialog whose helper did not answer. A prompt
+// helper is named by its path as written and by how it ended (its exit status
+// or that it was killed), and by nothing it printed: its stdout and stderr
+// can hold a value, so neither is ever put in an error. Any other dialog
+// keeps its short message.
+func (n *native) failed(r result) error {
+	if n.t.name() != HelperName {
+		return unavailableError{"the " + n.t.name() + " dialog failed"}
+	}
+	how := "gave an answer that is not valid"
+	switch {
+	case r.Exit < 0:
+		how = "was killed"
+	case r.Exit > 0:
+		how = fmt.Sprintf("failed (exit status %d)", r.Exit)
+	}
+	return unavailableError{"the prompt helper " + n.where() + " " + how}
+}
+
+// cannotStart is the error of a dialog program that did not start; the
+// system's own text is not repeated (it is not ours to vouch for).
+func (n *native) cannotStart() error {
+	if n.t.name() != HelperName {
+		return unavailableError{"cannot start the " + n.t.name() + " dialog"}
+	}
+	return unavailableError{"cannot start the prompt helper " + n.where()}
+}
+
+// where is how the backend's program is named in a message: the path as
+// written when there is one (a helper), else the path.
+func (n *native) where() string {
+	if n.shown != "" {
+		return n.shown
+	}
+	return n.path
 }
 
 // ask runs one dialog. The caller wipes r.Stdout. A "no" to a question comes
@@ -333,8 +367,19 @@ func (n *native) ask(d dialog) (result, status, error) {
 	return n.askWith(n.t.build(n.path, d), d)
 }
 
+// dialogChecker is implemented by a tool that accepts only some kinds of
+// dialog: the others are refused before anything is started.
+type dialogChecker interface {
+	check(d dialog) error
+}
+
 // askWith runs a built helper command for dialog d.
 func (n *native) askWith(c command, d dialog) (result, status, error) {
+	if ck, ok := n.t.(dialogChecker); ok {
+		if err := ck.check(d); err != nil {
+			return result{}, statusFail, unavailableError{"the prompt helper " + n.where() + " cannot be asked this: " + err.Error()}
+		}
+	}
 	ctx, cancel := context.WithTimeout(base(n.ctx), n.timeout)
 	defer cancel()
 	r, err := n.run(ctx, c)
@@ -349,13 +394,13 @@ func (n *native) askWith(c command, d dialog) (result, status, error) {
 		if errors.Is(err, ErrTooLarge) {
 			return result{}, statusFail, ErrTooLarge
 		}
-		return result{}, statusFail, unavailableError{"cannot start the " + n.t.name() + " dialog"}
+		return result{}, statusFail, n.cannotStart()
 	}
 	st := n.t.classify(d, r)
 	switch st {
 	case statusFail:
 		clear(r.Stdout)
-		return result{}, st, n.failed()
+		return result{}, st, n.failed(r)
 	case statusCancel:
 		clear(r.Stdout)
 		return result{}, st, ErrCancelled

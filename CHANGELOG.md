@@ -21,6 +21,7 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ### Fixed
 
+- Prompt helper follow-ups (issue #123): a helper that fails is now named in the error (`the prompt helper <path as written> failed (exit status N)`, `… was killed`, `… gave an answer that is not valid`, or `cannot start the prompt helper <path>`), still `prompt backend unavailable` for `errors.Is` and never with anything the helper wrote or the system's own text; a dialog kind the helper has no word for (anything but confirm, choose, secret, passphrase) is refused before the helper starts instead of becoming a yes/no request; a link target with a trailing slash or a trailing `.` that names a file (`real/`) is judged unsafe, as the system refuses it (`ENOTDIR`), instead of running `real`; a test pins that a recovery key or a confirmation code (`Show`) never reaches the helper. See [docs/PROMPT_HELPER.md](docs/PROMPT_HELPER.md).
 - `qbit-vault --version` prints what `qbit-vault version` prints (also with `--json`) instead of failing as an unknown flag (issue #119).
 
 ## [1.13.0] - 2026-12-10

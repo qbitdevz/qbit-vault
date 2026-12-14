@@ -8,8 +8,9 @@ import (
 	"syscall"
 )
 
-// readLinkFile is the target of the link at p, as written in it.
-func readLinkFile(p string) (string, error) { return os.Readlink(p) }
+// osReadlink is the target of the link at p, as written in it, read from the
+// system (the default of the Env.readlink seam).
+func osReadlink(p string) (string, error) { return os.Readlink(p) }
 
 // lstatFacts is the mode and the owner of the entry p itself: a link is not
 // followed.

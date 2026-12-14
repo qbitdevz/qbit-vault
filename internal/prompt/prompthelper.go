@@ -82,14 +82,14 @@ func probeHelper(e Env) helperProbe {
 		return helperProbe{}
 	}
 	for _, p := range helperPaths {
-		real, reason, missing := walkHelper(e, p)
+		file, reason, missing := walkHelper(e, p)
 		switch {
 		case missing:
 			continue
 		case reason != "":
 			return helperProbe{path: p, state: helperUnsafe, reason: reason}
 		}
-		return helperProbe{path: p, exec: real, state: helperSafe}
+		return helperProbe{path: p, exec: file, state: helperSafe}
 	}
 	return helperProbe{}
 }
@@ -126,15 +126,22 @@ type walkItem struct{ name, via, target string }
 // walk, which still has to tell a helper that is not there from one that is
 // unsafe, but the answer can no longer be "safe": the first such directory
 // is the reason, unless the file itself is worse.
-func walkHelper(e Env, p string) (real, reason string, missing bool) {
+func walkHelper(e Env, p string) (file, reason string, missing bool) {
 	if !path.IsAbs(p) {
 		return "", p + " is not an absolute path", false
 	}
 	var todo []walkItem
+	// push stacks the components of a path to walk, the first on top. A "."
+	// is kept (it does nothing on a directory) and a trailing "/" counts as
+	// one: both make the system answer ENOTDIR when what precedes them is a
+	// file, so the walk must see something after the file and refuse it.
 	push := func(path, via, target string) {
+		if strings.HasSuffix(path, "/") {
+			path += "."
+		}
 		parts := strings.Split(path, "/")
 		for i := len(parts) - 1; i >= 0; i-- {
-			if parts[i] != "" && parts[i] != "." {
+			if parts[i] != "" {
 				todo = append(todo, walkItem{parts[i], via, target})
 			}
 		}
@@ -151,6 +158,9 @@ func walkHelper(e Env, p string) (real, reason string, missing bool) {
 	for len(todo) > 0 {
 		it := todo[len(todo)-1]
 		todo = todo[:len(todo)-1]
+		if it.name == "." {
+			continue
+		}
 		if it.name == ".." {
 			cur = path.Dir(cur) // the parent of the real directory; "/" has none
 			continue
@@ -171,7 +181,7 @@ func walkHelper(e Env, p string) (real, reason string, missing bool) {
 			if links++; links > maxHelperLinks {
 				return "", p + " goes through too many links", false
 			}
-			target, err := e.readLink(child)
+			target, err := e.linkTarget(child)
 			if err != nil {
 				return "", child + " cannot be inspected: " + err.Error(), false
 			}
@@ -203,18 +213,18 @@ func walkHelper(e Env, p string) (real, reason string, missing bool) {
 	return "", cur + " is not a regular file", false
 }
 
-// helperFileReason is why the file at path cannot be trusted, or "": a
+// helperFileReason is why the file at file cannot be trusted, or "": a
 // regular, executable file owned by root and not writable by group or others.
-func helperFileReason(path string, f fileFacts) string {
+func helperFileReason(file string, f fileFacts) string {
 	switch {
 	case !f.Mode.IsRegular():
-		return path + " is not a regular file"
+		return file + " is not a regular file"
 	case f.Mode.Perm()&0o111 == 0:
-		return path + " is not executable"
+		return file + " is not executable"
 	case f.UID != 0:
-		return fmt.Sprintf("%s is owned by uid %d, not root", path, f.UID)
+		return fmt.Sprintf("%s is owned by uid %d, not root", file, f.UID)
 	case f.Mode.Perm()&0o022 != 0:
-		return path + " is writable by group or others"
+		return file + " is writable by group or others"
 	}
 	return ""
 }
@@ -289,20 +299,33 @@ type helperRequest struct {
 	Locale  string   `json:"locale"`
 }
 
-// helperKind is the name of what d asks for in the request.
-func (d dialog) helperKind() string {
+// helperKind is the name of what d asks for in the request, and false for a
+// dialog a helper cannot be asked. The mapping is explicit: a form and a show
+// dialog (a recovery key, a confirmation code) are never sent to a helper,
+// and a kind added later must be mapped here before a helper sees it, never
+// become a yes/no question by default.
+func (d dialog) helperKind() (string, bool) {
 	switch d.kind {
+	case dialogConfirm:
+		return "confirm", true
+	case dialogChoose:
+		return "choose", true
 	case dialogSecret:
 		if d.passphrase {
-			return "passphrase"
+			return "passphrase", true
 		}
-		return "secret"
-	case dialogChoose:
-		return "choose"
+		return "secret", true
 	}
-	// A form and a show dialog are never sent to a helper (it has neither);
-	// a yes/no question is the only one that cannot hold a value.
-	return "confirm"
+	return "", false
+}
+
+// check refuses a dialog a helper cannot be asked (dialogChecker): the
+// question fails closed, nothing is started.
+func (helperTool) check(d dialog) error {
+	if _, ok := d.helperKind(); !ok {
+		return fmt.Errorf("dialog kind %d is not one a prompt helper answers", int(d.kind))
+	}
+	return nil
 }
 
 // helperEnv is the whole environment of the helper: nothing comes from the
@@ -314,7 +337,7 @@ var helperEnv = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C.UTF-8"}
 
 // build gives the helper no argument and the fixed environment: the request
 // is on its stdin.
-func (helperTool) build(path string, d dialog) command {
+func (helperTool) build(program string, d dialog) command {
 	opts := make([]string, len(d.options))
 	copy(opts, d.options)
 	ok, _ := d.buttons()
@@ -322,11 +345,12 @@ func (helperTool) build(path string, d dialog) command {
 	if loc == "" {
 		loc = "en"
 	}
+	kind, _ := d.helperKind() // check has refused any other kind before this runs
 	var b bytes.Buffer
 	enc := json.NewEncoder(&b)
 	enc.SetEscapeHTML(false)
-	_ = enc.Encode(helperRequest{V: helperProtocol, Kind: d.helperKind(), Title: d.title, Text: d.plain(), Options: opts, Default: d.def, Label: ok, Visible: d.visible, Locale: loc})
-	return command{Path: path, Stdin: b.Bytes(), Env: append([]string(nil), helperEnv...), NoStderr: true}
+	_ = enc.Encode(helperRequest{V: helperProtocol, Kind: kind, Title: d.title, Text: d.plain(), Options: opts, Default: d.def, Label: ok, Visible: d.visible, Locale: loc})
+	return command{Path: program, Stdin: b.Bytes(), Env: append([]string(nil), helperEnv...), NoStderr: true}
 }
 
 // classify: 0 is an answer, 1 is no (a question) or cancelled (a value or a
@@ -342,6 +366,11 @@ func (t helperTool) classify(d dialog, r result) status {
 	return st
 }
 
+// maxChoiceDigits bounds the digits of a menu answer: nine decimal digits
+// always fit an int (even on 32 bits), so Atoi cannot overflow, and no menu
+// has a billion options.
+const maxChoiceDigits = 9
+
 // parseChoice reads the answer of a menu: the index of the option, from 0,
 // as ASCII digits without a leading zero (but "0" itself) and nothing else
 // but one line end, "\n" or "\r\n".
@@ -351,7 +380,7 @@ func (helperTool) parseChoice(out []byte, n int) (int, bool) {
 	} else {
 		out = bytes.TrimSuffix(out, []byte("\n"))
 	}
-	if len(out) == 0 || len(out) > 9 || len(out) > 1 && out[0] == '0' {
+	if len(out) == 0 || len(out) > maxChoiceDigits || len(out) > 1 && out[0] == '0' {
 		return 0, false
 	}
 	for _, c := range out {

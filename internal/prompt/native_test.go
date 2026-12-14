@@ -758,6 +758,18 @@ func helperMain() {
 		os.Stdout.Write(bytes.Repeat([]byte("A"), 4*maxInput))
 	case "sleep":
 		time.Sleep(time.Minute)
+	case "leakfail":
+		// A failing helper that prints a value everywhere it can.
+		os.Stdout.WriteString(fxValue + "\n")
+		fmt.Fprint(os.Stderr, fxValue)
+		os.Exit(7)
+	case "killself":
+		os.Stdout.WriteString(fxValue + "\n")
+		fmt.Fprint(os.Stderr, fxValue)
+		if p, err := os.FindProcess(os.Getpid()); err == nil {
+			_ = p.Kill()
+		}
+		time.Sleep(time.Minute)
 	}
 	os.Exit(0)
 }
