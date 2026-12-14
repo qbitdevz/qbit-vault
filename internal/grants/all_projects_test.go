@@ -493,7 +493,7 @@ func TestPreservedScopeRulesAndUnknownScopesStayRejected(t *testing.T) {
 			t.Errorf("%s: %v, want %v", tc.name, err, tc.want)
 		}
 	}
-	if ErrNeedsProject.Error() != "scope_not_allowed: project scope needs a git repository, and the current directory is not inside one: run it inside a repository, or use --scope session --session <host>:<id>" {
+	if ErrNeedsProject.Error() != "scope_not_allowed: project scope needs a repository: run it inside one" {
 		t.Fatalf("ErrNeedsProject changed: %q", ErrNeedsProject)
 	}
 }

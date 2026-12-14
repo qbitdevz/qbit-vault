@@ -61,7 +61,7 @@ var (
 	ErrInvalidTTL      = errors.New("invalid_ttl")
 	// ErrNeedsProject is a scope_not_allowed refusal with its own message:
 	// project scope on a global record has no project to bind to.
-	ErrNeedsProject = fmt.Errorf("%w: project scope needs a git repository, and the current directory is not inside one: run it inside a repository, or use --scope session --session <host>:<id>", ErrScopeNotAllowed)
+	ErrNeedsProject = fmt.Errorf("%w: project scope needs a repository: run it inside one", ErrScopeNotAllowed)
 	// ErrAllProjectsGlobalOnly is the all_projects request for a project record.
 	ErrAllProjectsGlobalOnly = fmt.Errorf("%w: all_projects scope applies to global secrets only", ErrScopeNotAllowed)
 	// ErrAllProjectsNeedsRepo is the all_projects request outside a repository.

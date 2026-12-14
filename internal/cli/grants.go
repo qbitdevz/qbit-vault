@@ -107,7 +107,9 @@ func (g *globals) recordStrict(r audit.Record) error {
 }
 
 // The refusals of a project or all_projects grant asked for outside a
-// repository (issue #119): the reason and the way out, no path.
+// repository (issue #119): the reason and the way out, no path. The project
+// one is only said where the cwd decided it (an interactive grant); a token
+// never binds a global secret, wherever it runs, and keeps the baseline text.
 const (
 	noRepoProjectMsg     = "project scope needs a git repository, and the current directory is not inside one: run it inside a repository, or use --scope session --session <host>:<id>"
 	noRepoAllProjectsMsg = "all_projects scope needs a git repository, and the current directory is not inside one: run it inside a repository, or use --scope session --session <host>:<id>"
@@ -117,7 +119,7 @@ const (
 func grantErr(err error, name string) error {
 	switch {
 	case errors.Is(err, grants.ErrNeedsProject):
-		return refusal.New(refusal.ScopeNotAllowed, name).WithMessage(noRepoProjectMsg).WithHint(refusal.HintNeedsRepository)
+		return refusal.New(refusal.ScopeNotAllowed, name).WithMessage("project scope needs a repository: run it inside one").WithHint(refusal.HintNeedsRepository)
 	case errors.Is(err, grants.ErrAllProjectsNeedsRepo):
 		return refusal.New(refusal.ScopeNotAllowed, name).WithMessage(noRepoAllProjectsMsg).WithHint(refusal.HintNeedsRepository)
 	case errors.Is(err, grants.ErrAllProjectsGlobalOnly):
@@ -417,6 +419,10 @@ func newGrant(g *globals) *cobra.Command {
 				req.ProjectRoot = g.repoRoot()
 			}
 			if err := grants.Validate(req); err != nil {
+				if errors.Is(err, grants.ErrNeedsProject) && !fromToken {
+					// The root came from the cwd: it is not in a repository.
+					return refusal.New(refusal.ScopeNotAllowed, name).WithMessage(noRepoProjectMsg).WithHint(refusal.HintNeedsRepository)
+				}
 				return grantErr(err, name)
 			}
 			warnNoBinaries(cmd.ErrOrStderr(), req.Scope, name, e.Record.Binaries)
