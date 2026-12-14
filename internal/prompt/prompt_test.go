@@ -421,13 +421,19 @@ func TestReadLine(t *testing.T) {
 }
 
 func TestSelect(t *testing.T) {
+	// A Linux machine with no display and no dialog helper, whatever the
+	// host running the tests has: on WSL the real powershell.exe would be
+	// found and picked.
 	env := func(v string) Env {
-		return Env{GOOS: "linux", LookPath: exec.LookPath, Getenv: func(k string) string {
-			if k == EnvBackend {
-				return v
-			}
-			return ""
-		}}
+		return Env{GOOS: "linux",
+			LookPath: func(string) (string, error) { return "", exec.ErrNotFound },
+			Exists:   func(string) bool { return false },
+			Getenv: func(k string) string {
+				if k == EnvBackend {
+					return v
+				}
+				return ""
+			}}
 	}
 	for _, v := range []string{"", "tty"} {
 		b, err := SelectWith(env(v))
