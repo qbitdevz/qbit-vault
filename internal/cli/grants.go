@@ -118,27 +118,31 @@ func (g *globals) recordStrict(r audit.Record) error {
 // refused inside a repository too, so "the current directory is not inside
 // one" would be false there; grantErr says instead that only an interactive
 // `qbit-vault grant` inside the repository makes that grant (S10).
-const (
-	noRepoProjectMsg        = "project scope needs a git repository, and the current directory is not inside one: run it inside a repository, or use --scope session --session <host>:<id>"
-	noInteractiveProjectMsg = "project scope of a global secret is only granted by running 'qbit-vault grant' inside the repository; use another scope here"
-	noRepoAllProjectsMsg    = "all_projects scope needs a git repository, and the current directory is not inside one: run it inside a repository, or use --scope session --session <host>:<id>"
-)
+//
+// The two sentences the grants package also raises (S10 and the all_projects
+// one) are grants.MsgNeedsProject and grants.MsgAllProjectsNeedsRepo: one
+// constant each, shared with the sentinels.
+const noRepoProjectMsg = "project scope needs a git repository, and the current directory is not inside one: run it inside a repository, or use --scope session --session <host>:<id>"
+
+// noQuestionTail is what follows "cannot confirm the grant of NAME" in the
+// refusal of a grant whose question cannot be shown.
+const noQuestionTail = ": no terminal or dialog is available here, so nothing was granted; run 'qbit-vault grant' in a terminal, or install a prompt helper (docs/PROMPT_HELPER.md)"
 
 // noQuestionRefusal is the refusal of a grant whose question cannot be shown
 // (no terminal, no dialog, no helper): still not_model_callable, but it says
 // why and the way out (issue #118). A bad or missing prompt token and the
 // broker keep the generic message.
 func noQuestionRefusal(name string) refusal.Refusal {
-	return refusal.New(refusal.NotModelCallable, name).WithMessage("cannot confirm the grant of " + name + ": no terminal or dialog is available here, so nothing was granted; run 'qbit-vault grant' in a terminal, or install a prompt helper (docs/PROMPT_HELPER.md)")
+	return refusal.New(refusal.NotModelCallable, name).WithMessage("cannot confirm the grant of " + name + noQuestionTail)
 }
 
 // grantErr maps a grants package failure to what the user sees.
 func grantErr(err error, name string) error {
 	switch {
 	case errors.Is(err, grants.ErrNeedsProject):
-		return refusal.New(refusal.ScopeNotAllowed, name).WithMessage(noInteractiveProjectMsg).WithHint(refusal.HintProjectOfGlobal)
+		return refusal.New(refusal.ScopeNotAllowed, name).WithMessage(grants.MsgNeedsProject).WithHint(refusal.HintProjectOfGlobal)
 	case errors.Is(err, grants.ErrAllProjectsNeedsRepo):
-		return refusal.New(refusal.ScopeNotAllowed, name).WithMessage(noRepoAllProjectsMsg).WithHint(refusal.HintNeedsRepository)
+		return refusal.New(refusal.ScopeNotAllowed, name).WithMessage(grants.MsgAllProjectsNeedsRepo).WithHint(refusal.HintNeedsRepository)
 	case errors.Is(err, grants.ErrAllProjectsGlobalOnly):
 		return refusal.New(refusal.ScopeNotAllowed, name).WithMessage("all_projects scope applies to global secrets only")
 	case errors.Is(err, grants.ErrScopeNotAllowed):
