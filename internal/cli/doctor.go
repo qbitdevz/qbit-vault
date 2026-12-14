@@ -30,6 +30,10 @@ var describePrompt = func(g *globals) (string, error) { return prompt.Describe(g
 // (prompt.MissingHelper). Tests replace it.
 var missingDialogHelper = func(g *globals) bool { return prompt.MissingHelper(g.getenv) }
 
+// helperProblem says why an installed prompt helper is not used
+// (prompt.HelperProblem). Tests replace it.
+var helperProblem = func(g *globals) string { return prompt.HelperProblem(g.getenv) }
+
 // terminalPromptNote is doctor's word on the terminal backend where no dialog
 // is expected (a server with no display): every question needs the terminal
 // of the command (issue #119).
@@ -65,6 +69,8 @@ func (g *globals) runDoctor() doctor.Report {
 		Env:      g.hostEnv(),
 		Registry: hostRegistry(g),
 		Prompt:   func() (string, error) { return promptLine(g) },
+		// An installed prompt helper that is not safe is not used: say why.
+		HelperProblem: func() string { return helperProblem(g) },
 		// Leftover secret files of a crashed command (docs/STORAGE.md § run/).
 		RunMaxAge: runSweepAge,
 		Open: func() (doctor.Opened, error) {

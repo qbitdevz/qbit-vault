@@ -51,6 +51,7 @@ type dialog struct {
 	options     []string
 	def         int
 	visible     bool        // a secret dialog for a text field: no masking
+	passphrase  bool        // a secret dialog that asks a passphrase, not a value
 	fields      []formField // a form dialog's boxes
 	okLabel     string      // the accept button, where the helper can set it
 	cancelLabel string
@@ -64,6 +65,8 @@ type command struct {
 	Args  []string
 	Stdin []byte
 	Env   []string
+	// NoStderr sends the helper's stderr nowhere: nothing of it is kept.
+	NoStderr bool
 }
 
 // result is what a helper did. Stdout may hold a secret: wipe it.
@@ -107,6 +110,8 @@ func toolByName(name string) tool {
 		return zenityTool{}
 	case "kdialog":
 		return kdialogTool{}
+	case HelperName:
+		return helperTool{}
 	}
 	return nil
 }
@@ -125,6 +130,22 @@ type Env struct {
 	SystemRoot func() string
 
 	run runner // tests; nil means execRunner
+
+	// facts reads the mode and owner of one entry without following it (a
+	// link shows as a link) and readlink the target of one symbolic link,
+	// as written in it: how the prompt helper's path is walked and checked
+	// (walkHelper). Nil facts means no helper exists, so a test Env never
+	// depends on the machine; nil readlink means the real one.
+	facts    func(string) (fileFacts, error)
+	readlink func(string) (string, error)
+}
+
+// readLink is e.readlink or the system's.
+func (e Env) readLink(p string) (string, error) {
+	if e.readlink != nil {
+		return e.readlink(p)
+	}
+	return readLinkFile(p)
 }
 
 // nativeFor picks the native backend for the platform when a desktop session
@@ -267,9 +288,18 @@ func newNative(t tool, path string, run runner, timeout time.Duration) Backend {
 	return &native{t: t, path: path, run: run, timeout: timeout, open: openConsole}
 }
 
+// newHelper builds the backend over a safe prompt helper: it starts the
+// resolved file and says the path as written.
+func newHelper(h helperProbe, run runner, timeout time.Duration) Backend {
+	n := newNative(helperTool{}, h.exec, run, timeout).(*native)
+	n.shown = h.path
+	return n
+}
+
 type native struct {
 	t       tool
-	path    string
+	path    string // what is started
+	shown   string // what is said of it: the path as written (helper only)
 	run     runner
 	timeout time.Duration
 	open    func() (Terminal, error) // the terminal, for what a helper cannot show
@@ -400,11 +430,21 @@ func (n *native) choose(d dialog, count int) (int, error) {
 		return 0, ErrCancelled
 	}
 	defer clear(r.Stdout)
-	i, ok := parseChoice(r.Stdout, count)
+	parse := parseChoice
+	if p, ok := n.t.(choiceParser); ok {
+		parse = p.parseChoice
+	}
+	i, ok := parse(r.Stdout, count)
 	if !ok {
 		return 0, ErrCancelled
 	}
 	return i, nil
+}
+
+// choiceParser is a tool whose menu answer is not the 1-based number of
+// parseChoice (the prompt helper answers with the index from 0).
+type choiceParser interface {
+	parseChoice(out []byte, n int) (int, bool)
 }
 
 func (n *native) Confirm(q string) (bool, error) {
@@ -462,7 +502,9 @@ func execRunner(ctx context.Context, c command) (result, error) {
 	cmd.WaitDelay = 2 * time.Second
 	detach(cmd)
 	var errOut capWriter
-	cmd.Stderr = &errOut
+	if !c.NoStderr {
+		cmd.Stderr = &errOut
+	}
 	pipe, err := cmd.StdoutPipe()
 	if err != nil {
 		return result{}, err

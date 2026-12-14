@@ -4,6 +4,10 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Added
+
+- **Prompt helper for headless hosts (issue #118).** A root-owned program at `/usr/local/libexec/qbit-vault/prompt-helper` (or `/usr/libexec/qbit-vault/prompt-helper`; Linux and macOS) can answer qbit-vault's questions where there is no desktop dialog, so an agent on a server can ask the human on another machine, out of the agent's reach. It is used after the desktop dialog and before the terminal when it is safe (a regular executable file owned by root, in directories of root that group and others cannot write, never taken from `PATH`, an environment variable or a flag), and `QBIT_VAULT_PROMPT=helper` forces it. It gets no arguments and one JSON request on stdin (`v`, `kind` `confirm`/`choose`/`secret`/`passphrase`, `title`, `text`, `options`, `default`, `label`, `visible`, `locale`; every text escaped, never a value) and answers with the exit status (0 yes or answer, 1 no or cancel, else failure) and, for a value or a choice, its stdout. `doctor` shows `prompt: helper (<path>)` and warns `helper <path> is not used: <reason>` when one is installed but unsafe. The helper never sees or issues a prompt token. See [docs/PROMPT_HELPER.md](docs/PROMPT_HELPER.md).
+
 ### Changed
 
 - Outside a git repository, `grant --scope project` and `--scope all_projects` still refuse (`scope_not_allowed`, nothing asked or stored) but now say why and the way out: `project scope needs a git repository, and the current directory is not inside one: run it inside a repository, or use --scope session --session <host>:<id>` (and the same with `all_projects scope`) (issue #119).

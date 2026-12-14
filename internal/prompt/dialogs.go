@@ -51,7 +51,7 @@ func passphraseDialog(loc i18n.Locale, req PassphraseRequest, again bool) dialog
 	} else if req.Reason != "" {
 		text = escapeLines(req.Reason) + "\n\n" + text
 	}
-	return dialog{kind: dialogSecret, title: dialogTitle, heading: heading, rows: rows, tail: tail, text: text, okLabel: loc.T("btn.continue"), cancelLabel: loc.T("btn.cancel"), loc: loc}
+	return dialog{kind: dialogSecret, passphrase: true, title: dialogTitle, heading: heading, rows: rows, tail: tail, text: text, okLabel: loc.T("btn.continue"), cancelLabel: loc.T("btn.cancel"), loc: loc}
 }
 
 // chooseDialog is a question with options. A question about letting an agent

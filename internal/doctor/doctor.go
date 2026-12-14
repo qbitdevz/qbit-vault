@@ -91,6 +91,10 @@ type Inputs struct {
 	// default and says nothing, like audit and grants when they are fine, so
 	// a healthy report stays short; a native dialog is named.
 	Prompt func() (string, error)
+	// HelperProblem says why a prompt helper that is installed is not used
+	// ("helper <path> is not used: <reason>"); empty adds no check, so a
+	// machine without a helper reports as before. nil leaves it out.
+	HelperProblem func() string
 	// RunMaxAge is how old a private run directory (<home>/run/*, the secret
 	// files of a command) may be before it counts as left over by a command
 	// that did not finish: the longest job plus a margin. Zero leaves the
@@ -142,6 +146,11 @@ func Run(in Inputs) Report {
 			add("prompt", Warn, perr.Error())
 		} else if name != "tty" {
 			add("prompt", OK, name)
+		}
+	}
+	if in.HelperProblem != nil {
+		if problem := in.HelperProblem(); problem != "" {
+			add("prompt.helper", Warn, problem)
 		}
 	}
 
