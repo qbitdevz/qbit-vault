@@ -64,11 +64,21 @@ var (
 	// interactive commands that take the root from the cwd say instead that the
 	// directory is not a repository; every other caller (a prompt token, the
 	// broker) is refused wherever it runs, and this is its message.
-	ErrNeedsProject = fmt.Errorf("%w: project scope of a global secret is only granted by running 'qbit-vault grant' inside the repository; use another scope here", ErrScopeNotAllowed)
+	ErrNeedsProject = fmt.Errorf("%w: %s", ErrScopeNotAllowed, MsgNeedsProject)
 	// ErrAllProjectsGlobalOnly is the all_projects request for a project record.
 	ErrAllProjectsGlobalOnly = fmt.Errorf("%w: all_projects scope applies to global secrets only", ErrScopeNotAllowed)
 	// ErrAllProjectsNeedsRepo is the all_projects request outside a repository.
-	ErrAllProjectsNeedsRepo = fmt.Errorf("%w: all_projects scope needs a git repository, and the current directory is not inside one: run it inside a repository, or use --scope session --session <host>:<id>", ErrScopeNotAllowed)
+	ErrAllProjectsNeedsRepo = fmt.Errorf("%w: %s", ErrScopeNotAllowed, MsgAllProjectsNeedsRepo)
+)
+
+// The sentences of the two refusals above. The CLI shows them as the message
+// of the typed refusal; they are named once, here, so the sentinel, the CLI and
+// the docs cannot drift (the tests also pin the literal text).
+const (
+	// MsgNeedsProject is the message of ErrNeedsProject.
+	MsgNeedsProject = "project scope of a global secret is only granted by running 'qbit-vault grant' inside the repository; use another scope here"
+	// MsgAllProjectsNeedsRepo is the message of ErrAllProjectsNeedsRepo.
+	MsgAllProjectsNeedsRepo = "all_projects scope needs a git repository, and the current directory is not inside one: run it inside a repository, or use --scope session --session <host>:<id>"
 )
 
 // ProjectLayer is the layer text of the project record rooted at root.
