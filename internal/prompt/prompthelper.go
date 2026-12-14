@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"path/filepath"
+	"path"
 	"strconv"
 	"strings"
 )
@@ -127,7 +127,7 @@ type walkItem struct{ name, via, target string }
 // unsafe, but the answer can no longer be "safe": the first such directory
 // is the reason, unless the file itself is worse.
 func walkHelper(e Env, p string) (real, reason string, missing bool) {
-	if !filepath.IsAbs(p) {
+	if !path.IsAbs(p) {
 		return "", p + " is not an absolute path", false
 	}
 	var todo []walkItem
@@ -152,10 +152,10 @@ func walkHelper(e Env, p string) (real, reason string, missing bool) {
 		it := todo[len(todo)-1]
 		todo = todo[:len(todo)-1]
 		if it.name == ".." {
-			cur = filepath.Dir(cur) // the parent of the real directory; "/" has none
+			cur = path.Dir(cur) // the parent of the real directory; "/" has none
 			continue
 		}
-		child := filepath.Join(cur, it.name)
+		child := path.Join(cur, it.name)
 		f, err := e.facts(child)
 		if err != nil {
 			switch {
@@ -175,7 +175,7 @@ func walkHelper(e Env, p string) (real, reason string, missing bool) {
 			if err != nil {
 				return "", child + " cannot be inspected: " + err.Error(), false
 			}
-			if filepath.IsAbs(target) {
+			if path.IsAbs(target) {
 				cur = "/"
 			}
 			push(target, child, target)
