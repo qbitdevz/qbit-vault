@@ -7,6 +7,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -61,5 +64,33 @@ func TestHelperTimeoutWhenAChildHoldsStdout(t *testing.T) {
 	}
 	if took := time.Since(start); took > 3*time.Second {
 		t.Fatalf("returned after %v", took)
+	}
+}
+
+// The end of the context kills the helper's whole process group: a child it
+// started in the background is gone too, not left running (issue #123).
+func TestHelperChildIsKilledWithTheGroup(t *testing.T) {
+	pidFile := filepath.Join(realTempDir(t), "child.pid")
+	p := holdingHelper(t, "sleep 30 &\necho $! > '"+pidFile+"'\nwait\n")
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	if _, err := execRunner(ctx, command{Path: p, Stdin: []byte("{}\n"), NoStderr: true}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err = %v, want context.DeadlineExceeded", err)
+	}
+	raw, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatalf("the helper did not record its child: %v", err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil || pid <= 1 {
+		t.Fatalf("child pid %q", raw)
+	}
+	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+	deadline := time.Now().Add(3 * time.Second)
+	for syscall.Kill(pid, 0) == nil {
+		if time.Now().After(deadline) {
+			t.Fatalf("the helper's child %d is still running after the timeout", pid)
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }
