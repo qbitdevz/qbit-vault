@@ -38,7 +38,7 @@ func physFacts(root, att string) func(string) (fileFacts, error) {
 }
 
 func dotDotTree(t *testing.T, target func(root string) string) (Env, string) {
-	root := t.TempDir()
+	root := realTempDir(t)
 	att := filepath.Join(root, "att")
 	p1 := filepath.Join(root, "r", "libexec", "qbit-vault", "prompt-helper")
 	for _, d := range []string{filepath.Dir(p1), filepath.Join(root, "r", "a"), filepath.Join(att, "dir")} {
@@ -72,7 +72,7 @@ func TestHelperDotDotThroughDirLinkIsUnsafe(t *testing.T) {
 }
 
 func TestHelperHopRaceNeverSafe(t *testing.T) {
-	root := t.TempDir()
+	root := realTempDir(t)
 	att := filepath.Join(root, "att")
 	p1 := filepath.Join(root, "r", "libexec", "qbit-vault", "prompt-helper")
 	for _, d := range []string{filepath.Dir(p1), att} {
@@ -116,7 +116,7 @@ func TestHelperHopRaceNeverSafe(t *testing.T) {
 // A ".." that stays inside root's directories is fine, and what runs is the
 // real path of the file it ends at.
 func TestHelperDotDotInsideSafeDirsIsResolved(t *testing.T) {
-	root := t.TempDir()
+	root := realTempDir(t)
 	p1 := filepath.Join(root, "libexec", "qbit-vault", "prompt-helper")
 	for _, d := range []string{filepath.Dir(p1), filepath.Join(root, "opt", "x")} {
 		if err := os.MkdirAll(d, 0o755); err != nil {

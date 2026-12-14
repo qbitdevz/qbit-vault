@@ -17,7 +17,7 @@ func TestRealFileSystemFacts(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("the files of root are root's: nothing to refuse")
 	}
-	dir := t.TempDir()
+	dir := realTempDir(t)
 	target := filepath.Join(dir, "real")
 	if err := os.WriteFile(target, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
@@ -75,7 +75,7 @@ func rootFacts(mine ...string) func(string) (fileFacts, error) {
 // somebody else can write.
 func chainTree(t *testing.T) (a, att, real string) {
 	t.Helper()
-	root := t.TempDir()
+	root := realTempDir(t)
 	sys := filepath.Join(root, "sys")
 	att = filepath.Join(root, "attacker")
 	for _, d := range []string{filepath.Join(sys, "libexec", "qbit-vault"), filepath.Join(sys, "opt"), att} {
@@ -139,7 +139,7 @@ func TestHelperRunsTheResolvedPath(t *testing.T) {
 // S6: the first fixed path that exists decides. A link there whose target is
 // gone exists: it is unsafe, and the second path is not used instead.
 func TestDanglingHelperLinkStillDecides(t *testing.T) {
-	root := t.TempDir()
+	root := realTempDir(t)
 	first, second := filepath.Join(root, "one"), filepath.Join(root, "two")
 	if err := os.Symlink(filepath.Join(root, "gone"), first); err != nil {
 		t.Fatal(err)
@@ -167,7 +167,7 @@ func TestDanglingHelperLinkStillDecides(t *testing.T) {
 
 // A chain that never ends is refused, not followed.
 func TestHelperLinkLoopIsUnsafe(t *testing.T) {
-	root := t.TempDir()
+	root := realTempDir(t)
 	a, b := filepath.Join(root, "a"), filepath.Join(root, "b")
 	if err := os.Symlink(b, a); err != nil {
 		t.Fatal(err)
@@ -182,4 +182,16 @@ func TestHelperLinkLoopIsUnsafe(t *testing.T) {
 	if p := probeHelper(e); p.state != helperUnsafe {
 		t.Fatalf("%+v", p)
 	}
+}
+
+// realTempDir is t.TempDir with its links resolved: on macOS the temporary
+// directory is under /var, a link to /private/var, and the walk reports real
+// paths, so the trees and the expected paths must be real too.
+func realTempDir(t *testing.T) string {
+	t.Helper()
+	d, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d
 }

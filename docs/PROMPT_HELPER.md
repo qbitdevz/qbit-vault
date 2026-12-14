@@ -75,7 +75,7 @@ A passphrase that must be confirmed is asked **twice**, as two separate requests
 | `1` | `confirm`: no. Any other kind: the human cancelled. | ignored and wiped |
 | anything else | The helper failed (cannot reach the human, unknown version, a crash). The question counts as not answered: `prompt backend unavailable`. | ignored and wiped |
 
-stderr is sent to nowhere (`/dev/null`): it is never kept, shown, logged or returned, so a helper can write diagnostics there but must not write a value.
+stderr is sent to nowhere (`/dev/null`): it is never kept, shown, logged or returned, so diagnostics written there are lost: a helper that needs a log writes its own (in a root-owned location), and never a value. A failing helper shows only as `prompt backend unavailable`.
 
 ## Where a value travels
 

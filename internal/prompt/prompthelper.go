@@ -305,7 +305,6 @@ func (d dialog) helperKind() string {
 	return "confirm"
 }
 
-// build gives the helper no argument: the request is on its stdin.
 // helperEnv is the whole environment of the helper: nothing comes from the
 // caller. An agent that runs qbit-vault itself sets that environment, so
 // BASH_ENV, PATH, LD_PRELOAD or HOME would decide what the helper executes
@@ -313,6 +312,8 @@ func (d dialog) helperKind() string {
 // own from root-owned files (docs/PROMPT_HELPER.md).
 var helperEnv = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C.UTF-8"}
 
+// build gives the helper no argument and the fixed environment: the request
+// is on its stdin.
 func (helperTool) build(path string, d dialog) command {
 	opts := make([]string, len(d.options))
 	copy(opts, d.options)
