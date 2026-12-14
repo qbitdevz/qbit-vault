@@ -492,7 +492,7 @@ func TestNeedsProjectIsAScopeRefusal(t *testing.T) {
 	if !errors.Is(err, ErrNeedsProject) || !errors.Is(err, ErrScopeNotAllowed) {
 		t.Fatalf("err = %v", err)
 	}
-	if !strings.HasSuffix(err.Error(), "project scope needs a repository: run it inside one") {
+	if !strings.HasSuffix(err.Error(), "project scope of a global secret is only granted by running 'qbit-vault grant' inside the repository; use another scope here") {
 		t.Fatalf("message = %q", err.Error())
 	}
 	_, err = Add(&Store{}, Request{Name: "A_KEY", Layer: GlobalLayer, Session: sessA, Scope: ScopeSession, Sensitive: true, RecordID: testRec}, t0)

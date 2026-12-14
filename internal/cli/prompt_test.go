@@ -164,7 +164,7 @@ func TestSetInteractiveRefusalsLeaveVaultUnchanged(t *testing.T) {
 		{"invalid name never prompts", false, nil, []string{"set", "TESTSECRET_x"}, exitcode.Refusal, "error: invalid secret name\n", 0},
 		{"token without stdin", false, nil, []string{"set", "A_KEY", "--grant", "once", "--from-prompt-token", "t"}, exitcode.Usage, usageErr("--from-prompt-token needs --stdin"), 0},
 		{"grant without session never prompts", false, nil, []string{"set", "A_KEY", "--grant", "once"}, exitcode.Usage, usageErr("--session is required for the once and session scopes"), 0},
-		{"project grant on a global value never prompts", false, nil, []string{"set", "A_KEY", "--session", sessA, "--grant", "project"}, exitcode.Refusal, "error: project scope needs a repository: run it inside one\n", 0},
+		{"project grant on a global value never prompts", false, nil, []string{"set", "A_KEY", "--session", sessA, "--grant", "project"}, exitcode.Refusal, "error: " + noRepoProjectText + "\n", 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

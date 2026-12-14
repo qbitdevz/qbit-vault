@@ -84,6 +84,7 @@ const (
 	HintBadRequest         = "Fix the request and call again."
 	HintCancelled          = "The call was cancelled before the user answered; call again only if the task still needs it."
 	HintNeedsRepository    = "Run it inside a repository, or ask for another scope."
+	HintProjectOfGlobal    = "A project grant of a global secret is only made by the user running 'qbit-vault grant' inside the repository; ask for a once or session grant instead."
 	HintJobsBusy           = "Four jobs are already running; wait for one to end with secret_exec_status, or stop one with secret_exec_stop, then start again."
 	HintUnknownJob         = "That job does not exist here: it was never started by this server, its final state was already reported, it was stopped, or its result expired. Start a new one with secret_exec_start."
 	HintNoPreviousValue    = "There is no previous value to restore: the secret was never replaced, the replaced value is older than 7 days, or it was removed. Ask the user for the right value with secret_manage replace."

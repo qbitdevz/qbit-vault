@@ -367,7 +367,7 @@ A refusal is `{ "ok": false, "refusal": { "type": "<type>", "name": "<secret nam
 | `rate_limited` | Re-request inside the cooldown | no | Back off |
 | `reason_too_vague` | `request.reason` fails the heuristic | yes | Model rephrases with a concrete reason |
 | `invalid_name` | Name fails the regex, or appears twice in `fields` | no | Fix the name |
-| `scope_not_allowed` | `project`/`session` asked for a `sensitive` secret, or `all_projects` asked for a project secret or outside a repository | no | Offer `once` |
+| `scope_not_allowed` | `project`/`session` asked for a `sensitive` secret, `all_projects` asked for a project secret or outside a repository, or `project` asked for a global secret by a call that never takes the repository from its `cwd` (`grant` with a prompt token) | no | Offer `once` |
 | `scope_binary` | Command's binary not in the secret's `binaries` | no | Tell the user; user may edit the allowlist |
 | `no_project` | `layer: "project"` or `suggested_layer: "project"` while `cwd` is not inside a repository | no | Use `global`, or run from the repository |
 | `dump_command` | Command matches the dump-guard list. Carries `rule`, `hint` and, when known, `segment` (below) | no | Tell the model which rule stopped it and what to do instead; an unlocked vault and a valid grant never override the guard |
@@ -413,7 +413,7 @@ Hints by type (`dump_command` takes its hint from its `rule`, below):
 | `contract_mismatch` | Update qbit-vault; the user runs 'qbit-vault sync' and restarts the agent. |
 | `internal` | Report it; the user can run 'qbit-vault doctor'. |
 
-Thirteen cases replace the hint of their type with another fixed text:
+Fourteen cases replace the hint of their type with another fixed text:
 
 - `grant_required` when a grant exists but does not apply here (another directory, or an earlier value): `A grant exists but does not apply here; call secret_request to ask the user for a new one.`
 - `vault_locked` when `exec` or `list` could show no unlock dialog (the `message` is the 1.4.0 text that names `qbit-vault unlock`): `No unlock dialog could be shown; ask the user to run 'qbit-vault unlock' in their terminal, then retry.`
@@ -422,6 +422,7 @@ Thirteen cases replace the hint of their type with another fixed text:
 - `internal` for an invalid request field (`invalid request: <field>`): `Fix the request and call again.`
 - `internal` for a call cancelled before the user answered: `The call was cancelled before the user answered; call again only if the task still needs it.`
 - `scope_not_allowed` for a project grant outside a repository, and for `all_projects` outside a repository (the `message` is `project scope needs a git repository, and the current directory is not inside one: run it inside a repository, or use --scope session --session <host>:<id>`, or the same with `all_projects scope`): `Run it inside a repository, or ask for another scope.`
+- `scope_not_allowed` for a `grant` with scope `project` of a global secret, refused wherever it runs because a prompt token never binds a global secret to a repository (the `message` is `project scope of a global secret is only granted by running 'qbit-vault grant' inside the repository; use another scope here`): `A project grant of a global secret is only made by the user running 'qbit-vault grant' inside the repository; ask for a once or session grant instead.`
 - `grant_required` from the command line `qbit-vault exec` run without `--session`, when no project grant applies (the `message` is `<NAME> has no project grant; a once or session grant needs --session <host>:<id>`): `Without --session only a project grant applies; a once or session grant needs --session <host>:<id>, the id of the session it was granted to. Ask the user for a project grant, or pass --session.` The broker always has a session, so an MCP or broker call never gets this one.
 - `grant_required` from the command line `qbit-vault exec` run without `--session`, when no grant applies and the current directory is not inside a git repository (the `message` is `<NAME> has no grant that applies here: the current directory is not inside a git repository, so no project or all_projects grant can apply; a once or session grant needs --session <host>:<id>`): `Outside a git repository no project or all_projects grant applies; run the command inside the repository, or pass --session <host>:<id> with a once or session grant of that session.` Inside a repository the previous bullet applies.
 - `internal` for `exec_start` with four jobs already running (`too many running jobs`, retryable): `Four jobs are already running; wait for one to end with secret_exec_status, or stop one with secret_exec_stop, then start again.`

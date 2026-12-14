@@ -493,7 +493,7 @@ func TestPreservedScopeRulesAndUnknownScopesStayRejected(t *testing.T) {
 			t.Errorf("%s: %v, want %v", tc.name, err, tc.want)
 		}
 	}
-	if ErrNeedsProject.Error() != "scope_not_allowed: project scope needs a repository: run it inside one" {
+	if ErrNeedsProject.Error() != "scope_not_allowed: project scope of a global secret is only granted by running 'qbit-vault grant' inside the repository; use another scope here" {
 		t.Fatalf("ErrNeedsProject changed: %q", ErrNeedsProject)
 	}
 }

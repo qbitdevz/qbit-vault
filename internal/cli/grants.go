@@ -110,23 +110,25 @@ func (g *globals) recordStrict(r audit.Record) error {
 // repository (issue #119): the reason and the way out, no path.
 //
 // The project one is only said where the cwd decided the refusal: an
-// interactive `grant` binds a global secret to the repository it runs in, so
-// outside one it is refused for that reason. Every other path that reaches
-// grants.ErrNeedsProject never takes the root from the cwd (`grant
-// --from-prompt-token`, `set --grant`, `prompt`, the broker `grant`: a token
-// never binds a global secret) and is refused inside a repository too, so
-// "the current directory is not inside one" would be false there; grantErr
-// keeps the released text for them (pinned inside and outside a repository).
+// interactive `grant` or `set --grant` binds a global secret to the repository
+// it runs in, so outside one it is refused for that reason (noRepoProjectMsg).
+// Every other path that reaches grants.ErrNeedsProject never takes the root
+// from the cwd (`grant --from-prompt-token`, `set --stdin --grant`, `prompt`,
+// the broker `grant`: a prompt token never binds a global secret) and is
+// refused inside a repository too, so "the current directory is not inside
+// one" would be false there; grantErr says instead that only an interactive
+// `qbit-vault grant` inside the repository makes that grant (S10).
 const (
-	noRepoProjectMsg     = "project scope needs a git repository, and the current directory is not inside one: run it inside a repository, or use --scope session --session <host>:<id>"
-	noRepoAllProjectsMsg = "all_projects scope needs a git repository, and the current directory is not inside one: run it inside a repository, or use --scope session --session <host>:<id>"
+	noRepoProjectMsg        = "project scope needs a git repository, and the current directory is not inside one: run it inside a repository, or use --scope session --session <host>:<id>"
+	noInteractiveProjectMsg = "project scope of a global secret is only granted by running 'qbit-vault grant' inside the repository; use another scope here"
+	noRepoAllProjectsMsg    = "all_projects scope needs a git repository, and the current directory is not inside one: run it inside a repository, or use --scope session --session <host>:<id>"
 )
 
 // grantErr maps a grants package failure to what the user sees.
 func grantErr(err error, name string) error {
 	switch {
 	case errors.Is(err, grants.ErrNeedsProject):
-		return refusal.New(refusal.ScopeNotAllowed, name).WithMessage("project scope needs a repository: run it inside one").WithHint(refusal.HintNeedsRepository)
+		return refusal.New(refusal.ScopeNotAllowed, name).WithMessage(noInteractiveProjectMsg).WithHint(refusal.HintProjectOfGlobal)
 	case errors.Is(err, grants.ErrAllProjectsNeedsRepo):
 		return refusal.New(refusal.ScopeNotAllowed, name).WithMessage(noRepoAllProjectsMsg).WithHint(refusal.HintNeedsRepository)
 	case errors.Is(err, grants.ErrAllProjectsGlobalOnly):

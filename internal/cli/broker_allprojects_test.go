@@ -190,15 +190,15 @@ func TestBrokerAllProjectsGrantIsNotCoveredInAPausedRepository(t *testing.T) {
 }
 
 // A broker project grant of a global secret is refused wherever the call
-// runs (a token never binds a global secret): the released text, not the
-// outside-a-repository one of the interactive grant (issue #119).
-func TestBrokerProjectGrantOfAGlobalSecretKeepsItsMessage(t *testing.T) {
+// runs (a token never binds a global secret): the message that says only an
+// interactive grant makes it, not the outside-a-repository one (issue #119).
+func TestBrokerProjectGrantOfAGlobalSecretSaysItNeedsAnInteractiveGrant(t *testing.T) {
 	w := bpWorld(t)
 	for _, dir := range []string{w.outside, w.repo} {
 		tok := w.issueToken("A", "global", grants.ScopeProject, "")
 		code, m, out := w.broker("grant", envelope("grant", dir, `"name":"A","layer":"global","scope":"project","prompt_token":`+jsonString(tok)))
 		if code != exitcode.Refusal || refusalType(m) != "scope_not_allowed" ||
-			refusalMessage(m) != "project scope needs a repository: run it inside one" {
+			refusalMessage(m) != projectOfGlobalMsg || refusalHint(m) != projectOfGlobalHint {
 			t.Fatalf("%s: code=%d out=%s", dir, code, out)
 		}
 	}

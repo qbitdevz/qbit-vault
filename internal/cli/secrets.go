@@ -460,6 +460,10 @@ func newSet(g *globals) *cobra.Command {
 			// no question (the kind, the value) is answered in vain.
 			if !stdin && scope != "" {
 				if err := grants.Validate(g.grantRequest(name, layer, "", scope, ttl, rec.Sensitive)); err != nil {
+					if errors.Is(err, grants.ErrNeedsProject) {
+						// The root came from the cwd: it is not in a repository.
+						return refusal.New(refusal.ScopeNotAllowed, name).WithMessage(noRepoProjectMsg).WithHint(refusal.HintNeedsRepository)
+					}
 					return grantErr(err, name)
 				}
 			}
@@ -502,6 +506,11 @@ func newSet(g *globals) *cobra.Command {
 				// A new record has no id until the value is stored; a replaced
 				// one is identified by the id the token was issued for.
 				req = g.grantRequest(name, layer, existingID, scope, ttl, rec.Sensitive)
+				if stdin && scope == grants.ScopeProject && !layer.Project {
+					// A prompt token never binds a global secret to the
+					// repository this call happens to run in (S10).
+					req.ProjectRoot = ""
+				}
 				if err := grants.Validate(req); err != nil {
 					return grantErr(err, name)
 				}
