@@ -336,8 +336,14 @@ func (helperTool) check(d dialog) error {
 var helperEnv = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C.UTF-8"}
 
 // build gives the helper no argument and the fixed environment: the request
-// is on its stdin.
+// is on its stdin. It fails closed on its own, whatever check did before: a
+// dialog with no name for a helper gets a command with no program and no
+// request (it cannot start), never a request with an empty or a guessed kind.
 func (helperTool) build(program string, d dialog) command {
+	kind, known := d.helperKind()
+	if !known {
+		return command{}
+	}
 	opts := make([]string, len(d.options))
 	copy(opts, d.options)
 	ok, _ := d.buttons()
@@ -345,7 +351,6 @@ func (helperTool) build(program string, d dialog) command {
 	if loc == "" {
 		loc = "en"
 	}
-	kind, _ := d.helperKind() // check has refused any other kind before this runs
 	var b bytes.Buffer
 	enc := json.NewEncoder(&b)
 	enc.SetEscapeHTML(false)

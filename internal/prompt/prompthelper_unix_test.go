@@ -73,7 +73,7 @@ func rootFacts(mine ...string) func(string) (fileFacts, error) {
 // chainTree is sys/libexec/qbit-vault/prompt-helper -> attacker/hop ->
 // sys/opt/real-helper: a chain whose middle link lives in a directory
 // somebody else can write.
-func chainTree(t *testing.T) (a, att, real string) {
+func chainTree(t *testing.T) (a, att, realFile string) {
 	t.Helper()
 	root := realTempDir(t)
 	sys := filepath.Join(root, "sys")
@@ -83,13 +83,13 @@ func chainTree(t *testing.T) (a, att, real string) {
 			t.Fatal(err)
 		}
 	}
-	real = filepath.Join(sys, "opt", "real-helper")
-	if err := os.WriteFile(real, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+	realFile = filepath.Join(sys, "opt", "real-helper")
+	if err := os.WriteFile(realFile, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	hop := filepath.Join(att, "hop")
 	a = filepath.Join(sys, "libexec", "qbit-vault", "prompt-helper")
-	if err := os.Symlink(real, hop); err != nil {
+	if err := os.Symlink(realFile, hop); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(hop, a); err != nil {
@@ -98,7 +98,7 @@ func chainTree(t *testing.T) (a, att, real string) {
 	old := helperPaths
 	helperPaths = []string{a}
 	t.Cleanup(func() { helperPaths = old })
-	return a, att, real
+	return a, att, realFile
 }
 
 // S6: every link of a chain counts, not only the first and the last: the

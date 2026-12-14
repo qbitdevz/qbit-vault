@@ -557,11 +557,37 @@ func execRunner(ctx context.Context, c command) (result, error) {
 	if err := cmd.Start(); err != nil {
 		return result{}, err
 	}
+	// The reading is its own goroutine so the call ends with the context
+	// even when something still holds the pipe open (a child of the helper
+	// that outlives it): the process is killed (the whole group, where there
+	// is one), the read end is closed to free the reader, and only then is
+	// buf touched again. Where closing does not free the reader (a console
+	// pipe that is not pollable) the call still ends after WaitDelay and the
+	// reader wipes buf itself when it returns.
 	buf := make([]byte, maxInput)
-	n, _ := io.ReadFull(pipe, buf)
-	over := n == len(buf)
-	if over {
-		_, _ = io.Copy(io.Discard, pipe)
+	var n int
+	var over bool
+	read := make(chan struct{})
+	go func() {
+		defer close(read)
+		n, _ = io.ReadFull(pipe, buf)
+		if over = n == len(buf); over {
+			_, _ = io.Copy(io.Discard, pipe)
+		}
+		if ctx.Err() != nil {
+			clear(buf)
+		}
+	}()
+	select {
+	case <-read:
+	case <-ctx.Done():
+		_ = pipe.Close()
+		select {
+		case <-read:
+		case <-time.After(cmd.WaitDelay):
+			_ = cmd.Wait()
+			return result{}, ctx.Err()
+		}
 	}
 	werr := cmd.Wait()
 	if ctx.Err() != nil {
