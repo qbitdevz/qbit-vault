@@ -23,7 +23,11 @@ The helper is used only when it is safe. The first of the two paths that exists 
 - a symbolic link is read with `readlink`: an absolute target restarts at `/`, a relative one continues from the real directory the walk is in, and the target is walked before the rest of the path (more than 40 links is refused). `..` is the parent of the **real** path, so `link/..` after a link to a directory means the parent of where the link points, and that directory is checked like any other;
 - the entry the walk ends at is a regular file with an execute bit, owned by root (uid 0) and not writable by group or others.
 
-Whoever can write any of those could replace the program, or repoint a link at a program of their own, and receive every value. A file that exists but fails a check is **not used**, and `QBIT_VAULT_PROMPT=helper` fails instead of falling back: `qbit-vault doctor` and the error say which file or directory is the problem (`helper <path> is not used: <reason>`). The check runs again at every prompt, and what is started is the real path the walk ended at (not the path as written); every directory on it was root-only when it was read, so nobody else could have swapped a link or the file between the check and the start. `doctor` and the error texts still name the path as written.
+Whoever can write any of those could replace the program, or repoint a link at a program of their own, and receive every value. A file that exists but fails a check is **not used**, and `QBIT_VAULT_PROMPT=helper` fails instead of falling back: `qbit-vault doctor` and the error say which file or directory is the problem (`helper <path> is not used: <reason>`). The check runs when qbit-vault picks its prompt backend (once per command), and what is started is the real path the walk ended at (not the path as written); every directory on it was root-only when it was read, so nobody else could have swapped a link or the file between the check and the start. `doctor` and the error texts still name the path as written. A path whose walk meets an unsafe directory but finds nothing installed counts as not installed, so the next path is looked at (a user-writable `/usr/local/libexec`, as Homebrew leaves it on macOS, raises no warning while nothing is there).
+
+**Its environment is fixed.** The helper gets exactly `PATH=/usr/sbin:/usr/bin:/sbin:/bin` and `LANG=C.UTF-8`, nothing of the caller's: an agent that runs qbit-vault itself sets that environment, and `BASH_ENV`, `PATH`, `LD_PRELOAD` or `HOME` would otherwise decide what the helper executes. So the helper reads any setting of its own (which host to ask, an SSH key) from root-owned files, and a script helper's interpreter and every program it starts must be root-owned too.
+
+**What the check cannot see.** A same-user agent with unprivileged user namespaces can look like uid 0 inside one (`unshare -r`), and a same-user process can trace or read the memory of a child of a process it started. Both are the class of `docs/THREAT_MODEL.md` R9 (arbitrary local code running as the user).
 
 Install it, as root:
 
@@ -59,7 +63,7 @@ qbit-vault starts the helper with **no arguments** and writes one JSON object, o
 | `visible` | For `secret`: the value is a text field, shown while typed. `false` means mask it. Always `false` for `passphrase`. |
 | `locale` | The language of the texts qbit-vault added (`en` or `es`). |
 
-The request never holds a value, not even a part of one, and neither do the arguments or the environment. The environment is qbit-vault's own, with nothing added.
+The request never holds a value, not even a part of one, and neither do the arguments or the environment. The environment is the fixed one above.
 
 A passphrase that must be confirmed is asked **twice**, as two separate requests (the second says it is the confirmation); qbit-vault compares the two in constant time and asks again, at most three times, when they differ. The helper does not compare anything.
 

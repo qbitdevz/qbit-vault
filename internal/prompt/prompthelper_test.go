@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io/fs"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -286,8 +287,8 @@ type helperReq struct {
 // no unknown field, nothing after it.
 func decodeRequest(t *testing.T, c command) helperReq {
 	t.Helper()
-	if c.Path != firstHelper || len(c.Args) != 0 || len(c.Env) != 0 {
-		t.Fatalf("command %q %q env %d: the helper runs with no arguments and the caller's environment", c.Path, c.Args, len(c.Env))
+	if c.Path != firstHelper || len(c.Args) != 0 || !slices.Equal(c.Env, helperEnv) {
+		t.Fatalf("command %q %q env %q: the helper runs with no arguments and the fixed environment", c.Path, c.Args, c.Env)
 	}
 	if !bytes.HasSuffix(c.Stdin, []byte("}\n")) || bytes.Count(c.Stdin, []byte("\n")) != 1 {
 		t.Fatalf("stdin is not one JSON line: %q", c.Stdin)

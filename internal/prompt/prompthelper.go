@@ -306,6 +306,13 @@ func (d dialog) helperKind() string {
 }
 
 // build gives the helper no argument: the request is on its stdin.
+// helperEnv is the whole environment of the helper: nothing comes from the
+// caller. An agent that runs qbit-vault itself sets that environment, so
+// BASH_ENV, PATH, LD_PRELOAD or HOME would decide what the helper executes
+// (approve a grant, copy a typed value). The helper reads any setting of its
+// own from root-owned files (docs/PROMPT_HELPER.md).
+var helperEnv = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C.UTF-8"}
+
 func (helperTool) build(path string, d dialog) command {
 	opts := make([]string, len(d.options))
 	copy(opts, d.options)
@@ -318,7 +325,7 @@ func (helperTool) build(path string, d dialog) command {
 	enc := json.NewEncoder(&b)
 	enc.SetEscapeHTML(false)
 	_ = enc.Encode(helperRequest{V: helperProtocol, Kind: d.helperKind(), Title: d.title, Text: d.plain(), Options: opts, Default: d.def, Label: ok, Visible: d.visible, Locale: loc})
-	return command{Path: path, Stdin: b.Bytes(), NoStderr: true}
+	return command{Path: path, Stdin: b.Bytes(), Env: append([]string(nil), helperEnv...), NoStderr: true}
 }
 
 // classify: 0 is an answer, 1 is no (a question) or cancelled (a value or a
