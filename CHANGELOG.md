@@ -4,6 +4,10 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-14
+
+Agents on a headless host can ask you for approval: a root-owned prompt helper shows qbit-vault's questions on your own machine, `qbit-vault session-id` gives a host with no integration a session id for `once` and `session` grants, and every refusal outside a git repository (or without a terminal) now says why and the way out. Also `--version`, the `prompt` line in `doctor` for every backend, `refusal=<type>` in the `audit` text view, and a native-dialog timeout that a helper's child could outlive (issues #118, #119, #123, #124).
+
 ### Added
 
 - **Prompt helper for headless hosts (issue #118).** A root-owned program at `/usr/local/libexec/qbit-vault/prompt-helper` (or `/usr/libexec/qbit-vault/prompt-helper`; Linux and macOS) can answer qbit-vault's questions where there is no desktop dialog, so an agent on a server can ask the human on another machine, out of the agent's reach. It is used after the desktop dialog and before the terminal when it is safe (a regular executable file owned by root, in directories of root that group and others cannot write, never taken from `PATH`, an environment variable or a flag), and `QBIT_VAULT_PROMPT=helper` forces it. It gets no arguments and one JSON request on stdin (`v`, `kind` `confirm`/`choose`/`secret`/`passphrase`, `title`, `text`, `options`, `default`, `label`, `visible`, `locale`; every text escaped, never a value) and answers with the exit status (0 yes or answer, 1 no or cancel, else failure) and, for a value or a choice, its stdout. `doctor` shows `prompt: helper (<path>)` and warns `helper <path> is not used: <reason>` when one is installed but unsafe. The helper never sees or issues a prompt token. See [docs/PROMPT_HELPER.md](docs/PROMPT_HELPER.md).
