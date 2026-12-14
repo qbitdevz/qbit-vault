@@ -123,8 +123,8 @@ func TestHelperDotDotInsideSafeDirsIsResolved(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	real := filepath.Join(root, "opt", "real-helper")
-	if err := os.WriteFile(real, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+	realFile := filepath.Join(root, "opt", "real-helper")
+	if err := os.WriteFile(realFile, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink("../../opt/x/../real-helper", p1); err != nil {
@@ -135,7 +135,7 @@ func TestHelperDotDotInsideSafeDirsIsResolved(t *testing.T) {
 	t.Cleanup(func() { helperPaths = old })
 	e := envOf("linux", nil)
 	e.facts = rootFacts()
-	want, err := filepath.EvalSymlinks(real)
+	want, err := filepath.EvalSymlinks(realFile)
 	if err != nil {
 		t.Fatal(err)
 	}

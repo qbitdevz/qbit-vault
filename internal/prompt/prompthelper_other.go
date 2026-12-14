@@ -11,4 +11,4 @@ func lstatFacts(string) (fileFacts, error) {
 	return fileFacts{}, errors.New("not supported on this system")
 }
 
-func readLinkFile(string) (string, error) { return "", errors.New("not supported on this system") }
+func osReadlink(string) (string, error) { return "", errors.New("not supported on this system") }

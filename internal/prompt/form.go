@@ -121,7 +121,7 @@ func (n *native) Form(reqs []SecretRequest) ([]secret.Secret, error) {
 	defer clear(r.Stdout)
 	vals, ok := ft.parseForm(r.Stdout, len(reqs))
 	if !ok {
-		return nil, n.failed()
+		return nil, n.failed(r)
 	}
 	out := make([]secret.Secret, len(vals))
 	for i, v := range vals {
