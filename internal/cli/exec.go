@@ -384,6 +384,19 @@ func grantRefusal(name string, why grants.Why, session string) refusal.Refusal {
 	return r
 }
 
+// outsideRepository says that cwd is a directory that is not inside a git
+// repository: grants.Cwd.Applicable is false for it and it is not the paused
+// marker (a repository whose project layer is paused is not "outside": it has
+// a root, and its refusal is pausedRefusal). It is the only place no project
+// or all_projects grant can be made or used (issue #119).
+func outsideRepository(cwd grants.Cwd) bool {
+	return !cwd.Applicable && cwd.Dir != pausedCwd
+}
+
+// noGrantHereTail is what follows "NAME has no grant that applies here" in the
+// grant_required of an exec without a session outside a repository.
+const noGrantHereTail = ": the current directory is not inside a git repository, so no project or all_projects grant can apply; a once or session grant needs --session <host>:<id>"
+
 // grantRefusalAt is grantRefusal for grants evaluated at cwd: a project or
 // all_projects grant that exists but does not apply because the repository's
 // layer is paused is the paused refusal, not an invitation to ask for a new
@@ -392,11 +405,11 @@ func grantRefusalAt(cwd grants.Cwd, name string, why grants.Why, session string)
 	if cwd.Dir == pausedCwd && (why == grants.WhyOtherDirectory || why == grants.WhyNoRepository) {
 		return pausedRefusal(name)
 	}
-	if why == grants.WhyNone && session == "" && !cwd.Applicable && cwd.Dir != pausedCwd {
+	if why == grants.WhyNone && session == "" && outsideRepository(cwd) {
 		// Outside a repository no project grant can be made or used: say so
 		// (issue #119), naming no path.
 		return refusal.New(refusal.GrantRequired, name).
-			WithMessage(name + " has no grant that applies here: the current directory is not inside a git repository, so no project or all_projects grant can apply; a once or session grant needs --session <host>:<id>").
+			WithMessage(name + " has no grant that applies here" + noGrantHereTail).
 			WithHint(refusal.HintNeedsSessionNoRepo)
 	}
 	return grantRefusal(name, why, session)

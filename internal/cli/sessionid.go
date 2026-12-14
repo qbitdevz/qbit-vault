@@ -37,10 +37,13 @@ so 'once' and 'session' grants and 'exec' work. The user grants it with
 a credential. It needs no vault and writes nothing.`,
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			id := mcp.NewSessionID(host)
-			if !sessionHostRE.MatchString(host) || !sessionRE.MatchString(id) {
+			// The host decides whether the id is valid (any host of
+			// sessionHostRE gives an id of sessionRE), so check it before
+			// minting.
+			if !sessionHostRE.MatchString(host) {
 				return usageError{"invalid --host: use letters a-z, digits and '-' only, e.g. hermes"}
 			}
+			id := mcp.NewSessionID(host)
 			if g.JSON {
 				return writeJSON(cmd.OutOrStdout(), sessionIDBody{OK: true, Session: id})
 			}
