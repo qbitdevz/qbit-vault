@@ -251,7 +251,7 @@ func newRoot(g *globals, entered *bool) *cobra.Command {
 	f.BoolVar(&g.Quiet, "quiet", false, "suppress non-essential output")
 	f.BoolVar(&g.NoColor, "no-color", false, "disable colored output (also honors "+envNoColor+")")
 
-	root.AddCommand(newVersion(g))
+	root.AddCommand(newVersion(g), newSessionID(g))
 	root.AddCommand(newInit(g), newSync(g), newUninstall(g), newDoctor(g))
 	root.AddCommand(newSet(g), newRm(g), newRevert(g), newDescribe(g), newEdit(g), newList(g), newMv(g), newRename(g), newReclassify(g), newSSHKeygen(g), newAlias(g), newUnalias(g), newRelink(g))
 	root.AddCommand(newGrant(g), newRevoke(g), newGrantsList(g))

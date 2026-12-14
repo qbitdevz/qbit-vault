@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -228,6 +229,16 @@ func TestNewSession(t *testing.T) {
 	a, b := NewSession(), NewSession()
 	if a == b || !strings.HasPrefix(a, "mcp:") || len(a) != len("mcp:")+16 {
 		t.Fatalf("%q %q", a, b)
+	}
+}
+
+func TestNewSessionIDKeepsTheFormatForAnyHost(t *testing.T) {
+	a, b := NewSessionID("hermes"), NewSessionID("hermes")
+	if a == b || !regexp.MustCompile(`^hermes:[0-9a-f]{16}$`).MatchString(a) {
+		t.Fatalf("%q %q", a, b)
+	}
+	if !regexp.MustCompile(`^mcp:[0-9a-f]{16}$`).MatchString(NewSession()) {
+		t.Fatal("NewSession changed")
 	}
 }
 

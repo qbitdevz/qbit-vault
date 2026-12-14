@@ -12,7 +12,7 @@ import (
 
 // rootHelpBeforeTUI is `qbit-vault --help` as captured before the tui command
 // existed. The no-args behavior outside a terminal must stay byte-identical to
-// it, except for the one new line in "Available Commands". (The `update` and `revert` lines
+// it, except for the one new line in "Available Commands". (The `update`, `revert` and `session-id` lines
 // were added to the baseline when those commands were built.)
 const rootHelpBeforeTUI = `Local secrets broker for coding agents
 
@@ -50,6 +50,7 @@ Available Commands:
   revert        Restore the value a secret had before its last replacement (kept 7 days)
   revoke        Revoke grants
   rm            Delete a secret
+  session-id    Print a new session id for a host with no qbit-vault integration
   set           Store or replace a secret value (hidden prompt, or --stdin)
   ssh-keygen    Generate an SSH key pair inside the vault, never on disk (user-only)
   sync          Re-apply the recorded host registrations (not vault sync: see 'remote')

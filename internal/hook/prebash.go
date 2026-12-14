@@ -27,6 +27,8 @@ const (
 var agentAllowed = map[string]bool{
 	"version": true, "help": true, "list": true, "describe": true,
 	"grants": true, "audit": true, "doctor": true,
+	// session-id only prints a random label (THREAT_MODEL R20).
+	"session-id": true,
 }
 
 // RunPreBash is `qbit-vault hook pre-bash`.
