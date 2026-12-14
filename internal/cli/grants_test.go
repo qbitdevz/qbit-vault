@@ -213,11 +213,11 @@ func TestGrantNeedsTerminalOrToken(t *testing.T) {
 	before := w.grantsState()
 
 	code, out, errs := w.run("y\n", "--session", sessA, "grant", "A_KEY", "--scope", "session")
-	if code != exitcode.Refusal || out != "" || errs != "error: "+msgNotModel+"\n" {
+	if code != exitcode.Refusal || out != "" || errs != "error: "+msgNoQuestion("A_KEY")+"\n" {
 		t.Fatalf("code=%d out=%q err=%q", code, out, errs)
 	}
 	code, out, errs = w.run("y\n", "--json", "--session", sessA, "grant", "A_KEY", "--scope", "session")
-	if code != exitcode.Refusal || out != refusalJSON(t, refusal.NotModelCallable, "A_KEY") || errs != "" {
+	if code != exitcode.Refusal || out != jsonOf(t, refusal.New(refusal.NotModelCallable, "A_KEY").WithMessage(msgNoQuestion("A_KEY")).Envelope()) || errs != "" {
 		t.Fatalf("json: code=%d out=%q err=%q", code, out, errs)
 	}
 	if w.grantsState() != before {

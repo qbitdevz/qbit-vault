@@ -124,6 +124,14 @@ const (
 	noRepoAllProjectsMsg    = "all_projects scope needs a git repository, and the current directory is not inside one: run it inside a repository, or use --scope session --session <host>:<id>"
 )
 
+// noQuestionRefusal is the refusal of a grant whose question cannot be shown
+// (no terminal, no dialog, no helper): still not_model_callable, but it says
+// why and the way out (issue #118). A bad or missing prompt token and the
+// broker keep the generic message.
+func noQuestionRefusal(name string) refusal.Refusal {
+	return refusal.New(refusal.NotModelCallable, name).WithMessage("cannot confirm the grant of " + name + ": no terminal or dialog is available here, so nothing was granted; run 'qbit-vault grant' in a terminal, or install a prompt helper (docs/PROMPT_HELPER.md)")
+}
+
 // grantErr maps a grants package failure to what the user sees.
 func grantErr(err error, name string) error {
 	switch {
@@ -219,7 +227,7 @@ func (g *globals) confirm(cmd *cobra.Command, s *session, req grants.Request, la
 	b, err := g.backend()
 	if err != nil {
 		if errors.Is(err, prompt.ErrUnavailable) {
-			return "", refusal.New(refusal.NotModelCallable, req.Name)
+			return "", noQuestionRefusal(req.Name)
 		}
 		return "", mapErr(err, "")
 	}
@@ -242,7 +250,7 @@ func (g *globals) confirm(cmd *cobra.Command, s *session, req grants.Request, la
 	ok, err := prompt.ConfirmGrid(b, loc.T("q.grant", req.Name, it.where, who, req.Scope), grid)
 	switch {
 	case errors.Is(err, prompt.ErrUnavailable):
-		return "", refusal.New(refusal.NotModelCallable, req.Name)
+		return "", noQuestionRefusal(req.Name)
 	case err != nil && !errors.Is(err, prompt.ErrCancelled):
 		return "", mapErr(err, "")
 	case err != nil || !ok:

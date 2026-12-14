@@ -431,7 +431,7 @@ func TestGrantConfirmationUsesBackend(t *testing.T) {
 	}
 	withBackend(t, &prompttest.Fake{Unavailable: true})
 	code, out, errs = w.run("", "--session", sessA, "grant", "A_KEY", "--scope", "session")
-	if code != exitcode.Refusal || out != "" || errs != "error: "+msgNotModel+"\n" {
+	if code != exitcode.Refusal || out != "" || errs != "error: "+msgNoQuestion("A_KEY")+"\n" {
 		t.Fatalf("no terminal: code=%d out=%q err=%q", code, out, errs)
 	}
 	if _, g, _ := w.run("", "--json", "grants"); strings.Contains(g, "A_KEY") {
