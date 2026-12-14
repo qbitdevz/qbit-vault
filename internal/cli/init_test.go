@@ -221,6 +221,7 @@ func TestInitRegistersDetectedHostsAndFinishesWithDoctor(t *testing.T) {
 		"ok    vault            unlocked (keychain: " + mode + ")\n" +
 		"ok    keychain         " + keyWhere(t, w.home) + "\n" +
 		"ok    permissions      owner-only\n" +
+		"ok    prompt           tty (" + terminalPromptNote + ")\n" +
 		"ok    unused           none\n" +
 		"ok    identifiers      none\n" +
 		"ok    run              none\n" +
@@ -370,7 +371,7 @@ func TestInitJSONWithHosts(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !body.OK || !body.Initialized || len(body.Hosts) != 1 || body.Hosts[0].Name != "fake" || !body.Hosts[0].Changed ||
-		strings.Join(body.Hosts[0].Steps, ",") != "mcp,hooks" || !body.Doctor.OK || len(body.Doctor.Checks) != 8 {
+		strings.Join(body.Hosts[0].Steps, ",") != "mcp,hooks" || !body.Doctor.OK || len(body.Doctor.Checks) != 9 || body.Doctor.Checks[3].Name != "prompt" {
 		t.Fatalf("body: %s", out)
 	}
 }

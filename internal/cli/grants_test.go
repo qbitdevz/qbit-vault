@@ -244,7 +244,7 @@ func TestGrantRefusesSensitiveBroadScopes(t *testing.T) {
 		}
 	}
 	// A project scope grant on a global record has no project to bind to.
-	if code, _, errs := w.run("y\n", "grant", "PLAIN_KEY", "--scope", "project"); code != exitcode.Refusal || errs != "error: project scope needs a repository: run it inside one\n" {
+	if code, _, errs := w.run("y\n", "grant", "PLAIN_KEY", "--scope", "project"); code != exitcode.Refusal || errs != "error: project scope needs a git repository, and the current directory is not inside one: run it inside a repository, or use --scope session --session <host>:<id>\n" {
 		t.Fatalf("project on global: code=%d err=%q", code, errs)
 	}
 	if w.grantsState() != before {

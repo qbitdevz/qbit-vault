@@ -236,7 +236,7 @@ func anchorLine(a anchorState) string {
 }
 
 // auditLine is the human form of one record:
-// <ts> <event> <names> <layer> <session> [exit=<code>], with "-" for empty
+// <ts> <event> <names> <layer> <session> [exit=<code>] [refusal=<type>], with "-" for empty
 // names and layer.
 func auditLine(r audit.Record) string {
 	names, layer := "-", "-"
@@ -249,6 +249,9 @@ func auditLine(r audit.Record) string {
 	fields := []string{r.TS, r.Event, names, layer, r.Session}
 	if r.ExitCode != nil {
 		fields = append(fields, "exit="+strconv.Itoa(*r.ExitCode))
+	}
+	if r.Refusal != "" {
+		fields = append(fields, "refusal="+r.Refusal)
 	}
 	return oneLine(strings.Join(fields, " "))
 }

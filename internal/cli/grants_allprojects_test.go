@@ -19,7 +19,7 @@ import (
 const (
 	apNoRepoMsg  = " has an all_projects grant, but it applies only inside a repository; call secret_request"
 	apNoRepoNote = "the all-projects grant applies only inside a repository; call secret_request"
-	apNeedsRepo  = "all_projects scope needs a repository: run it inside one"
+	apNeedsRepo  = "all_projects scope needs a git repository, and the current directory is not inside one: run it inside a repository, or use --scope session --session <host>:<id>"
 	apGlobalOnly = "all_projects scope applies to global secrets only"
 )
 

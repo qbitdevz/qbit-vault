@@ -106,13 +106,20 @@ func (g *globals) recordStrict(r audit.Record) error {
 	return nil
 }
 
+// The refusals of a project or all_projects grant asked for outside a
+// repository (issue #119): the reason and the way out, no path.
+const (
+	noRepoProjectMsg     = "project scope needs a git repository, and the current directory is not inside one: run it inside a repository, or use --scope session --session <host>:<id>"
+	noRepoAllProjectsMsg = "all_projects scope needs a git repository, and the current directory is not inside one: run it inside a repository, or use --scope session --session <host>:<id>"
+)
+
 // grantErr maps a grants package failure to what the user sees.
 func grantErr(err error, name string) error {
 	switch {
 	case errors.Is(err, grants.ErrNeedsProject):
-		return refusal.New(refusal.ScopeNotAllowed, name).WithMessage("project scope needs a repository: run it inside one").WithHint(refusal.HintNeedsRepository)
+		return refusal.New(refusal.ScopeNotAllowed, name).WithMessage(noRepoProjectMsg).WithHint(refusal.HintNeedsRepository)
 	case errors.Is(err, grants.ErrAllProjectsNeedsRepo):
-		return refusal.New(refusal.ScopeNotAllowed, name).WithMessage("all_projects scope needs a repository: run it inside one").WithHint(refusal.HintNeedsRepository)
+		return refusal.New(refusal.ScopeNotAllowed, name).WithMessage(noRepoAllProjectsMsg).WithHint(refusal.HintNeedsRepository)
 	case errors.Is(err, grants.ErrAllProjectsGlobalOnly):
 		return refusal.New(refusal.ScopeNotAllowed, name).WithMessage("all_projects scope applies to global secrets only")
 	case errors.Is(err, grants.ErrScopeNotAllowed):

@@ -30,13 +30,22 @@ var describePrompt = func(g *globals) (string, error) { return prompt.Describe(g
 // (prompt.MissingHelper). Tests replace it.
 var missingDialogHelper = func(g *globals) bool { return prompt.MissingHelper(g.getenv) }
 
+// terminalPromptNote is doctor's word on the terminal backend where no dialog
+// is expected (a server with no display): every question needs the terminal
+// of the command (issue #119).
+const terminalPromptNote = "questions are asked on the terminal that runs the command"
+
 // promptLine is doctor's prompt detail: the backend, and on a desktop where
 // questions fall back to the terminal, how to get dialogs (information, not
 // a warning: the terminal still works).
 func promptLine(g *globals) (string, error) {
 	name, err := describePrompt(g)
-	if err == nil && name == prompt.TerminalName && missingDialogHelper(g) {
-		name = "tty (" + prompt.HelperHint + ")"
+	if err == nil && name == prompt.TerminalName {
+		if missingDialogHelper(g) {
+			name = "tty (" + prompt.HelperHint + ")"
+		} else {
+			name = "tty (" + terminalPromptNote + ")"
+		}
 	}
 	return name, err
 }

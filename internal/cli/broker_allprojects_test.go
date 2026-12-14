@@ -116,7 +116,7 @@ func TestBrokerGrantAllProjectsRefusals(t *testing.T) {
 	w := bpWorld(t)
 	code, m, out := w.bpGrant(w.outside, "A", "global")
 	if code != exitcode.Refusal || refusalType(m) != "scope_not_allowed" ||
-		refusalMessage(m) != "all_projects scope needs a repository: run it inside one" {
+		refusalMessage(m) != "all_projects scope needs a git repository, and the current directory is not inside one: run it inside a repository, or use --scope session --session <host>:<id>" {
 		t.Fatalf("outside a repository: code=%d out=%s", code, out)
 	}
 	if h := m["refusal"].(map[string]any)["hint"]; h != "Run it inside a repository, or ask for another scope." {

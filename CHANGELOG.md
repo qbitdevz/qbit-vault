@@ -4,6 +4,17 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Changed
+
+- Outside a git repository, `grant --scope project` and `--scope all_projects` still refuse (`scope_not_allowed`, nothing asked or stored) but now say why and the way out: `project scope needs a git repository, and the current directory is not inside one: run it inside a repository, or use --scope session --session <host>:<id>` (and the same with `all_projects scope`) (issue #119).
+- `exec` without `--session`, outside a git repository, with no grant that applies, now says so: `grant_required` with the message `NAME has no grant that applies here: the current directory is not inside a git repository, so no project or all_projects grant can apply; a once or session grant needs --session <host>:<id>` and a hint with the way out. Inside a repository the message and hint are unchanged (issue #119).
+- `doctor` always shows the `prompt` check: with the terminal as the backend and no dialog expected (a server with no display) it is `tty (questions are asked on the terminal that runs the command)`, so a human or an agent can confirm what it will get (issue #119).
+- `audit` text lines of a refusal end with `refusal=<type>` (the `refusal` field of `--json`, e.g. `refusal=grant_required`) (issue #119).
+
+### Fixed
+
+- `qbit-vault --version` prints what `qbit-vault version` prints (also with `--json`) instead of failing as an unknown flag (issue #119).
+
 ## [1.13.0] - 2026-12-10
 
 Identifiers stop blocking your prompts: user names, hosts, URLs and IDs are stored as `text` (still redacted in command output) while credentials stay `secret`, `qbit-vault reclassify` fixes the entries you already have, SSH keys can be generated inside the vault, and a cancelled unlock dialog no longer reopens in a loop.

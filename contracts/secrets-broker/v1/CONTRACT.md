@@ -413,7 +413,7 @@ Hints by type (`dump_command` takes its hint from its `rule`, below):
 | `contract_mismatch` | Update qbit-vault; the user runs 'qbit-vault sync' and restarts the agent. |
 | `internal` | Report it; the user can run 'qbit-vault doctor'. |
 
-Twelve cases replace the hint of their type with another fixed text:
+Thirteen cases replace the hint of their type with another fixed text:
 
 - `grant_required` when a grant exists but does not apply here (another directory, or an earlier value): `A grant exists but does not apply here; call secret_request to ask the user for a new one.`
 - `vault_locked` when `exec` or `list` could show no unlock dialog (the `message` is the 1.4.0 text that names `qbit-vault unlock`): `No unlock dialog could be shown; ask the user to run 'qbit-vault unlock' in their terminal, then retry.`
@@ -421,8 +421,9 @@ Twelve cases replace the hint of their type with another fixed text:
 - `internal` for a held vault (`vault is busy`): `Another qbit-vault command holds the vault; retry in a moment.`
 - `internal` for an invalid request field (`invalid request: <field>`): `Fix the request and call again.`
 - `internal` for a call cancelled before the user answered: `The call was cancelled before the user answered; call again only if the task still needs it.`
-- `scope_not_allowed` for a project grant outside a repository, and for `all_projects` outside a repository: `Run it inside a repository, or ask for another scope.`
+- `scope_not_allowed` for a project grant outside a repository, and for `all_projects` outside a repository (the `message` is `project scope needs a git repository, and the current directory is not inside one: run it inside a repository, or use --scope session --session <host>:<id>`, or the same with `all_projects scope`): `Run it inside a repository, or ask for another scope.`
 - `grant_required` from the command line `qbit-vault exec` run without `--session`, when no project grant applies (the `message` is `<NAME> has no project grant; a once or session grant needs --session <host>:<id>`): `Without --session only a project grant applies; a once or session grant needs --session <host>:<id>, the id of the session it was granted to. Ask the user for a project grant, or pass --session.` The broker always has a session, so an MCP or broker call never gets this one.
+- `grant_required` from the command line `qbit-vault exec` run without `--session`, when no grant applies and the current directory is not inside a git repository (the `message` is `<NAME> has no grant that applies here: the current directory is not inside a git repository, so no project or all_projects grant can apply; a once or session grant needs --session <host>:<id>`): `Outside a git repository no project or all_projects grant applies; run the command inside the repository, or pass --session <host>:<id> with a once or session grant of that session.` Inside a repository the previous bullet applies.
 - `internal` for `exec_start` with four jobs already running (`too many running jobs`, retryable): `Four jobs are already running; wait for one to end with secret_exec_status, or stop one with secret_exec_stop, then start again.`
 - `internal` for a `manage` `revert` of a secret with no recoverable previous value (`NAME has no previous value to restore`): `There is no previous value to restore: the secret was never replaced, the replaced value is older than 7 days, or it was removed. Ask the user for the right value with secret_manage replace.`
 - `internal` for `exec_status` or `exec_stop` of a job that does not exist for this session (`no such job`): `That job does not exist here: it was never started by this server, its final state was already reported, it was stopped, or its result expired. Start a new one with secret_exec_start.`
