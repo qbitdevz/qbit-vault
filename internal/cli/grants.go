@@ -107,9 +107,16 @@ func (g *globals) recordStrict(r audit.Record) error {
 }
 
 // The refusals of a project or all_projects grant asked for outside a
-// repository (issue #119): the reason and the way out, no path. The project
-// one is only said where the cwd decided it (an interactive grant); a token
-// never binds a global secret, wherever it runs, and keeps the baseline text.
+// repository (issue #119): the reason and the way out, no path.
+//
+// The project one is only said where the cwd decided the refusal: an
+// interactive `grant` binds a global secret to the repository it runs in, so
+// outside one it is refused for that reason. Every other path that reaches
+// grants.ErrNeedsProject never takes the root from the cwd (`grant
+// --from-prompt-token`, `set --grant`, `prompt`, the broker `grant`: a token
+// never binds a global secret) and is refused inside a repository too, so
+// "the current directory is not inside one" would be false there; grantErr
+// keeps the released text for them (pinned inside and outside a repository).
 const (
 	noRepoProjectMsg     = "project scope needs a git repository, and the current directory is not inside one: run it inside a repository, or use --scope session --session <host>:<id>"
 	noRepoAllProjectsMsg = "all_projects scope needs a git repository, and the current directory is not inside one: run it inside a repository, or use --scope session --session <host>:<id>"
