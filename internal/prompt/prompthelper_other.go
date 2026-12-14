@@ -7,9 +7,7 @@ import "errors"
 // The prompt helper exists on Linux and macOS only (helperSupported); here
 // nothing is ever inspected.
 
-func resolveFile(string) (string, error) { return "", errors.New("not supported on this system") }
-
-func statFacts(string) (fileFacts, error) {
+func lstatFacts(string) (fileFacts, error) {
 	return fileFacts{}, errors.New("not supported on this system")
 }
 

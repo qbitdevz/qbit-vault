@@ -17,13 +17,13 @@ qbit-vault runs the helper only from one of these two fixed paths, the first tha
 
 Linux and macOS only. The path is never taken from `PATH`, an environment variable, a flag or a config file, so nothing the agent controls can point qbit-vault at a program of its own.
 
-The helper is used only when it is safe. The first of the two paths that exists (a link counts as existing, even when its target is gone) decides; a second path is never used in place of an unsafe first one. Symbolic links are followed one hop at a time, and then:
+The helper is used only when it is safe. The first of the two paths that exists (a link counts as existing, even when its target is gone) decides; a second path is never used in place of an unsafe first one. The path is resolved and checked in **one walk from `/`**, the way the system resolves it, never resolved first and inspected afterwards (two reads someone could slip between):
 
-- the file the chain ends at is a regular file with an execute bit;
-- it is owned by root (uid 0) and not writable by group or others;
-- every directory from the parent of the path as written, from the parent of **every link of the chain**, and from the parent of the final file, up to `/`, is owned by root and not writable by group or others (a chain of more than 40 links is refused).
+- the walk keeps a real path with no link in it. A directory is entered only after its own mode and owner were read, and every entry is read inside a directory that was already checked: each directory on the way is owned by root and not writable by group or others;
+- a symbolic link is read with `readlink`: an absolute target restarts at `/`, a relative one continues from the real directory the walk is in, and the target is walked before the rest of the path (more than 40 links is refused). `..` is the parent of the **real** path, so `link/..` after a link to a directory means the parent of where the link points, and that directory is checked like any other;
+- the entry the walk ends at is a regular file with an execute bit, owned by root (uid 0) and not writable by group or others.
 
-Whoever can write any of those could replace the program, or repoint a link at a program of their own, and receive every value. A file that exists but fails a check is **not used**, and `QBIT_VAULT_PROMPT=helper` fails instead of falling back: `qbit-vault doctor` and the error say which file or directory is the problem (`helper <path> is not used: <reason>`). The check runs again at every prompt, and what is started is the **resolved** file it checked (the real path, not the path as written), so a link cannot be repointed between the check and the start. `doctor` and the error texts still name the path as written.
+Whoever can write any of those could replace the program, or repoint a link at a program of their own, and receive every value. A file that exists but fails a check is **not used**, and `QBIT_VAULT_PROMPT=helper` fails instead of falling back: `qbit-vault doctor` and the error say which file or directory is the problem (`helper <path> is not used: <reason>`). The check runs again at every prompt, and what is started is the real path the walk ended at (not the path as written); every directory on it was root-only when it was read, so nobody else could have swapped a link or the file between the check and the start. `doctor` and the error texts still name the path as written.
 
 Install it, as root:
 

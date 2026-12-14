@@ -52,11 +52,11 @@ func TestRealFileSystemFacts(t *testing.T) {
 	}
 }
 
-// rootFacts is statFacts as if root owned everything and nobody but the owner
+// rootFacts is lstatFacts as if root owned everything and nobody but the owner
 // could write, except what lies under a directory in mine, which a user owns.
 func rootFacts(mine ...string) func(string) (fileFacts, error) {
 	return func(p string) (fileFacts, error) {
-		f, err := statFacts(p)
+		f, err := lstatFacts(p)
 		if err != nil {
 			return f, err
 		}
@@ -105,7 +105,7 @@ func chainTree(t *testing.T) (a, att, real string) {
 // agent repoints a link it can write at a program of its own.
 func TestHelperChainThroughWritableDirIsUnsafe(t *testing.T) {
 	_, att, _ := chainTree(t)
-	e := Env{GOOS: "linux", Getenv: func(string) string { return "" }, resolve: resolveFile, facts: rootFacts(att)}
+	e := Env{GOOS: "linux", Getenv: func(string) string { return "" }, facts: rootFacts(att)}
 	if p := probeHelper(e); p.state != helperUnsafe || !strings.Contains(p.reason, att) {
 		t.Fatalf("state=%v reason=%q: a hop link in %s must make the helper unsafe", p.state, p.reason, att)
 	}
@@ -122,7 +122,7 @@ func TestHelperRunsTheResolvedPath(t *testing.T) {
 	}
 	for _, vars := range []map[string]string{nil, {EnvBackend: "helper"}} {
 		e := envOf("linux", vars)
-		e.resolve, e.facts = resolveFile, rootFacts()
+		e.facts = rootFacts()
 		b, err := SelectWith(e)
 		if err != nil || b.Name() != "helper" {
 			t.Fatalf("%v: %v, %v", vars, b, err)
@@ -151,7 +151,7 @@ func TestDanglingHelperLinkStillDecides(t *testing.T) {
 	helperPaths = []string{first, second}
 	t.Cleanup(func() { helperPaths = old })
 	e := envOf("linux", nil)
-	e.resolve, e.facts = resolveFile, rootFacts()
+	e.facts = rootFacts()
 	p := probeHelper(e)
 	if p.state != helperUnsafe || p.path != first || !strings.Contains(p.reason, filepath.Join(root, "gone")) {
 		t.Fatalf("%+v", p)
@@ -178,7 +178,7 @@ func TestHelperLinkLoopIsUnsafe(t *testing.T) {
 	old := helperPaths
 	helperPaths = []string{a}
 	t.Cleanup(func() { helperPaths = old })
-	e := Env{GOOS: "linux", Getenv: func(string) string { return "" }, resolve: resolveFile, facts: rootFacts()}
+	e := Env{GOOS: "linux", Getenv: func(string) string { return "" }, facts: rootFacts()}
 	if p := probeHelper(e); p.state != helperUnsafe {
 		t.Fatalf("%+v", p)
 	}

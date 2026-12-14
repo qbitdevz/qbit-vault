@@ -131,14 +131,12 @@ type Env struct {
 
 	run runner // tests; nil means execRunner
 
-	// resolve follows the symbolic links of a path and facts reads the mode
-	// and owner of a file: how the prompt helper is checked (probeHelper).
-	// Nil means no helper exists, so a test Env never depends on the machine.
-	resolve func(string) (string, error)
-	facts   func(string) (fileFacts, error)
-	// readlink is the target of one symbolic link, as written in it (what
-	// os.Readlink says); nil means the real one. Together with resolve it
-	// lets the helper's whole chain of links be walked.
+	// facts reads the mode and owner of one entry without following it (a
+	// link shows as a link) and readlink the target of one symbolic link,
+	// as written in it: how the prompt helper's path is walked and checked
+	// (walkHelper). Nil facts means no helper exists, so a test Env never
+	// depends on the machine; nil readlink means the real one.
+	facts    func(string) (fileFacts, error)
 	readlink func(string) (string, error)
 }
 

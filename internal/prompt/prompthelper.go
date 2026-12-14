@@ -43,7 +43,8 @@ var helperPaths = []string{
 const helperProtocol = 1
 
 // fileFacts is what the safety check reads of a file, from the system's own
-// answer (stat after the symbolic links were followed).
+// answer for that very entry (Lstat: a symbolic link is not followed, it
+// shows as a link).
 type fileFacts struct {
 	Mode fs.FileMode
 	UID  uint32
@@ -63,7 +64,7 @@ const (
 // helperProbe is what the fixed paths hold.
 type helperProbe struct {
 	path   string // the fixed path found, as written (what doctor and Describe say)
-	exec   string // what is started: path with every link resolved (helperSafe only)
+	exec   string // what is started: the real path the walk ended at (helperSafe only)
 	state  helperState
 	reason string // why it is unsafe
 }
@@ -77,109 +78,151 @@ func (p helperProbe) notUsed() string {
 // probeHelper looks at the fixed paths through the seams of e. An Env without
 // them (a test's) has no helper.
 func probeHelper(e Env) helperProbe {
-	if !helperSupported(e.GOOS) || e.resolve == nil || e.facts == nil {
+	if !helperSupported(e.GOOS) || e.facts == nil {
 		return helperProbe{}
 	}
 	for _, p := range helperPaths {
-		resolved, err := e.resolve(p)
-		if err != nil {
-			if errors.Is(err, fs.ErrNotExist) {
-				// A link whose target is gone is still there: it decides.
-				if target, lerr := e.readLink(p); lerr == nil {
-					return helperProbe{path: p, state: helperUnsafe, reason: p + " is a link to " + target + ", which does not exist"}
-				}
-				continue
-			}
-			return helperProbe{path: p, state: helperUnsafe, reason: "it cannot be inspected: " + err.Error()}
-		}
-		if reason := helperUnsafeReason(e, p, resolved); reason != "" {
+		real, reason, missing := walkHelper(e, p)
+		switch {
+		case missing:
+			continue
+		case reason != "":
 			return helperProbe{path: p, state: helperUnsafe, reason: reason}
 		}
-		return helperProbe{path: p, exec: resolved, state: helperSafe}
+		return helperProbe{path: p, exec: real, state: helperSafe}
 	}
 	return helperProbe{}
 }
 
-// helperUnsafeReason is why the file at path (a link resolved to resolved)
-// cannot be trusted, or "" when it can: a regular, executable file owned by
-// root and not writable by group or others, and every directory from its
-// parent up to / owned by root and not writable by group or others: the ones
-// of the path as written, of every link of the chain it goes through, and of
-// the file it ends at. Whoever could write any of them could replace the
-// program, or a link that points to it. What is started is resolved (the
-// caller runs the file this checked, not the links), and every link's
-// directory is checked, so no link can be repointed by someone who is not
-// root.
-func helperUnsafeReason(e Env, path, resolved string) string {
-	f, err := e.facts(resolved)
-	if err != nil {
-		return resolved + " cannot be inspected: " + err.Error()
+// maxHelperLinks bounds the symbolic links one path may go through.
+const maxHelperLinks = 40
+
+// walkItem is one component still to be walked. via and target are the link
+// (and what it says) the component came out of, "" for the path as written.
+type walkItem struct{ name, via, target string }
+
+// walkHelper resolves p and checks it in the same walk, from "/", the way
+// the system resolves a path, so what was checked is what the path leads to
+// and nothing is read twice:
+//
+//   - cur is always a real directory (no link in it). It starts at "/", and
+//     a directory is entered only after its own facts were read: it must be
+//     owned by root and not writable by group or others. Every entry is read
+//     (Lstat) inside a directory that was already checked, so nobody but
+//     root can swap what the next read finds; the path is never handed to
+//     the system to resolve in one go (a resolve followed by a walk would
+//     be two reads that someone can slip between).
+//   - a link is read with Readlink: an absolute target restarts at "/", a
+//     relative one continues from cur, and the components of the target are
+//     walked before the rest of the path, so "..", after a link to a
+//     directory, is the parent of where the link really points (the real
+//     parent of cur), never of the link's own directory.
+//   - the entry the walk ends at must be a regular, executable file owned by
+//     root and not writable by group or others.
+//
+// It returns the real path of that file (what is run), or why it is not
+// safe, or missing when there is nothing at p (a link to nothing is not
+// missing: it decides). A directory that fails its check does not stop the
+// walk, which still has to tell a helper that is not there from one that is
+// unsafe, but the answer can no longer be "safe": the first such directory
+// is the reason, unless the file itself is worse.
+func walkHelper(e Env, p string) (real, reason string, missing bool) {
+	if !filepath.IsAbs(p) {
+		return "", p + " is not an absolute path", false
 	}
-	switch {
-	case !f.Mode.IsRegular():
-		return resolved + " is not a regular file"
-	case f.Mode.Perm()&0o111 == 0:
-		return resolved + " is not executable"
-	case f.UID != 0:
-		return fmt.Sprintf("%s is owned by uid %d, not root", resolved, f.UID)
-	case f.Mode.Perm()&0o022 != 0:
-		return resolved + " is writable by group or others"
-	}
-	links, err := helperChain(e, path)
-	if err != nil {
-		return err.Error()
-	}
-	starts := []string{filepath.Dir(path), filepath.Dir(resolved)}
-	for _, l := range links {
-		starts = append(starts, filepath.Dir(l))
-	}
-	seen := map[string]bool{}
-	for _, start := range starts {
-		for d := start; ; d = filepath.Dir(d) {
-			if !seen[d] {
-				seen[d] = true
-				if reason := helperDirReason(e, d); reason != "" {
-					return reason
-				}
-			}
-			if d == "/" || d == "." || d == filepath.Dir(d) {
-				break
+	var todo []walkItem
+	push := func(path, via, target string) {
+		parts := strings.Split(path, "/")
+		for i := len(parts) - 1; i >= 0; i-- {
+			if parts[i] != "" && parts[i] != "." {
+				todo = append(todo, walkItem{parts[i], via, target})
 			}
 		}
+	}
+	push(p, "", "")
+
+	cur, badDir := "/", ""
+	if f, err := e.facts(cur); err != nil {
+		badDir = "directory / cannot be inspected: " + err.Error()
+	} else {
+		badDir = helperDirReason(cur, f)
+	}
+	links := 0
+	for len(todo) > 0 {
+		it := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+		if it.name == ".." {
+			cur = filepath.Dir(cur) // the parent of the real directory; "/" has none
+			continue
+		}
+		child := filepath.Join(cur, it.name)
+		f, err := e.facts(child)
+		if err != nil {
+			switch {
+			case errors.Is(err, fs.ErrNotExist) && it.via != "":
+				return "", it.via + " is a link to " + it.target + ", which does not exist", false
+			case errors.Is(err, fs.ErrNotExist):
+				return "", "", true
+			}
+			return "", child + " cannot be inspected: " + err.Error(), false
+		}
+		switch {
+		case f.Mode&fs.ModeSymlink != 0:
+			if links++; links > maxHelperLinks {
+				return "", p + " goes through too many links", false
+			}
+			target, err := e.readLink(child)
+			if err != nil {
+				return "", child + " cannot be inspected: " + err.Error(), false
+			}
+			if filepath.IsAbs(target) {
+				cur = "/"
+			}
+			push(target, child, target)
+		case f.Mode.IsDir():
+			if len(todo) == 0 {
+				return "", child + " is not a regular file", false
+			}
+			cur = child
+			if badDir == "" {
+				badDir = helperDirReason(cur, f)
+			}
+		default:
+			if len(todo) > 0 {
+				return "", child + " is not a directory", false
+			}
+			if r := helperFileReason(child, f); r != "" {
+				return "", r, false
+			}
+			if badDir != "" {
+				return "", badDir, false
+			}
+			return child, "", false
+		}
+	}
+	return "", cur + " is not a regular file", false
+}
+
+// helperFileReason is why the file at path cannot be trusted, or "": a
+// regular, executable file owned by root and not writable by group or others.
+func helperFileReason(path string, f fileFacts) string {
+	switch {
+	case !f.Mode.IsRegular():
+		return path + " is not a regular file"
+	case f.Mode.Perm()&0o111 == 0:
+		return path + " is not executable"
+	case f.UID != 0:
+		return fmt.Sprintf("%s is owned by uid %d, not root", path, f.UID)
+	case f.Mode.Perm()&0o022 != 0:
+		return path + " is writable by group or others"
 	}
 	return ""
 }
 
-// maxHelperLinks bounds the links of one chain.
-const maxHelperLinks = 40
-
-// helperChain lists every symbolic link p goes through, one hop at a time
-// (Readlink, not the final answer of the system), so the directory each one
-// lives in can be checked: a link in a directory somebody else can write is
-// repointed at a program of their own.
-func helperChain(e Env, p string) ([]string, error) {
-	var links []string
-	for cur := p; ; {
-		target, err := e.readLink(cur)
-		if err != nil {
-			return links, nil // not a link: the end of the chain
-		}
-		if len(links) == maxHelperLinks {
-			return nil, errors.New(p + " goes through too many links")
-		}
-		links = append(links, cur)
-		if !filepath.IsAbs(target) {
-			target = filepath.Join(filepath.Dir(cur), target)
-		}
-		cur = target
-	}
-}
-
-func helperDirReason(e Env, dir string) string {
-	f, err := e.facts(dir)
+// helperDirReason is why the directory dir cannot be trusted, or "": whoever
+// can write it can replace what it holds, or a link that points elsewhere.
+func helperDirReason(dir string, f fileFacts) string {
 	switch {
-	case err != nil:
-		return "directory " + dir + " cannot be inspected: " + err.Error()
 	case !f.Mode.IsDir():
 		return "directory " + dir + " is not a directory"
 	case f.UID != 0:

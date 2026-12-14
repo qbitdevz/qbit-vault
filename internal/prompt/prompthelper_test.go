@@ -18,21 +18,11 @@ import (
 // docs/PROMPT_HELPER.md). Nothing here touches the real file system: the
 // ownership of the helper and of its directories is a fake.
 
-// fakeFiles is a file system of paths with facts; links maps a path to the
-// path it points to.
+// fakeFiles is a file system of paths with facts; links maps a path to what
+// the link says (an absolute path or one relative to its directory).
 type fakeFiles struct {
 	links map[string]string
 	facts map[string]fileFacts
-}
-
-func (f fakeFiles) resolve(p string) (string, error) {
-	if t, ok := f.links[p]; ok {
-		p = t
-	}
-	if _, ok := f.facts[p]; !ok {
-		return "", &fs.PathError{Op: "lstat", Path: p, Err: fs.ErrNotExist}
-	}
-	return p, nil
 }
 
 func (f fakeFiles) readlink(p string) (string, error) {
@@ -42,13 +32,15 @@ func (f fakeFiles) readlink(p string) (string, error) {
 	return "", &fs.PathError{Op: "readlink", Path: p, Err: fs.ErrInvalid}
 }
 
-func (f fakeFiles) stat(p string) (fileFacts, error) {
-	if t, ok := f.links[p]; ok {
-		p = t
+// lstat is what the system says of the entry itself: a link is a link, even
+// when its target is gone.
+func (f fakeFiles) lstat(p string) (fileFacts, error) {
+	if _, ok := f.links[p]; ok {
+		return fileFacts{Mode: fs.ModeSymlink | 0o777}, nil
 	}
 	ff, ok := f.facts[p]
 	if !ok {
-		return fileFacts{}, &fs.PathError{Op: "stat", Path: p, Err: fs.ErrNotExist}
+		return fileFacts{}, &fs.PathError{Op: "lstat", Path: p, Err: fs.ErrNotExist}
 	}
 	return ff, nil
 }
@@ -72,7 +64,7 @@ func withHelperAt(f fakeFiles, p string) fakeFiles {
 
 func helperEnvOf(goos string, vars map[string]string, f fakeFiles, onPath ...string) Env {
 	e := envOf(goos, vars, onPath...)
-	e.resolve, e.facts, e.readlink = f.resolve, f.stat, f.readlink
+	e.facts, e.readlink = f.lstat, f.readlink
 	return e
 }
 

@@ -247,7 +247,7 @@ func Select(getenv func(string) string) (Backend, error) {
 
 // systemEnv is the Env of this machine.
 func systemEnv(getenv func(string) string) Env {
-	return Env{GOOS: runtime.GOOS, Getenv: getenv, LookPath: exec.LookPath, Interactive: interactiveSession, SystemRoot: systemRoot, resolve: resolveFile, facts: statFacts}
+	return Env{GOOS: runtime.GOOS, Getenv: getenv, LookPath: exec.LookPath, Interactive: interactiveSession, SystemRoot: systemRoot, facts: lstatFacts}
 }
 
 // SelectWith is Select over an Env, for tests.
