@@ -611,8 +611,11 @@ func TestUnknownEvent(t *testing.T) {
 	if !ValidEvent(EventSSHKeygen) || EventSSHKeygen != "ssh-keygen" {
 		t.Error("ssh-keygen is not valid")
 	}
-	if len(events) != 25 {
-		t.Fatalf("%d events, want 25", len(events))
+	if !ValidEvent(EventSSHImport) || EventSSHImport != "ssh-import" || !ValidEvent(EventSSHExport) || EventSSHExport != "ssh-export" {
+		t.Error("ssh-import and ssh-export are not valid")
+	}
+	if len(events) != 27 {
+		t.Fatalf("%d events, want 27", len(events))
 	}
 }
 

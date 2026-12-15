@@ -52,6 +52,7 @@ Available Commands:
   rm            Delete a secret
   session-id    Print a new session id for a host with no qbit-vault integration
   set           Store or replace a secret value (hidden prompt, or --stdin)
+  ssh-import    Import an SSH private key file into the vault (user-only)
   ssh-keygen    Generate an SSH key pair inside the vault, never on disk (user-only)
   sync          Re-apply the recorded host registrations (not vault sync: see 'remote')
   unalias       Remove an alias of a secret (user-only)
