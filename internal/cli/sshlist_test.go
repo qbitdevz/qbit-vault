@@ -78,7 +78,7 @@ func TestSSHListShowsKeysAndNeverValues(t *testing.T) {
 	}
 
 	// The human table: a header and one row per key, columns padded, the comment last.
-	human := w.mustRun("", "ssh-list")
+	human := w.mustRun("", "--session", sessA, "ssh-list")
 	rows := [][]string{
 		{"NAME", "LAYER", "TYPE", "FINGERPRINT", "PUBLIC", "GRANT", "COMMENT"},
 		{skName, "global", "ed25519", keys[0].Fingerprint, skPub, "no", skName + "@qbit-vault"},
@@ -241,9 +241,15 @@ func TestSSHListShowsWhetherAGrantApplies(t *testing.T) {
 	asTerminal(t, true)
 	w.mustRun("", "ssh-keygen", skName)
 	w.mustRun("", "ssh-keygen", "SSH_OTHER_KEY")
+	// A session grant applies for the session it was given to.
 	grant := func() string {
 		granted := []string{}
-		for _, k := range slRun(t, w) {
+		out := w.mustRun("", "--json", "--session", sessA, "ssh-list")
+		var body struct{ Keys []slKey }
+		if err := json.Unmarshal([]byte(out), &body); err != nil {
+			t.Fatal(err)
+		}
+		for _, k := range body.Keys {
 			if k.Grant {
 				granted = append(granted, k.Name)
 			}
@@ -257,7 +263,7 @@ func TestSSHListShowsWhetherAGrantApplies(t *testing.T) {
 	if got := grant(); got != skName {
 		t.Fatalf("grants after granting %s: %q", skName, got)
 	}
-	human := w.mustRun("", "ssh-list")
+	human := w.mustRun("", "--session", sessA, "ssh-list")
 	cols := map[string]string{}
 	for _, l := range strings.Split(strings.TrimSpace(human), "\n")[1:] {
 		f := strings.Fields(l)

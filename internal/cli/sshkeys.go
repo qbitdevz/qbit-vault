@@ -94,7 +94,20 @@ func (g *globals) sshConfirmReplace(name string, layer vault.Layer, yes bool) er
 // sshStore writes the pair in one locked write. stepFailed reports that the
 // pair is stored and only ending the old grants failed (err is nil then).
 func sshStore(s *session, layer vault.Layer, name, pubName string, recs [2]vault.NamedRecord, force bool) (res vault.GrantsResult, stepFailed bool, err error) {
-	res, err = s.v.PutPairWithGrants(layer, recs, force, newGrantsEditor())
+	// A replace keeps the old description, except that the one this tool gave
+	// (`SSH private key (<type>)`, or none on a key stored by set) follows the
+	// new type; a description the user wrote stays, and so does the description
+	// of a record that is not an SSH key.
+	redescribe := vault.RedescribeReplaced(func(n string, old vault.Record) (string, bool) {
+		if n != name {
+			return "", false
+		}
+		if sshAutoDescription(old.Description) || (old.Description == "" && isSSHKeyRecord(old)) {
+			return recs[0].Record.Description, true
+		}
+		return "", false
+	})
+	res, err = s.v.PutPairWithGrants(layer, recs, force, newGrantsEditor(), redescribe)
 	var grantsStep vault.GrantsStepError
 	if errors.As(err, &grantsStep) {
 		return res, true, nil
@@ -113,6 +126,12 @@ func sshStore(s *session, layer vault.Layer, name, pubName string, recs [2]vault
 		return res, false, sshExists(layer, name)
 	}
 	return res, false, mapErr(err, name)
+}
+
+// sshAutoDescription reports whether d is a description ssh-keygen or ssh-import
+// gave a private key: `SSH private key (<type>)`.
+func sshAutoDescription(d string) bool {
+	return strings.HasPrefix(d, "SSH private key (") && strings.HasSuffix(d, ")")
 }
 
 // sshTypeText is the short type of a public key, as the description and the

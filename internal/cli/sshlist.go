@@ -10,7 +10,6 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/crypto/ssh"
 
-	"github.com/qbitdevz/qbit-vault/internal/grants"
 	"github.com/qbitdevz/qbit-vault/internal/vault"
 )
 
@@ -28,8 +27,9 @@ type sshListEntry struct {
 	Comment     string      `json:"comment"`
 	PublicName  *string     `json:"public_name"`
 	PublicKey   string      `json:"public_key"`
-	// Grant says whether a live grant of the record exists (as describe's
-	// grants line); it does not say it covers the caller's session.
+	// Grant says whether a grant applies here: the one exec would accept for
+	// this record from the current directory and --session (as secret_list's
+	// grant for the agent), not merely whether a live grant exists.
 	Grant bool `json:"grant"`
 }
 
@@ -126,8 +126,16 @@ func newSSHList(g *globals) *cobra.Command {
 				if err != nil {
 					return err
 				}
+				// A grant that applies from here, for this session, as secret_list
+				// says it for the agent (the predicate exec uses, never consumed).
+				here, err := grantCwdOf(s.v, cwd)
+				if err != nil {
+					return mapErr(err, "")
+				}
+				now := clock()
 				for i, e := range shown {
-					keys[i].Grant = len(grants.ForRecord(store, e.Name, e.Layer.Key(), shown[i].Record.ID, clock())) > 0
+					gr, _ := lookupRecord(store, e, g.Session, here, now)
+					keys[i].Grant = gr != nil
 				}
 			}
 			order := make([]int, len(keys))

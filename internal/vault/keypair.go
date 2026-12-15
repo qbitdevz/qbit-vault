@@ -2,6 +2,22 @@ package vault
 
 import "errors"
 
+type pairOptions struct {
+	redescribe func(name string, old Record) (string, bool)
+}
+
+// PairOption changes how PutPairWithGrants replaces a record.
+type PairOption func(*pairOptions)
+
+// RedescribeReplaced calls fn for each record the pair replaces, with its name
+// and a copy of the record it replaces (its value included, wiped when fn returns);
+// when fn reports true the record gets the description it returns instead of
+// keeping the old one. It is not called for a record that is new. A function
+// that never reports true changes nothing.
+func RedescribeReplaced(fn func(name string, old Record) (string, bool)) PairOption {
+	return func(o *pairOptions) { o.redescribe = fn }
+}
+
 // PutPairWithGrants stores the two records of a generated key pair (the
 // private key and its public line) in layer in one locked write, so a reader
 // never sees one without the other. With replace false a name that is already
@@ -14,7 +30,14 @@ import "errors"
 // alias is never replaced: ExistsError with Alias set, whatever replace says.
 // When the pair is stored but dropping the old grants fails, the error is a
 // GrantsStepError (as for RenameWithGrants).
-func (v *Vault) PutPairWithGrants(layer Layer, pair [2]NamedRecord, replace bool, ed GrantsEditor) (GrantsResult, error) {
+//
+// RedescribeReplaced lets the caller change the description a replaced record
+// keeps.
+func (v *Vault) PutPairWithGrants(layer Layer, pair [2]NamedRecord, replace bool, ed GrantsEditor, opts ...PairOption) (GrantsResult, error) {
+	var o pairOptions
+	for _, opt := range opts {
+		opt(&o)
+	}
 	if pair[0].Name == pair[1].Name {
 		return GrantsResult{}, errors.New("vault: names and records do not match")
 	}
@@ -56,6 +79,14 @@ func (v *Vault) PutPairWithGrants(layer Layer, pair [2]NamedRecord, replace bool
 				if old, ok := recs[p.Name]; ok {
 					rec.Description, rec.Sensitive = old.Description, old.Sensitive
 					rec.Binaries, rec.Hosts = old.Binaries, old.Hosts
+					if o.redescribe != nil {
+						oldRec := fromWire(p.Name, old)
+						d, change := o.redescribe(p.Name, oldRec)
+						oldRec.Value.Wipe()
+						if change {
+							rec.Description = d
+						}
+					}
 				}
 				if err := putIn(recs, p.Name, rec, false); err != nil {
 					b.dropEmptyProject(layer)

@@ -7,9 +7,11 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -208,23 +210,26 @@ func TestSSHImportDoesNotRemoveWhatIsNotARegularFile(t *testing.T) {
 
 func TestWipeFileOverwritesWithZerosThenRemoves(t *testing.T) {
 	p := skWrite(t, "key", []byte(strings.Repeat("TESTSECRET_wipe_me_", 400)))
-	hard := filepath.Join(filepath.Dir(p), "hard")
-	if err := os.Link(p, hard); err != nil {
-		t.Skip("hard links are not available")
-	}
 	size := int64(len("TESTSECRET_wipe_me_") * 400)
-	// Replace the first link's name by a reader of the inode through hard: open
-	// it before the wipe, read after: the same inode was overwritten.
-	fh, err := os.Open(hard)
-	if err != nil {
-		t.Fatal(err)
+	// Read the inode after the wipe through a handle opened before it (on
+	// Windows an open handle would block the removal, so only the removal is
+	// checked there).
+	var fh *os.File
+	if runtime.GOOS != "windows" {
+		var err error
+		if fh, err = os.Open(p); err != nil {
+			t.Fatal(err)
+		}
+		defer fh.Close()
 	}
-	defer fh.Close()
 	if err := wipeFile(p); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Lstat(p); !os.IsNotExist(err) {
 		t.Fatalf("the file is still there: %v", err)
+	}
+	if fh == nil {
+		return
 	}
 	b := make([]byte, size+10)
 	n, _ := fh.Read(b)
@@ -235,6 +240,42 @@ func TestWipeFileOverwritesWithZerosThenRemoves(t *testing.T) {
 		if c != 0 {
 			t.Fatal("the file was not overwritten with zeros")
 		}
+	}
+}
+
+// A file with another name, or one that cannot be deleted, is refused before a
+// byte is written.
+func TestWipeFileRefusesWhatItCannotRemoveAndLeavesItIntact(t *testing.T) {
+	p := skWrite(t, "key", []byte("TESTSECRET_keep_me"))
+	hard := filepath.Join(filepath.Dir(p), "hard")
+	if err := os.Link(p, hard); err != nil {
+		t.Skip("hard links are not available")
+	}
+	if err := wipeFile(p); !errors.Is(err, errHardLinked) {
+		t.Fatalf("hard linked: %v", err)
+	}
+	for _, f := range []string{p, hard} {
+		if b, err := os.ReadFile(f); err != nil || string(b) != "TESTSECRET_keep_me" {
+			t.Fatalf("%s changed: %v", f, err)
+		}
+	}
+	if os.Geteuid() == 0 || runtime.GOOS == "windows" {
+		return
+	}
+	dir := t.TempDir()
+	q := filepath.Join(dir, "key")
+	if err := os.WriteFile(q, []byte("TESTSECRET_keep_me"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(dir, 0o700)
+	if err := wipeFile(q); !errors.Is(err, errNoUnlink) {
+		t.Fatalf("read-only directory: %v", err)
+	}
+	if b, _ := os.ReadFile(q); string(b) != "TESTSECRET_keep_me" {
+		t.Fatal("the file was changed")
 	}
 }
 

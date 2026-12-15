@@ -92,10 +92,23 @@ func readSSHSource(file string) (*sshSource, error) {
 		src.wipe()
 		return nil, notAKey(path)
 	}
-	block, _ := pem.Decode(data)
+	// `openssl ecparam -genkey` writes an EC PARAMETERS block (public curve
+	// parameters) before the key: skip it and read the next block. The key block
+	// is then all the source holds; the original bytes are wiped.
+	block, rest := pem.Decode(data)
+	skipped := false
+	for block != nil && block.Type == "EC PARAMETERS" {
+		skipped = true
+		block, rest = pem.Decode(rest)
+	}
 	if block == nil {
 		src.wipe()
 		return nil, notAKey(path)
+	}
+	if skipped {
+		keyOnly := pem.EncodeToMemory(block)
+		clear(data)
+		src.data, data = keyOnly, keyOnly
 	}
 	clear(block.Bytes)
 	if block.Type == "ENCRYPTED PRIVATE KEY" {
@@ -349,7 +362,11 @@ func (g *globals) offerRemoval(stderr io.Writer, file, shown string, yes bool) b
 		}
 	}
 	if err := wipeFile(file); err != nil {
-		fmt.Fprintf(stderr, "warning: %s was not removed: %s\n", shown, err)
+		if errors.Is(err, errHardLinked) {
+			fmt.Fprintf(stderr, "warning: %s has other hard links; it was not removed\n", shown)
+		} else {
+			fmt.Fprintf(stderr, "warning: %s was not removed: %s\n", shown, err)
+		}
 		return false
 	}
 	return true
@@ -358,9 +375,19 @@ func (g *globals) offerRemoval(stderr io.Writer, file, shown string, yes bool) b
 // errNotRegular is the reason wipeFile refuses a directory, a link, a device.
 var errNotRegular = errors.New("it is not a regular file")
 
+// errHardLinked is the reason wipeFile refuses a file with another name:
+// zeroing it would zero the other names too.
+var errHardLinked = errors.New("it has other hard links")
+
+// errNoUnlink is the reason wipeFile refuses a file it could overwrite but not
+// delete.
+var errNoUnlink = errors.New("its directory is not writable")
+
 // wipeFile overwrites the regular file at path with zeros, syncs it and
-// removes it. It never follows or wipes anything that is not a regular file.
-// The reasons carry no path and no content.
+// removes it. It never follows or wipes anything that is not a regular file,
+// that has another hard link, or that this user cannot delete: all of that is
+// checked before a byte is written, so a refused file is left intact. The
+// reasons carry no path and no content.
 func wipeFile(path string) error {
 	fi, err := os.Lstat(path)
 	if err != nil {
@@ -368,6 +395,12 @@ func wipeFile(path string) error {
 	}
 	if !fi.Mode().IsRegular() {
 		return errNotRegular
+	}
+	if otherLinks(path, fi) {
+		return errHardLinked
+	}
+	if !canUnlink(path, fi) {
+		return errNoUnlink
 	}
 	f, err := os.OpenFile(path, os.O_WRONLY, 0)
 	if err != nil {
