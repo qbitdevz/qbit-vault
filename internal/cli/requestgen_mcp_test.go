@@ -28,10 +28,10 @@ func (w *world) mcpTool(tool string, args map[string]any) (text string, isErr bo
 	return text, isErr, errs
 }
 
-// S10 and S12 over the real MCP server: the agent asks for a key, installs
-// the public half, uses the key with the agent, lists, checks and proposes to
-// remove it; at no point does any tool result, the server's stderr or the
-// audit log hold the private key.
+// Over the real MCP server: the agent asks for a key, installs the public half,
+// uses the key with the agent, lists, checks and proposes to remove it; at no
+// point does any tool result, the server's stderr or the audit log hold the
+// private key (odd/tasks/ssh-keys.md S10, S12).
 func TestMCPGenerateThenUseNeverReturnsThePrivateKey(t *testing.T) {
 	w := newGenWorld(t)
 	skipNoAgentOS(t)

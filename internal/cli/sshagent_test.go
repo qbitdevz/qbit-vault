@@ -739,7 +739,7 @@ func TestSkillTellsTheAgentToUseTheSSHAgent(t *testing.T) {
 	}
 }
 
-// S10, S11, S12 in the skill: the agent may ask the vault for a new SSH key
+// The skill says that the agent may ask the vault for a new SSH key
 // (and gets only the public key), may propose to remove one, uses it through
 // the agent, and never asks for, prints or exports a private key.
 func TestSkillTellsTheAgentToAskForAndRemoveSSHKeys(t *testing.T) {
