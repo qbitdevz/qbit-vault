@@ -1,22 +1,25 @@
 package cli
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/qbitdevz/qbit-vault/internal/audit"
 	"github.com/qbitdevz/qbit-vault/internal/exitcode"
+	"github.com/qbitdevz/qbit-vault/internal/vault"
 )
 
 // secret_manage remove of an SSH key (odd/tasks/ssh-keys.md S11): its public
 // key goes with it, the dialog says so; every other removal is as before.
 
 const (
-	mkQuestion = "Pi wants to remove the SSH key " + skName + " (all projects) and its public key " + skPub + ".\nWhy: " + manageReason
-	mkOut      = `{"ok":true,"applied":true,"action":"remove","name":"` + skName + `","layer":null}` + "\n"
+	sshRemoveQuestion = "Pi wants to remove the SSH key " + skName + " (all projects) and its public key " + skPub + ".\nWhy: " + manageReason
+	sshRemoveApplied  = `{"ok":true,"applied":true,"action":"remove","name":"` + skName + `","layer":null}` + "\n"
 )
 
-func mkRemove(w *world, name string) (int, map[string]any, string) {
+func proposeSSHRemove(w *world, name string) (int, map[string]any, string) {
 	return w.broker("manage", manageReq(w.outside, `"action":"remove","name":"`+name+`","layer":"global"`))
 }
 
@@ -32,11 +35,11 @@ func TestManageRemoveOfAnSSHKeyRemovesItsPublicKeyAndGrants(t *testing.T) {
 	keep, keepPub := w.value("SSH_KEEP_KEY"), w.value("SSH_KEEP_KEY_PUB")
 	f := withBackend(t, answers(yes()))
 
-	code, _, out := mkRemove(w, skName)
-	if code != exitcode.OK || out != mkOut {
+	code, _, out := proposeSSHRemove(w, skName)
+	if code != exitcode.OK || out != sshRemoveApplied {
 		t.Fatalf("code=%d out=%s", code, out)
 	}
-	if len(f.Calls) != 1 || f.Calls[0].Kind != "confirm" || f.Calls[0].Q != mkQuestion {
+	if len(f.Calls) != 1 || f.Calls[0].Kind != "confirm" || f.Calls[0].Q != sshRemoveQuestion {
 		t.Fatalf("calls=%+v", f.Calls)
 	}
 	if !srGone(w, skName) || !srGone(w, skPub) {
@@ -67,17 +70,17 @@ func TestManageRemoveOfAnSSHKeyDeclinedChangesNothing(t *testing.T) {
 	w.grantTo(sessA, skName, "session")
 	before, grantsBefore := w.snapshot(), w.grantsState()
 	f := withBackend(t, answers(no()))
-	if code, m, _ := mkRemove(w, skName); code != exitcode.Refusal || refusalType(m) != "user_declined" {
+	if code, m, _ := proposeSSHRemove(w, skName); code != exitcode.Refusal || refusalType(m) != "user_declined" {
 		t.Fatalf("code=%d m=%v", code, m)
 	}
-	if len(f.Calls) != 1 || f.Calls[0].Q != mkQuestion {
+	if len(f.Calls) != 1 || f.Calls[0].Q != sshRemoveQuestion {
 		t.Fatalf("calls=%+v", f.Calls)
 	}
 	if w.snapshot() != before || w.grantsState() != grantsBefore {
 		t.Fatal("a declined removal changed the vault")
 	}
 	f = withBackend(t, answers())
-	if code, m, _ := mkRemove(w, skName); code != exitcode.Refusal || refusalType(m) != "rate_limited" || len(f.Calls) != 0 {
+	if code, m, _ := proposeSSHRemove(w, skName); code != exitcode.Refusal || refusalType(m) != "rate_limited" || len(f.Calls) != 0 {
 		t.Fatalf("cooldown: code=%d m=%v", code, m)
 	}
 }
@@ -92,8 +95,8 @@ func TestManageRemoveOfAnSSHKeyKeepsAForeignPublicName(t *testing.T) {
 	w.mustRun("", "edit", skPub, "--description", "my own note")
 	pub := w.value(skPub)
 	f := withBackend(t, answers(yes()))
-	code, _, out := mkRemove(w, skName)
-	if code != exitcode.OK || out != mkOut {
+	code, _, out := proposeSSHRemove(w, skName)
+	if code != exitcode.OK || out != sshRemoveApplied {
 		t.Fatalf("code=%d out=%s", code, out)
 	}
 	if want := "Pi wants to remove " + skName + " (all projects).\nWhy: " + manageReason; len(f.Calls) != 1 || f.Calls[0].Q != want {
@@ -116,7 +119,7 @@ func TestManageRemoveOfAPlainSecretIsUnchanged(t *testing.T) {
 	w.mustRun(fxVal, "set", "API_TOKEN", "--global", "--stdin")
 	w.mustRun("ssh-ed25519 AAAA\n", "set", "API_TOKEN_PUB", "--global", "--stdin", "--kind", "text", "--description", "SSH public key of API_TOKEN")
 	f := withBackend(t, answers(yes()))
-	code, _, out := mkRemove(w, "API_TOKEN")
+	code, _, out := proposeSSHRemove(w, "API_TOKEN")
 	if code != exitcode.OK || out != `{"ok":true,"applied":true,"action":"remove","name":"API_TOKEN","layer":null}`+"\n" {
 		t.Fatalf("code=%d out=%s", code, out)
 	}
@@ -162,8 +165,83 @@ func TestManageRemoveOfAnSSHKeyByAliasIsStillRefused(t *testing.T) {
 	w.mustRun("", "ssh-keygen", skName)
 	w.mustRun("", "alias", skName, "DEPLOY_ALIAS")
 	f := withBackend(t, answers(yes()))
-	code, m, _ := mkRemove(w, "DEPLOY_ALIAS")
+	code, m, _ := proposeSSHRemove(w, "DEPLOY_ALIAS")
 	if code != exitcode.Refusal || refusalType(m) != "internal" || len(f.Calls) != 0 {
 		t.Fatalf("code=%d m=%v calls=%d", code, m, len(f.Calls))
+	}
+}
+
+// The public key was the key's own when the question was asked; if the user
+// rewrote its description (or removed it) while the dialog was open, the write
+// keeps it and the audit says only what was removed.
+func TestManageRemoveOfAnSSHKeyKeepsAPublicKeyThatChangedDuringTheDialog(t *testing.T) {
+	for name, tc := range map[string]struct {
+		during     func(w *world)
+		pubStays   bool
+		wantDetail string
+	}{
+		"changed": {func(w *world) { w.mustRun("", "edit", skPub, "--description", "my own note") }, true, "remove"},
+		"removed": {func(w *world) { w.mustRun("", "rm", skPub, "--yes") }, false, "remove"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pinVault(t)
+			w := newWorld(t)
+			asTerminal(t, true)
+			w.mustRun("", "ssh-keygen", skName)
+			w.grantTo(sessA, skPub, "session")
+			h := &confirmHook{Fake: answers(yes()), fn: func() { tc.during(w) }}
+			withBackendIface(t, h)
+			code, _, out := proposeSSHRemove(w, skName)
+			if code != exitcode.OK || out != sshRemoveApplied {
+				t.Fatalf("code=%d out=%s", code, out)
+			}
+			if len(h.Calls) != 1 || h.Calls[0].Q != sshRemoveQuestion {
+				t.Fatalf("the question was %+v", h.Calls)
+			}
+			if !srGone(w, skName) || srGone(w, skPub) != !tc.pubStays {
+				t.Fatalf("key gone=%v, public record gone=%v", srGone(w, skName), srGone(w, skPub))
+			}
+			if tc.pubStays && !strings.Contains(w.grantsState(), skPub) {
+				t.Fatal("the grant of the record that stays was dropped")
+			}
+			if recs := w.auditEvents(audit.EventManage); len(recs) != 1 || recs[0].Detail != tc.wantDetail || recs[0].Outcome != "applied" {
+				t.Fatalf("audit: %+v", recs)
+			}
+		})
+	}
+}
+
+// sshPairNames tells the key's own public record from a foreign one and from
+// none, and says so when the vault cannot be read.
+func TestSSHPairNames(t *testing.T) {
+	w := newWorld(t)
+	asTerminal(t, true)
+	w.mustRun("", "ssh-keygen", skName)
+	w.mustRun("", "ssh-keygen", "SSH_FOREIGN_KEY")
+	w.mustRun("", "edit", "SSH_FOREIGN_KEY_PUB", "--description", "my own note")
+	w.mustRun("", "ssh-keygen", "SSH_NOPUB_KEY")
+	w.mustRun("", "rm", "SSH_NOPUB_KEY_PUB", "--yes")
+	g := &globals{getenv: envFrom(nil), home: w.home}
+	s, err := g.openSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.close()
+	for name, want := range map[string][3]any{
+		skName:            {skPub, true, false},
+		"SSH_FOREIGN_KEY": {"SSH_FOREIGN_KEY_PUB", false, true},
+		"SSH_NOPUB_KEY":   {"SSH_NOPUB_KEY_PUB", false, false},
+	} {
+		pub, own, foreign, err := sshPairNames(s, vault.Global(), name)
+		if err != nil || pub != want[0] || own != want[1] || foreign != want[2] {
+			t.Errorf("%s: %q own=%v foreign=%v err=%v", name, pub, own, foreign, err)
+		}
+	}
+	// A vault that cannot be read is an error, never "no public key".
+	if err := os.WriteFile(filepath.Join(w.home, "vault.enc"), []byte("not a vault"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if pub, own, foreign, err := sshPairNames(s, vault.Global(), skName); err == nil || pub != "" || own || foreign {
+		t.Fatalf("unreadable vault: %q own=%v foreign=%v err=%v", pub, own, foreign, err)
 	}
 }

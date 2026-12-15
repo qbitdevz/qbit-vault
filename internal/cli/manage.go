@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
@@ -137,16 +138,15 @@ func (b *cliBackend) Manage(ctx context.Context, e broker.Envelope, r broker.Man
 	rec := en.Record
 	diff := ""
 	// The removal of an SSH key takes its public key too (S11): the dialog says
-	// so, and diff carries that name for the question only.
+	// so. pubName is that record's name, empty when nothing goes with the key.
 	pubName := ""
 	if r.Action == "remove" && isSSHKeyRecord(en.Record) {
-		names, _, err := sshPairNames(s, en.Layer, r.Name)
+		pub, own, _, err := sshPairNames(s, en.Layer, r.Name)
 		if err != nil {
 			return broker.ManageResponse{}, asRefusal(mapErr(err, r.Name))
 		}
-		if len(names) == 2 {
-			pubName = names[1]
-			diff = pubName
+		if own {
+			pubName = pub
 		}
 	}
 	if r.Action == "edit" {
@@ -190,7 +190,7 @@ func (b *cliBackend) Manage(ctx context.Context, e broker.Envelope, r broker.Man
 		audited("declined")
 		return refusal.New(refusal.UserDeclined, asked)
 	}
-	q := manageQuestion(loc, prompt.RequesterIn(loc, hostOf(e.Session), ""), r, en.Layer, to, targetExists, diff)
+	q := manageQuestion(loc, prompt.RequesterIn(loc, hostOf(e.Session), ""), r, en.Layer, to, targetExists, diff, pubName)
 	var (
 		ok         bool
 		grantScope grants.Scope // replace: the permission picked with it, if any
@@ -229,7 +229,14 @@ func (b *cliBackend) Manage(ctx context.Context, e broker.Envelope, r broker.Man
 	switch r.Action {
 	case "remove":
 		if pubName != "" {
-			_, err = s.v.RemoveManyWithGrants(en.Layer, []string{r.Name, pubName}, ed)
+			// The public key was the key's own when the question was asked; the
+			// write looks again under the lock and keeps it if it changed or
+			// went meanwhile.
+			var res vault.GrantsResult
+			res, err = s.v.RemoveManyWithGrants(en.Layer, []string{r.Name, pubName}, ed, vault.RemoveOnlyIf(pubName, isOwnPublicRecord(r.Name)))
+			if !slices.Contains(res.Removed, pubName) {
+				pubName = "" // the audit records what was done
+			}
 		} else {
 			_, err = s.v.RemoveWithGrants(en.Layer, r.Name, ed)
 		}
@@ -380,7 +387,7 @@ func applyChanges(loc i18n.Locale, rec *vault.Record, c *broker.ManageChanges) s
 	return strings.Join(parts, "; ")
 }
 
-func manageQuestion(loc i18n.Locale, who string, r broker.ManageRequest, from, to vault.Layer, targetExists bool, diff string) string {
+func manageQuestion(loc i18n.Locale, who string, r broker.ManageRequest, from, to vault.Layer, targetExists bool, diff, pubName string) string {
 	var what, note string // note: the fixed closing line of a replace question
 	switch r.Action {
 	case "move":
@@ -401,8 +408,8 @@ func manageQuestion(loc i18n.Locale, who string, r broker.ManageRequest, from, t
 		what = loc.T("what.revert", r.Name, whereText(loc, from), diff) // diff: when the previous value was replaced
 	default:
 		what = loc.T("what.remove", r.Name, whereText(loc, from))
-		if diff != "" { // an SSH key: diff is its public key's name
-			what = loc.T("what.remove_ssh", r.Name, whereText(loc, from), diff)
+		if pubName != "" { // an SSH key that takes its public key with it
+			what = loc.T("what.remove_ssh", r.Name, whereText(loc, from), pubName)
 		}
 	}
 	return loc.T("q.manage", who, what, prompt.Escape(r.Reason)) + note
