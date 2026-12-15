@@ -153,11 +153,13 @@ has_cmd() {
 # typed blind: check them once per run, before the scenario relies on them.
 ptyrun_selfcheck() {
   local rc=0
-  ptyrun --timeout 10 --prompt-timeout 2 -e 'never-printed' x -- true >/dev/null 2>&1 || rc=$?
+  ptyrun --timeout 10 --prompt-timeout 2 -e 'never-printed' x -- true >"$WORK/self" 2>&1 || rc=$?
   eq "ptyrun fails (125) when an expected prompt never appears" "$rc" 125
+  [[ $rc -eq 125 ]] || note "ptyrun said: $(snippet "$(cat "$WORK/self")")"
   rc=0
-  ptyrun --timeout 2 --prompt-timeout 30 -- sleep 30 >/dev/null 2>&1 || rc=$?
+  ptyrun --timeout 2 --prompt-timeout 30 -- sleep 30 >"$WORK/self" 2>&1 || rc=$?
   eq "ptyrun fails (124) when the whole run takes too long" "$rc" 124
+  [[ $rc -eq 124 ]] || note "ptyrun said: $(snippet "$(cat "$WORK/self")")"
 }
 has_flag() { "$BIN" "$1" --help 2>&1 </dev/null | grep -qF -- "$2"; }
 has_scope() { "$BIN" grant --help 2>&1 </dev/null | grep -qF "$1"; }
