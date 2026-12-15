@@ -177,7 +177,7 @@ func quiet() *cobra.Command {
 var contractBackends = map[string]bool{"pi-ui": true, "osascript": true, "powershell": true, "zenity": true, "kdialog": true, "tty": true}
 
 func (b *cliBackend) Info() broker.Info {
-	info := broker.Info{Streaming: true, PromptBackends: []string{}}
+	info := broker.Info{Streaming: true, PromptBackends: []string{}, SSHAgent: sshAgentOffered()}
 	if mode, err := keychain.ModeOf(b.g.Home(), keychain.Options{}); err == nil {
 		info.Keychain = string(mode)
 	}
@@ -312,7 +312,15 @@ func (b *cliBackend) execSetup(ctx context.Context, e broker.Envelope, r broker.
 	p := execPlan{command: r.Command, timeout: time.Duration(r.TimeoutMS) * time.Millisecond, shell: runner.Shell(r.Shell)}
 	seen := map[string]bool{}
 	for _, sc := range r.Secrets {
-		p.secrets = append(p.secrets, execSecret{env: sc.Name, name: sc.From, file: sc.As == broker.AsFile})
+		if sc.As == broker.AsSSHAgent {
+			if !sshAgentOffered() {
+				return nil, p, refusal.New(refusal.Internal, "").WithMessage(msgSSHAgentUnsupportedBroker).WithHint(refusal.HintBadRequest)
+			}
+			// No variable carries the key: Name is only a label.
+			p.secrets = append(p.secrets, execSecret{name: sc.From, agent: true})
+		} else {
+			p.secrets = append(p.secrets, execSecret{env: sc.Name, name: sc.From, file: sc.As == broker.AsFile})
+		}
 		if !seen[sc.From] {
 			seen[sc.From] = true
 			p.names = append(p.names, sc.From)

@@ -697,6 +697,10 @@ func TestMCPJobLeakBattery(t *testing.T) {
 		}
 		return nil
 	})
+
+	// An SSH key lent through the agent to a job: the private key text never
+	// reaches the job traffic, stderr, the audit log or the vault home.
+	t.Run("ssh agent", func(t *testing.T) { sshAgentJobLeakLeg(t) })
 }
 
 // A job can run for an hour: once its child exists, the stored values and the

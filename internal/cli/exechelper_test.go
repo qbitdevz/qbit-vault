@@ -120,6 +120,8 @@ func childMain(mode string) {
 		v := os.Getenv(arg)
 		os.Stdout.WriteString("p:" + v[:len(v)-1])
 		time.Sleep(time.Minute)
+	case "agent", "agent-hold": // talks to the SSH agent at $SSH_AUTH_SOCK (sshagent_test.go)
+		agentChildMain(mode, arg)
 	case "cat":
 		buf := make([]byte, 64)
 		n, _ := os.Stdin.Read(buf)

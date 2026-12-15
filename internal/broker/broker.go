@@ -64,6 +64,13 @@ const (
 	NextStepNotError = 1
 	// MaxSecretFiles is the most secrets of one exec that may be `as: file`.
 	MaxSecretFiles = 8
+	// SSHAgent is the capability row for `as: "ssh-agent"` in an exec secret:
+	// the key is lent through a per-command SSH agent (CONTRACT.md § SSH
+	// agent). Reported only by a backend that offers it.
+	SSHAgent = 1
+	// MaxSSHAgentKeys is the most secrets of one exec that may be
+	// `as: ssh-agent`.
+	MaxSSHAgentKeys = 8
 	// MaxRequestBytes bounds one request.
 	MaxRequestBytes = 64 << 10
 
@@ -350,6 +357,7 @@ func capabilities(info Info) any {
 		SecretFiles    int      `json:"secret_files"`
 		AllProjects    int      `json:"all_projects_scope"`
 		NextStep       int      `json:"next_step_not_error"`
+		SSHAgent       int      `json:"ssh_agent,omitempty"`
 		ExecJobs       int      `json:"exec_jobs,omitempty"`
 	}
 	pb := info.PromptBackends
@@ -358,6 +366,9 @@ func capabilities(info Info) any {
 	}
 	c := caps{OK: true, Contract: Contract, Capabilities: Capabilities, Ops: ops, Layers: layers,
 		PromptBackends: pb, FieldKinds: FieldKinds, MaxFields: MaxFields, Keychain: info.Keychain, Streaming: info.Streaming, RefusalHints: RefusalHints, DialogLocale: DialogLocale, SecretCheck: SecretCheck, ValueRevert: ValueRevert, LastUse: LastUse, SecretFiles: SecretFiles, AllProjects: AllProjectsScope, NextStep: NextStepNotError}
+	if info.SSHAgent {
+		c.SSHAgent = SSHAgent
+	}
 	if info.ExecJobs {
 		c.ExecJobs = ExecJobs
 	}
@@ -374,12 +385,16 @@ func execRequest(m fields) (ExecRequest, error) {
 		return r, invalid("secrets")
 	}
 	seen := map[string]bool{}
-	files := 0
+	files, keys := 0, 0
 	for i, s := range r.Secrets {
 		switch s.As {
 		case "", AsEnv:
 		case AsFile:
 			if files++; files > MaxSecretFiles {
+				return r, invalid("secrets")
+			}
+		case AsSSHAgent:
+			if keys++; keys > MaxSSHAgentKeys {
 				return r, invalid("secrets")
 			}
 		default:

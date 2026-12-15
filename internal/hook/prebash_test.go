@@ -63,6 +63,8 @@ var passCommands = []string{
 	"qbit-vault.exe list",
 	"/usr/local/bin/qbit-vault list",
 	"qbit-vault exec --secret A_KEY -- curl https://example.com",
+	"qbit-vault exec --ssh-agent SSH_DEPLOY_KEY -- ssh deploy@host uptime",
+	"qbit-vault --session claude:abcd1234 exec --ssh-agent SSH_DEPLOY_KEY --secret A_KEY -- git push",
 	"echo hi | qbit-vault list",
 	"npx qbit-vault list",
 	"grep qbit-vault README.md",

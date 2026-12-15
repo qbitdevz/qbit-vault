@@ -894,6 +894,10 @@ func TestExecLeakBattery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	// An SSH key lent through the agent: the private key text is the fixture
+	// (it has no TESTSECRET_ prefix, so its lines and encodings are the needles).
+	t.Run("ssh agent", func(t *testing.T) { sshAgentLeakLeg(t) })
 }
 
 // childPath is the test binary as a bare, unquoted path: cmd and pwsh

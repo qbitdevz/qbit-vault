@@ -33,11 +33,17 @@ type Host struct {
 const (
 	AsEnv  = "env"
 	AsFile = "file"
+	// AsSSHAgent lends the SSH private key From to the command through a
+	// per-command SSH agent (CONTRACT.md § SSH agent).
+	AsSSHAgent = "ssh-agent"
 )
 
 // ExecSecret injects vault secret From (default Name) as variable Name. With
 // As "file" the variable holds the path of a private temporary file that
-// holds the value; "env" or empty injects the value itself.
+// holds the value; "env" or empty injects the value itself. With As
+// "ssh-agent" From is an SSH private key and no variable carries it: the
+// command gets SSH_AUTH_SOCK, the address of an agent that signs with the key
+// for the life of the command, and Name is only a label.
 type ExecSecret struct {
 	As   string `json:"as,omitempty"`
 	Name string `json:"name"`
@@ -279,6 +285,9 @@ type Info struct {
 	Keychain       string
 	PromptBackends []string
 	Streaming      bool
+	// SSHAgent is set by a backend that offers `as: "ssh-agent"` (Linux and
+	// macOS); capabilities then reports `ssh_agent`.
+	SSHAgent bool
 	// ExecJobs is set by a backend that serves exec_start, exec_status and
 	// exec_stop (the MCP server); capabilities then reports `exec_jobs`.
 	ExecJobs bool
