@@ -162,7 +162,7 @@ func (g *globals) planExec(cmd *cobra.Command, args []string, f execFlags) (exec
 		return p, usageError{"at most 16 --secret flags"}
 	case len(f.files) > runner.MaxFiles:
 		return p, usageError{"at most 8 --secret-file flags"}
-	case len(f.agents) > maxSSHAgentKeys:
+	case len(f.agents) > runner.MaxSSHAgentKeys:
 		return p, usageError{"at most 8 --ssh-agent flags"}
 	case n+len(f.files)+len(f.agents) > maxExecSecrets && len(f.agents) > 0:
 		return p, usageError{"at most 16 --secret, --secret-file and --ssh-agent flags together"}
@@ -768,6 +768,9 @@ func (x *execRun) run(ctx context.Context) (runner.Result, error) {
 		fin.Detail = "interrupted"
 	case runErr != nil:
 		fin.Outcome = outcomeError
+	}
+	if res.SSHAgentFailed {
+		fin.Detail = strings.Trim(fin.Detail+"; "+detailSSHAgentFailed, "; ")
 	}
 	if err := x.g.auditExec(fin); err != nil {
 		_, _ = io.WriteString(x.stderr, auditWriteWarning)

@@ -48,6 +48,9 @@ type GrantsResult struct {
 	Reset   bool // grants.enc was unreadable or rolled back and treated as empty
 	// RecordID is the id of the record a ReplaceWithGrants stored.
 	RecordID string
+	// Removed and Kept are the names a RemoveManyWithGrants removed, and the
+	// ones a RemoveOnlyIf left in place.
+	Removed, Kept []string
 }
 
 // grantsCounter reads grants_writes; a missing or malformed value is 0.

@@ -177,7 +177,7 @@ func quiet() *cobra.Command {
 var contractBackends = map[string]bool{"pi-ui": true, "osascript": true, "powershell": true, "zenity": true, "kdialog": true, "tty": true}
 
 func (b *cliBackend) Info() broker.Info {
-	info := broker.Info{Streaming: true, PromptBackends: []string{}, SSHAgent: sshAgentOffered()}
+	info := broker.Info{Streaming: true, PromptBackends: []string{}, SSHAgent: sshAgentOffered(), SSHGenerate: true}
 	if mode, err := keychain.ModeOf(b.g.Home(), keychain.Options{}); err == nil {
 		info.Keychain = string(mode)
 	}
