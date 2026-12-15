@@ -4,6 +4,10 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [1.15.1] - 2026-12-15
+
+On Linux, the dialogs where you type a value show secret names with their underscores again (`OPENAI_API_KEY`, not `OPENAIAPIKEY`). The upgrade test battery now fails loudly instead of hanging and checks more.
+
 ### Fixed
 
 - On Linux with zenity, the value dialogs ("Save a secret", the passphrase and SSH key passphrase dialogs) showed names without their underscores (`OPENAI_API_KEY` read `OPENAIAPIKEY`): zenity reads the text of an entry dialog with keyboard mnemonics. The text now keeps every `_`.
