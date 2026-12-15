@@ -182,8 +182,14 @@ func readSSHSource(file string) (*sshSource, error) {
 			}
 		}
 	case err != nil:
-		src.wipe()
-		return nil, notAKey(path)
+		// An EC key with the curve written as a full domain (macOS ssh-keygen
+		// -m PKCS8) is refused by the standard parser: read it here.
+		ec, derr := parseECWithDomain(data)
+		if derr != nil {
+			src.wipe()
+			return nil, notAKey(path)
+		}
+		src.key = ec
 	default:
 		src.key = key
 	}

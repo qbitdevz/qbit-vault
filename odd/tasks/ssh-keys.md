@@ -287,3 +287,21 @@ a temporary key file on disk; an agent should ask for an SSH key exactly as it a
   (the longest idle, and only that one) and `TestAgentCapTurnsAwayTheThirtyThirdConnection` the turn-away while all are
   fresh; the goroutine test's comment now says what it checks and points to them.
 
+- L15. CI at the tip of the chain (#136) failed on macOS and Windows; Linux passed. **macOS** `TestSSHImportReadsKeysMadeByOpenSSH/ecdsa_pkcs8`:
+  cause (reproduced on Linux with `openssl ecparam -name X -param_enc explicit -genkey -noout`, alone and through `openssl pkcs8 -topk8 -nocrypt`, for
+  P-256/384/521): macOS `ssh-keygen -m PKCS8` (LibreSSL) writes the EC key with the curve as the full domain (`SpecifiedECDomain`) instead of a
+  named-curve OID, and `x509.ParsePKCS8PrivateKey` / `ParseECPrivateKey` (so `ssh.ParseRawPrivateKey`) refuse it, so `readSSHSource` answered `PATH is
+  not an SSH private key`. Fix: `internal/cli/sshexplicit.go` `parseECWithDomain`, tried only when the standard parse fails, reads a `PRIVATE KEY`
+  (id-ecPublicKey) or `EC PRIVATE KEY` block: the curve is the one whose p, a (= p-3), b, base point (uncompressed), order and cofactor (1 if present)
+  equal P-256, P-384 or P-521 exactly (a named OID of those is accepted too; anything else is refused); d comes from the inner RFC 5915 key (left-padded
+  to the curve size), `ecdsa.ParseRawPrivateKey` derives and validates the public point, and an inner public key that differs is refused. Errors carry
+  no key bytes; the decoded block, the inner key and the padded scalar are cleared. RED: `TestSSHImportReadsExplicitParameterECKeys` (3 curves x PKCS#8
+  and SEC1, made with openssl at run time, expected fingerprint read by openssl from the same key as a named curve; skipped without openssl) failed 6/6
+  with `is not an SSH private key`, exit 2; GREEN after the call in `readSSHSource`. Also `TestParseECWithDomain` (the same fixtures; skips if the standard
+  parser ever reads them), `TestParseECWithDomainRefuses` (public point changed, explicit secp256k1 in PKCS#8 and SEC1, other block type, truncated, no
+  PEM) and `TestSSHImportRefusesAnExplicitCurveItDoesNotKnow` (exit 2, file untouched). **Windows** `TestSSHAgentInheritedSockUntouchedWithoutKeys`:
+  Git Bash rewrote `/inherited/agent.sock` to `C:/Program Files/Git/inherited/agent.sock`; the inherited value is now `inherited-agent.sock` (no
+  leading slash) and the check is an exact line. `TestSSHSocketPathLimit`: `filepath.Abs` adds a drive and backslashes on Windows, so the byte counts
+  do not hold, and the agent is not offered there: it calls `skipNoAgent` (`the SSH agent is not offered on Windows`). No production change on Linux or
+  macOS. Results: `gofmt -l .` empty; `go vet ./...`, `GOOS=windows go vet ./...`, `GOOS=darwin go vet ./...` clean; `go test ./... -count=1` ok; the
+  two runner tests ran as a Windows binary from WSL: one passes, one skips. Not run: a macOS host (the fix is checked on openssl's explicit-parameter keys).
