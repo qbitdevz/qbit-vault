@@ -57,6 +57,11 @@ func TestContractConformance(t *testing.T) {
 		{"request declined", "request", `"name":"DECL","reason":"deploy the shop api now"`, w.outside, []prompttest.Answer{val("TESTSECRET_conf_d"), pick(2)}, "user_declined"},
 		{"request cooldown", "request", `"name":"DECL","reason":"deploy the shop api now"`, w.outside, nil, "rate_limited"},
 		{"request with locale", "request", `"name":"LOC_ONE","reason":"deploy the shop api now","suggested_scope":"once","locale":"es"`, w.outside, []prompttest.Answer{val("TESTSECRET_conf_loc"), pick(0)}, ""},
+		{"request generate", "request", `"name":"GEN_KEY","generate":"ssh-ed25519","reason":"deploy the shop api now","suggested_scope":"once"`, w.outside, []prompttest.Answer{pick(0)}, ""},
+		{"request generate of a stored name", "request", `"name":"GEN_KEY","generate":"ssh-ed25519","reason":"deploy the shop api now"`, w.outside, []prompttest.Answer{pick(0)}, ""},
+		{"request generate declined", "request", `"name":"GEN_DECL","generate":"ssh-ed25519","reason":"deploy the shop api now"`, w.outside, []prompttest.Answer{pick(2)}, "user_declined"},
+		{"request generate other algorithm", "request", `"name":"GEN_RSA","generate":"rsa","reason":"deploy the shop api now"`, w.outside, nil, "internal"},
+		{"request generate with fields", "request", `"fields":[{"name":"GEN_F"}],"generate":"ssh-ed25519","reason":"deploy the shop api now"`, w.outside, nil, "internal"},
 		{"manage with locale", "manage", `"action":"remove","name":"LOC_ONE","layer":"global","reason":"no longer used by anything","locale":"es-AR"`, w.outside, []prompttest.Answer{yes()}, ""},
 		{"request three words", "request", `"name":"A","reason":"need it now"`, w.outside, []prompttest.Answer{pick(0)}, ""},
 		{"request too vague", "request", `"name":"A","reason":"needed!!"`, w.outside, nil, "reason_too_vague"},
@@ -131,4 +136,55 @@ func keys(m map[string]bool) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// The wire schema states generate as the code does (S10): the one algorithm,
+// only with name; a response carries the public key and its fingerprint
+// together, in the shapes ssh-keygen prints.
+func TestSchemaRequestGenerate(t *testing.T) {
+	sch, err := conformance.Load(filepath.Join("..", "..", "contracts", "secrets-broker", "v1", "secrets-broker.v1.schema.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const cwd = "/work"
+	for name, extra := range map[string]string{
+		"ok":             `"name":"K","generate":"ssh-ed25519","reason":"deploy the shop api now"`,
+		"with the hints": `"name":"K","generate":"ssh-ed25519","reason":"deploy the shop api now","suggested_scope":"once","suggested_layer":"global"`,
+		"without":        `"name":"K","reason":"deploy the shop api now"`,
+		"fields without": `"fields":[{"name":"K"}],"reason":"deploy the shop api now"`,
+	} {
+		if err := sch.Request("request", []byte(envelope("request", cwd, extra))); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	for name, extra := range map[string]string{
+		"other algorithm": `"name":"K","generate":"rsa","reason":"deploy the shop api now"`,
+		"empty":           `"name":"K","generate":"","reason":"deploy the shop api now"`,
+		"with fields":     `"fields":[{"name":"K"}],"generate":"ssh-ed25519","reason":"deploy the shop api now"`,
+	} {
+		if err := sch.Request("request", []byte(envelope("request", cwd, extra))); err == nil {
+			t.Errorf("%s: the schema accepted it", name)
+		}
+	}
+	const refs = `"refs":[{"name":"K","ref":"secret://K","layer":"global"}],"grant":{"scope":"once","expires_at":null}`
+	const pub = `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIx1/b+sEzkWH7r5WQYr4LEODX9pWGxu5IWPfL7R2B3T K@qbit-vault`
+	const fp = `SHA256:31KgAYz7EWu5wwsfwxIs9p63uz/YbF5N5AfpZ9bBOIk`
+	// A private key's PEM header where the public line goes; built, not written
+	// out, so the source holds no private key marker.
+	privHeader := "-----BEGIN " + "OPENSSH PRIVATE KEY-----"
+	for name, tc := range map[string]struct {
+		body string
+		ok   bool
+	}{
+		"both":            {`{"ok":true,` + refs + `,"public_key":"` + pub + `","fingerprint":"` + fp + `"}`, true},
+		"neither":         {`{"ok":true,` + refs + `}`, true},
+		"key only":        {`{"ok":true,` + refs + `,"public_key":"` + pub + `"}`, false},
+		"fingerprint":     {`{"ok":true,` + refs + `,"fingerprint":"` + fp + `"}`, false},
+		"a private key":   {`{"ok":true,` + refs + `,"public_key":"` + privHeader + `","fingerprint":"` + fp + `"}`, false},
+		"bad fingerprint": {`{"ok":true,` + refs + `,"public_key":"` + pub + `","fingerprint":"MD5:aa"}`, false},
+	} {
+		if err := sch.Validate("requestRes", []byte(tc.body)); (err == nil) != tc.ok {
+			t.Errorf("%s: err=%v, want ok=%v", name, err, tc.ok)
+		}
+	}
 }

@@ -29,9 +29,9 @@ import (
 
 // ToolDescriptions are CONTRACT.md § Model-facing tool definitions, verbatim.
 var ToolDescriptions = map[string]string{
-	"secret_request":     "Ask the user for permission to use one or several named secrets (e.g. GITHUB_TOKEN, or DB_HOST, DB_USER and DB_PASSWORD together) in later commands. Ask for everything one task needs in a single call: up to 8 fields, each 'secret' (masked) or 'text' (visible, for non-secret values such as a hostname). The user will type or approve them outside the chat. You NEVER receive the values; you receive references and a grant. A name may be an alias of a stored secret (secret_list shows aliases). Give a concrete reason (what command, what for). Do not request secrets you do not need for the current task. If the user declines, do not ask again.",
+	"secret_request":     "Ask the user for permission to use one or several named secrets (e.g. GITHUB_TOKEN, or DB_HOST, DB_USER and DB_PASSWORD together) in later commands. Ask for everything one task needs in a single call: up to 8 fields, each 'secret' (masked) or 'text' (visible, for non-secret values such as a hostname). The user will type or approve them outside the chat. You NEVER receive the values; you receive references and a grant. A name may be an alias of a stored secret (secret_list shows aliases). Give a concrete reason (what command, what for). Do not request secrets you do not need for the current task. If the user declines, do not ask again. To get a new SSH key (for a server or a Git host) pass one name and generate: 'ssh-ed25519' instead of asking for a value: the vault creates the key pair, you receive only the public key and its fingerprint (never the private key), and the user installs the public key; then use the key with secret_exec as: 'ssh-agent'.",
 	"secret_list":        "List the secrets available from this directory (global ones and this project's), and the rules for what you can and cannot do with them. Values are never returned; a secret may list aliases, other names that work wherever its name does. Call this first when you need a credential.",
-	"secret_manage":      "Propose a change to a secret: remove it, edit its metadata, move it between global and this project, replace its value, or revert it to the previous value (only while secret_list shows previous_until for it). The user confirms or declines outside the chat; nothing changes without that. You never see values and you cannot grant access. The name may be an alias of a stored secret (secret_list shows aliases), except to remove it. Give a concrete reason.",
+	"secret_manage":      "Propose a change to a secret: remove it, edit its metadata, move it between global and this project, replace its value, or revert it to the previous value (only while secret_list shows previous_until for it). The user confirms or declines outside the chat; nothing changes without that. You never see values and you cannot grant access. The name may be an alias of a stored secret (secret_list shows aliases), except to remove it. Removing an SSH key also removes its public key (NAME_PUB). Give a concrete reason.",
 	"secret_check":       "Describe the values of named secrets you could use right now, without seeing them: for each, its length, whether it is empty, padded with white space, multi-line or a placeholder such as change-me, what its shape looks like (email, url, jwt, pem, uuid, hex, base64, number or text), and which of the other names in the same call hold the identical value. Call it when a service rejects a credential, with every secret the failed call used, before you propose to replace one. It returns no value and no part of one. A name may be an alias of a stored secret (secret_list shows aliases). A name without a usable grant is refused as in secret_exec, and a once grant is not spent by a check.",
 	"secret_exec_start":  "Start a shell command in the background with named secrets injected as environment variables for that process only, and return a job id as soon as it has started. Use this instead of secret_exec for anything that may take more than about 30 seconds (builds, test suites, deploys, migrations): a host may cancel a tool call that runs longer than its request timeout, 60 seconds in some, and that ends the command. It takes the same input as secret_exec (a name may be an alias of a stored secret, see secret_list) and is refused for the same reasons with the same hints; a once grant is spent when the job starts. Then call secret_exec_status with the job id and wait_ms to read the redacted output and the exit code. At most 4 jobs run at once, and every job ends when this server stops.",
 	"secret_exec_status": "Read a job started with secret_exec_start. Waits up to wait_ms (0 to 50000, default 0) and returns early when the job ends, so pass a wait_ms such as 30000 instead of polling in a loop. Returns state (running, exited, timed_out or stopped), exit_code once it ended, duration_ms, and the redacted stdout and stderr the job produced since your previous call for this job: each output is returned once, so keep what you need. A call that returns a finished state is the last one for that job; an unread result is kept for 10 minutes. Secret values are redacted as in secret_exec.",
@@ -78,6 +78,7 @@ type requestIn struct {
 	Reason         string         `json:"reason" jsonschema:"what command needs it and what for, shown to the user verbatim"`
 	SuggestedScope string         `json:"suggested_scope,omitempty" jsonschema:"once, session or project; a hint, the user chooses"`
 	SuggestedLayer string         `json:"suggested_layer,omitempty" jsonschema:"global or project; a hint, the user chooses"`
+	Generate       string         `json:"generate,omitempty" jsonschema:"ssh-ed25519 with one name: the vault makes a new SSH key pair named name (and its public key NAME_PUB) and you receive only the public key and fingerprint to install, never the private key; the user approves it in a dialog"`
 	Locale         string         `json:"locale,omitempty" jsonschema:"BCP 47 tag of the conversation language, e.g. es-ES; the dialogs the user sees are shown in it. Always send it."`
 }
 
@@ -92,7 +93,7 @@ type checkIn struct {
 
 type execIn struct {
 	Command   string              `json:"command" jsonschema:"the shell command to run"`
-	Secrets   []broker.ExecSecret `json:"secrets" jsonschema:"secrets to inject: name is the variable, from the vault secret (default name); as is env (default, the variable holds the value) or file (the variable holds the path of a private temporary file with the value, up to 8)"`
+	Secrets   []broker.ExecSecret `json:"secrets" jsonschema:"secrets to inject: name is the variable, from the vault secret (default name); as is env (default, the variable holds the value), file (the variable holds the path of a private temporary file with the value, up to 8) or ssh-agent (from is an SSH private key: the command gets SSH_AUTH_SOCK, an agent that signs with it while the command runs, so plain ssh and git work with no -i; up to 8; name is only a label; Linux and macOS)"`
 	TimeoutMS int                 `json:"timeout_ms,omitempty" jsonschema:"1000 to 3600000, default 600000"`
 	Shell     string              `json:"shell,omitempty" jsonschema:"auto, sh, bash, cmd or pwsh"`
 	Locale    string              `json:"locale,omitempty" jsonschema:"BCP 47 tag of the conversation language, e.g. es-ES; the dialogs the user sees are shown in it. Always send it."`
@@ -147,7 +148,7 @@ func execBounds(p map[string]*jsonschema.Schema) {
 	p["secrets"].Types, p["secrets"].Type = nil, "array"
 	p["secrets"].MinItems, p["secrets"].MaxItems = jsonschema.Ptr(1), jsonschema.Ptr(broker.MaxExecSecrets)
 	if it := p["secrets"].Items; it != nil && it.Properties["as"] != nil {
-		it.Properties["as"].Enum = []any{broker.AsEnv, broker.AsFile}
+		it.Properties["as"].Enum = []any{broker.AsEnv, broker.AsFile, broker.AsSSHAgent}
 	}
 	p["command"].MinLength, p["command"].MaxLength = jsonschema.Ptr(1), jsonschema.Ptr(broker.MaxCommandBytes)
 	p["timeout_ms"].Minimum, p["timeout_ms"].Maximum = jsonschema.Ptr(float64(broker.MinTimeoutMS)), jsonschema.Ptr(float64(broker.MaxTimeoutMS))
@@ -166,6 +167,7 @@ func add(srv *sdk.Server, b broker.Backend, o Options, tool, op string) {
 	case "request":
 		t.InputSchema = inputSchema[requestIn](func(p map[string]*jsonschema.Schema) {
 			p["fields"].MinItems, p["fields"].MaxItems = jsonschema.Ptr(1), jsonschema.Ptr(broker.MaxFields)
+			p["generate"].Enum = []any{broker.GenerateSSHEd25519}
 		})
 		sdk.AddTool(srv, t, handler[requestIn](b, o, op))
 	case "list":

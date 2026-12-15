@@ -32,6 +32,7 @@ func init() {
 		"row.note":          "Aviso",
 		"row.value":         "Valor",
 		"row.scope":         "Alcance",
+		"row.ssh_key":       "Llave SSH",
 		"val.all_projects":  "todos los proyectos",
 		"val.project":       "proyecto %[1]s",
 		"val.not_asked":     "%[1]s (no se vuelven a pedir)",
@@ -70,6 +71,9 @@ func init() {
 		"pass.export.again":         "Escribe de nuevo la frase de contraseña de exportación",
 		"pass.import.heading":       "Frase de contraseña de exportación",
 		"pass.import.label":         "Frase de contraseña del archivo de exportación",
+		"pass.sshkey.heading":       "Frase de contraseña de la llave SSH",
+		"pass.sshkey.label":         "Frase de contraseña de la llave SSH %[1]s",
+		"pass.sshkey.retry":         "Frase de contraseña incorrecta. Inténtalo de nuevo.",
 
 		"tty.request_title": "QBit Vault: solicitud de secreto",
 		"tty.value":         "Valor",

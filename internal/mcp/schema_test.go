@@ -180,14 +180,21 @@ func TestExecSecretsAdvertiseAndPassTheAsField(t *testing.T) {
 		if !ok {
 			t.Fatalf("%s: secrets items have no `as`: %v", tool, items)
 		}
-		if !reflect.DeepEqual(as["enum"], []any{"env", "file"}) {
+		if !reflect.DeepEqual(as["enum"], []any{"env", "file", "ssh-agent"}) {
 			t.Errorf("%s: as enum = %v", tool, as["enum"])
+		}
+		if d, _ := toolInputSchemas(t)[tool]["properties"].(map[string]any)["secrets"].(map[string]any)["description"].(string); !strings.Contains(d, "ssh-agent") || !strings.Contains(d, "SSH_AUTH_SOCK") {
+			t.Errorf("%s: the secrets description does not explain ssh-agent: %q", tool, d)
 		}
 	}
 	f := &fake{}
 	cs := connect(t, f)
 	_, _ = callJSON(t, cs, "secret_exec", map[string]any{"command": "true", "secrets": []any{map[string]any{"name": "KUBECONFIG", "from": "TESTSECRET_KUBE", "as": "file"}}})
 	if len(f.exec.Secrets) != 1 || f.exec.Secrets[0].As != "file" || f.exec.Secrets[0].From != "TESTSECRET_KUBE" {
+		t.Fatalf("exec = %+v", f.exec)
+	}
+	_, _ = callJSON(t, cs, "secret_exec", map[string]any{"command": "ssh host true", "secrets": []any{map[string]any{"name": "DEPLOY", "from": "SSH_DEPLOY_KEY", "as": "ssh-agent"}}})
+	if len(f.exec.Secrets) != 1 || f.exec.Secrets[0].As != "ssh-agent" || f.exec.Secrets[0].From != "SSH_DEPLOY_KEY" {
 		t.Fatalf("exec = %+v", f.exec)
 	}
 }

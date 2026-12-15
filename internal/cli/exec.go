@@ -68,6 +68,9 @@ type execSecret struct {
 	env, name string
 	// file: the variable holds the path of a private file with the value.
 	file bool
+	// agent: the key is lent through the per-command SSH agent; no variable
+	// carries it (env is empty) and name is the vault secret.
+	agent bool
 }
 
 // parseSecretFlag reads NAME or ENV=NAME (docs/CLI.md § Exec).
@@ -85,6 +88,7 @@ func parseSecretFlag(v string) (execSecret, bool) {
 type execFlags struct {
 	secrets []string
 	files   []string
+	agents  []string
 	timeout time.Duration
 	shell   string
 	cwd     string
@@ -104,7 +108,7 @@ type execPlan struct {
 func newExec(g *globals) *cobra.Command {
 	var f execFlags
 	cmd := &cobra.Command{
-		Use:   "exec [--session <host>:<id>] --secret [ENV=]NAME ... [--secret-file ENV=NAME ...] [--timeout 10m] [--shell auto|sh|bash|cmd|pwsh] [--cwd DIR] [--stream] -- <command...>",
+		Use:   "exec [--session <host>:<id>] --secret [ENV=]NAME ... [--secret-file ENV=NAME ...] [--ssh-agent NAME ...] [--timeout 10m] [--shell auto|sh|bash|cmd|pwsh] [--cwd DIR] [--stream] -- <command...>",
 		Short: "Run a command with granted secrets injected into that child only",
 		Long: `Run a command with granted secrets injected into that child only.
 
@@ -138,6 +142,7 @@ in and the project that applies.`,
 	fl := cmd.Flags()
 	fl.StringArrayVar(&f.secrets, "secret", nil, "secret to inject, NAME or ENV=NAME (repeatable, at most 16)")
 	fl.StringArrayVar(&f.files, "secret-file", nil, "secret to hand over as the path of a private temporary file, ENV=NAME (repeatable, at most 8; counts toward the 16)")
+	fl.StringArrayVar(&f.agents, "ssh-agent", nil, "SSH private key to lend through a per-command SSH agent, NAME (repeatable, at most 8; counts toward the 16; Linux and macOS)")
 	fl.DurationVar(&f.timeout, "timeout", 10*time.Minute, "wall-clock limit, 1s to 1h")
 	fl.StringVar(&f.shell, "shell", "auto", "auto, sh, bash, cmd or pwsh")
 	fl.StringVar(&f.cwd, "cwd", "", "working directory (default: the current one)")
@@ -149,12 +154,18 @@ in and the project that applies.`,
 func (g *globals) planExec(cmd *cobra.Command, args []string, f execFlags) (execPlan, error) {
 	var p execPlan
 	switch n := len(f.secrets); {
-	case n == 0 && len(f.files) == 0:
+	case n == 0 && len(f.files) == 0 && len(f.agents) == 0:
 		return p, usageError{"at least one --secret is required"}
+	case len(f.agents) > 0 && !sshAgentOffered():
+		return p, usageError{msgSSHAgentUnsupported}
 	case n > maxExecSecrets:
 		return p, usageError{"at most 16 --secret flags"}
 	case len(f.files) > runner.MaxFiles:
 		return p, usageError{"at most 8 --secret-file flags"}
+	case len(f.agents) > runner.MaxSSHAgentKeys:
+		return p, usageError{"at most 8 --ssh-agent flags"}
+	case n+len(f.files)+len(f.agents) > maxExecSecrets && len(f.agents) > 0:
+		return p, usageError{"at most 16 --secret, --secret-file and --ssh-agent flags together"}
 	case n+len(f.files) > maxExecSecrets:
 		return p, usageError{"at most 16 --secret and --secret-file flags together"}
 	}
@@ -196,6 +207,22 @@ func (g *globals) planExec(cmd *cobra.Command, args []string, f execFlags) (exec
 		if !seenName[s.name] {
 			seenName[s.name] = true
 			p.names = append(p.names, s.name)
+		}
+	}
+	seenAgent := map[string]bool{}
+	for _, raw := range f.agents {
+		// A key is named by its vault name alone: no variable carries it.
+		if !vault.ValidName(raw) {
+			return p, usageError{"invalid --ssh-agent: use NAME with a valid name"}
+		}
+		if seenAgent[raw] {
+			return p, usageError{"duplicate name in --ssh-agent"}
+		}
+		seenAgent[raw] = true
+		p.secrets = append(p.secrets, execSecret{name: raw, agent: true})
+		if !seenName[raw] {
+			seenName[raw] = true
+			p.names = append(p.names, raw)
 		}
 	}
 	if f.timeout < minExecTimeout || f.timeout > maxExecTimeout {
@@ -473,6 +500,9 @@ func (g *globals) prepareExec(stderr io.Writer, p execPlan) (x *execRun, err err
 	// The CLI and the broker both come through here: neither may inject a
 	// name that changes how the child starts (A4).
 	for _, sc := range p.secrets {
+		if sc.agent {
+			continue
+		}
 		if err := checkStartupEnv(sc.env); err != nil {
 			return nil, err
 		}
@@ -522,9 +552,11 @@ func (g *globals) prepareExec(stderr io.Writer, p execPlan) (x *execRun, err err
 		}
 		return x, refusal.New(refusal.Internal, "").WithMessage("dumpguard.yaml cannot be read")
 	}
-	injected := make([]string, len(p.secrets))
-	for i, sc := range p.secrets {
-		injected[i] = sc.env
+	var injected []string
+	for _, sc := range p.secrets {
+		if !sc.agent { // an agent key is in no variable
+			injected = append(injected, sc.env)
+		}
 	}
 	// cmd and pwsh quote and separate differently from POSIX, which is what
 	// Segments models: the raw text is tested as well (F1).
@@ -587,6 +619,19 @@ func (g *globals) prepareExec(stderr io.Writer, p execPlan) (x *execRun, err err
 		hostsWarning = hostsWarning || hostsOutside(p.command, e.Record.Hosts)
 	}
 
+	// 5b. An SSH key lent through the agent must be one, and its socket must
+	// fit: both are checked before anything is claimed (the refusals name
+	// the secret or say a fixed text, never a value).
+	var agentKeys []sshAgentKey
+	for _, sc := range p.secrets {
+		if sc.agent {
+			agentKeys = append(agentKeys, sshAgentKey{name: sc.name, value: byName[sc.name].Record.Value})
+		}
+	}
+	if err := checkSSHAgent(g.Home(), agentKeys); err != nil {
+		return x, err
+	}
+
 	// 6. Redactor over every injected value.
 	values := make([]secret.Secret, len(recs))
 	for i, e := range recs {
@@ -617,22 +662,35 @@ func (g *globals) prepareExec(stderr io.Writer, p execPlan) (x *execRun, err err
 		Event: audit.EventExec, Names: p.names, Layer: sharedLayer(recs), Cwd: p.dir,
 		Command: truncateUTF8(string(shown), auditCommandLimit), Outcome: outcomeStarted,
 	}
-	asFile, asEnv := map[string]bool{}, map[string]bool{}
+	// as: the ways each secret reached the command, when it was not only an
+	// environment value (env, file, ssh-agent, in that order).
+	ways := map[string][3]bool{}
 	for _, sc := range p.secrets {
-		if sc.file {
-			asFile[sc.name] = true
-		} else {
-			asEnv[sc.name] = true
+		w := ways[sc.name]
+		switch {
+		case sc.agent:
+			w[2] = true
+		case sc.file:
+			w[1] = true
+		default:
+			w[0] = true
 		}
+		ways[sc.name] = w
 	}
-	for n := range asFile {
+	for n, w := range ways {
+		if !w[1] && !w[2] {
+			continue
+		}
+		var parts []string
+		for i, name := range []string{audit.AsEnv, audit.AsFile, audit.AsSSHAgent} {
+			if w[i] {
+				parts = append(parts, name)
+			}
+		}
 		if x.rec.As == nil {
 			x.rec.As = map[string]string{}
 		}
-		x.rec.As[n] = audit.AsFile
-		if asEnv[n] {
-			x.rec.As[n] = audit.AsEnv + "," + audit.AsFile
-		}
+		x.rec.As[n] = strings.Join(parts, ",")
 	}
 	// What the caller asked for is the name of the record; the audit also says
 	// which names were aliases and of what.
@@ -655,6 +713,13 @@ func (g *globals) prepareExec(stderr io.Writer, p execPlan) (x *execRun, err err
 		Env: map[string]secret.Secret{},
 	}
 	for _, sc := range p.secrets {
+		if sc.agent {
+			if x.spec.SSHAgent == nil {
+				x.spec.SSHAgent = map[string]secret.Secret{}
+			}
+			x.spec.SSHAgent[sc.name] = byName[sc.name].Record.Value
+			continue
+		}
 		if sc.file {
 			if x.spec.Files == nil {
 				x.spec.Files = map[string]secret.Secret{}
@@ -664,7 +729,7 @@ func (g *globals) prepareExec(stderr io.Writer, p execPlan) (x *execRun, err err
 		}
 		x.spec.Env[sc.env] = byName[sc.name].Record.Value
 	}
-	if x.spec.Files != nil {
+	if x.spec.Files != nil || x.spec.SSHAgent != nil {
 		x.spec.Home = g.Home()
 	}
 	x.spec.ScrubNames = scrub
@@ -690,6 +755,7 @@ func (x *execRun) run(ctx context.Context) (runner.Result, error) {
 	fin := audit.Record{
 		Event: audit.EventExec, Names: x.p.names, Layer: x.rec.Layer, Outcome: outcomeFinished,
 		ExitCode: &res.ExitCode, Redactions: res.Redactions, CleanupFailed: res.CleanupFailed,
+		Signatures: res.Signatures,
 	}
 	ms := res.Duration.Milliseconds()
 	fin.DurationMS = &ms
@@ -702,6 +768,9 @@ func (x *execRun) run(ctx context.Context) (runner.Result, error) {
 		fin.Detail = "interrupted"
 	case runErr != nil:
 		fin.Outcome = outcomeError
+	}
+	if res.SSHAgentFailed {
+		fin.Detail = strings.Trim(fin.Detail+"; "+detailSSHAgentFailed, "; ")
 	}
 	if err := x.g.auditExec(fin); err != nil {
 		_, _ = io.WriteString(x.stderr, auditWriteWarning)

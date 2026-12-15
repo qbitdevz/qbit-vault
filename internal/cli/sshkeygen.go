@@ -50,6 +50,19 @@ type sshPair struct {
 	fingerprint string
 }
 
+// records are the two vault records of the pair: NAME (the private key, kind
+// secret) and NAME_PUB (the public line, kind text), as ssh-keygen and a
+// generation requested by an agent store them.
+func (p sshPair) records(name, pubName string) [2]vault.NamedRecord {
+	return [2]vault.NamedRecord{
+		{Name: name, Record: vault.Record{Value: p.private, Kind: "secret", Description: sshKeyDesc}},
+		{Name: pubName, Record: vault.Record{Value: secret.New(pubName, []byte(p.public)), Kind: "text", Description: sshPublicDesc(name)}},
+	}
+}
+
+// sshPublicDesc is the description of NAME_PUB, the one ssh-rm looks for.
+func sshPublicDesc(name string) string { return "SSH public key of " + name }
+
 // checkSSHComment refuses a comment that would break the one-line public key
 // or the private key's comment field. The text is never echoed.
 func checkSSHComment(c string) error {
@@ -139,32 +152,9 @@ func newSSHKeygen(g *globals) *cobra.Command {
 			}
 			// The layer, as for set: the flag, else global outside a
 			// repository, else the question.
-			var layer vault.Layer
-			switch {
-			case lf.explicit():
-				if layer, err = lf.pick(cwd); err != nil {
-					return err
-				}
-			default:
-				switch proj, perr := vault.ProjectLayer(cwd); {
-				case perr == nil:
-					ask, err := g.backend()
-					if err != nil {
-						return promptFail(err, "pass --global or --project")
-					}
-					i, err := ask.Choose(g.loc().T("q.where_live", name), layerOptions(g.loc(), proj), 0)
-					if err != nil {
-						return promptFail(err, "pass --global or --project")
-					}
-					layer = vault.Global()
-					if i == 1 {
-						layer = proj
-					}
-				case errors.Is(perr, vault.ErrNoProject):
-					layer = vault.Global()
-				default:
-					return mapErr(perr, "")
-				}
+			layer, err := g.sshLayer(lf, name, cwd)
+			if err != nil {
+				return err
 			}
 
 			s, err := g.openSession()
@@ -177,34 +167,14 @@ func newSSHKeygen(g *globals) *cobra.Command {
 			}
 			g.pullBeforeCmd(cmd, s)
 
-			// The refusal names the record that actually clashes (NAME or NAME_PUB).
-			existsOf := func(clash string) error {
-				return usageError{clash + " already exists in " + layerName(layer) + "; pass --force to replace it"}
-			}
 			// Settle every clash before generating anything; the vault checks
 			// again under its lock.
-			taken, aliasOf, err := sshNamesTaken(s, layer, name, pubName)
+			replacing, err := sshCheckClash(s, layer, name, pubName, force)
 			if err != nil {
-				return mapErr(err, name)
+				return err
 			}
-			if aliasErr := aliasOfError(aliasOf); aliasErr != nil && force {
-				return aliasErr
-			}
-			if len(taken) > 0 && !force {
-				clash := pubName
-				if slices.Contains(taken, name) {
-					clash = name
-				}
-				return existsOf(clash)
-			}
-			if len(taken) > 0 && !yes {
-				ask, err := g.backend()
-				if err != nil {
-					return orInstead(err, usageError{"confirmation required; pass --yes"})
-				}
-				loc := g.loc()
-				q := loc.T("q.ssh_replace", name, whereText(loc, layer))
-				if err := confirmChange(ask, q, usageError{"confirmation required; pass --yes"}); err != nil {
+			if replacing {
+				if err := g.sshConfirmReplace(name, layer, yes); err != nil {
 					return err
 				}
 			}
@@ -214,28 +184,13 @@ func newSSHKeygen(g *globals) *cobra.Command {
 				return err
 			}
 			defer pair.private.Wipe()
-			res, err := s.v.PutPairWithGrants(layer, [2]vault.NamedRecord{
-				{Name: name, Record: vault.Record{Value: pair.private, Kind: "secret", Description: sshKeyDesc}},
-				{Name: pubName, Record: vault.Record{Value: secret.New(pubName, []byte(pair.public)), Kind: "text", Description: "SSH public key of " + name}},
-			}, force, newGrantsEditor())
+			res, stepFailed, err := sshStore(s, layer, name, pubName, pair.records(name, pubName), force)
 			// The vault write is saved and only ending the old grants failed:
 			// the new key is real, so it is still audited and pushed, and the
 			// error says so. The old grants are inert (they are bound to the
 			// replaced records' ids, and the new records have new ones).
-			var grantsStep vault.GrantsStepError
-			stepFailed := errors.As(err, &grantsStep)
-			if err != nil && !stepFailed {
-				var ex vault.ExistsError
-				switch {
-				case errors.As(err, &ex) && ex.Alias:
-					return aliasClash(ex.Name, "")
-				case errors.Is(err, vault.ErrExists):
-					if errors.As(err, &ex) && (ex.Name == name || ex.Name == pubName) {
-						return existsOf(ex.Name)
-					}
-					return existsOf(name)
-				}
-				return mapErr(err, name)
+			if err != nil {
+				return err
 			}
 			if !followsNamingConvention(name) {
 				_, _ = fmt.Fprint(cmd.ErrOrStderr(), warnNaming)

@@ -27,6 +27,8 @@ const (
 var agentAllowed = map[string]bool{
 	"version": true, "help": true, "list": true, "describe": true,
 	"grants": true, "audit": true, "doctor": true,
+	// ssh-list prints names, types and fingerprints, never a key.
+	"ssh-list": true,
 	// session-id only prints a random label (THREAT_MODEL R20).
 	"session-id": true,
 }

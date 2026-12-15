@@ -29,15 +29,25 @@ type Host struct {
 	Version string `json:"version"`
 }
 
+// GenerateSSHEd25519 is the only value of `generate` in `request`: the vault
+// makes an Ed25519 SSH key pair (CONTRACT.md § request).
+const GenerateSSHEd25519 = "ssh-ed25519"
+
 // Values of ExecSecret.As.
 const (
 	AsEnv  = "env"
 	AsFile = "file"
+	// AsSSHAgent lends the SSH private key From to the command through a
+	// per-command SSH agent (CONTRACT.md § SSH agent).
+	AsSSHAgent = "ssh-agent"
 )
 
 // ExecSecret injects vault secret From (default Name) as variable Name. With
 // As "file" the variable holds the path of a private temporary file that
-// holds the value; "env" or empty injects the value itself.
+// holds the value; "env" or empty injects the value itself. With As
+// "ssh-agent" From is an SSH private key and no variable carries it: the
+// command gets SSH_AUTH_SOCK, the address of an agent that signs with the key
+// for the life of the command, and Name is only a label.
 type ExecSecret struct {
 	As   string `json:"as,omitempty"`
 	Name string `json:"name"`
@@ -84,10 +94,14 @@ type Field struct {
 
 // RequestRequest is a validated `request`; Fields always holds at least one
 // entry (a single `name` becomes one secret field). Single reports the
-// single-`name` form, whose response also carries `ref` and `layer`.
+// single-`name` form, whose response also carries `ref` and `layer`. Generate
+// is "" or GenerateSSHEd25519: the request is for the vault to make a new SSH
+// key named Fields[0].Name (and its public key, NAME_PUB) instead of capturing
+// a value; it is only valid with Single.
 type RequestRequest struct {
 	Fields         []Field
 	Single         bool
+	Generate       string
 	Reason         string
 	SuggestedScope string
 	SuggestedLayer string
@@ -256,13 +270,18 @@ type Ref struct {
 	Layer string `json:"layer"`
 }
 
-// RequestResponse is the `request` success payload.
+// RequestResponse is the `request` success payload. PublicKey and Fingerprint
+// are present only when the vault generated an SSH key for a `generate`
+// request: the authorized_keys line and its SHA256 fingerprint, never the
+// private key.
 type RequestResponse struct {
-	OK    bool      `json:"ok"`
-	Refs  []Ref     `json:"refs"`
-	Ref   string    `json:"ref,omitempty"`
-	Layer string    `json:"layer,omitempty"`
-	Grant GrantInfo `json:"grant"`
+	OK          bool      `json:"ok"`
+	Refs        []Ref     `json:"refs"`
+	Ref         string    `json:"ref,omitempty"`
+	Layer       string    `json:"layer,omitempty"`
+	Grant       GrantInfo `json:"grant"`
+	PublicKey   string    `json:"public_key,omitempty"`
+	Fingerprint string    `json:"fingerprint,omitempty"`
 }
 
 // ManageResponse is the `manage` success payload.
@@ -279,6 +298,12 @@ type Info struct {
 	Keychain       string
 	PromptBackends []string
 	Streaming      bool
+	// SSHAgent is set by a backend that offers `as: "ssh-agent"` (Linux and
+	// macOS); capabilities then reports `ssh_agent`.
+	SSHAgent bool
+	// SSHGenerate is set by a backend that serves `request` with `generate`;
+	// capabilities then reports `ssh_generate`.
+	SSHGenerate bool
 	// ExecJobs is set by a backend that serves exec_start, exec_status and
 	// exec_stop (the MCP server); capabilities then reports `exec_jobs`.
 	ExecJobs bool

@@ -464,3 +464,84 @@ func TestExecSecretsAsFile(t *testing.T) {
 		}
 	}
 }
+
+// as: "ssh-agent" (odd/tasks/ssh-keys.md S5): the secret is lent to the command
+// through a per-command SSH agent, its own cap of 8 next to the 8 files.
+func TestExecSecretsAsSSHAgent(t *testing.T) {
+	if AsSSHAgent != "ssh-agent" {
+		t.Fatalf("AsSSHAgent = %q", AsSSHAgent)
+	}
+	f := &fake{execRes: ExecResponse{OK: true}}
+	m := call(t, f, TransportModel, env("exec", `"command":"ssh deploy@host uptime","secrets":[{"name":"DEPLOY","from":"SSH_DEPLOY_KEY","as":"ssh-agent"},{"name":"TOKEN"}]`))
+	if m["ok"] != true {
+		t.Fatalf("m=%v", m)
+	}
+	got := f.exec.Secrets
+	if len(got) != 2 || got[0].As != AsSSHAgent || got[0].From != "SSH_DEPLOY_KEY" || got[1].As != "" {
+		t.Fatalf("secrets=%+v", got)
+	}
+	mk := func(n int, as string) string {
+		var l []string
+		for i := 0; i < n; i++ {
+			l = append(l, `{"name":"`+strings.ToUpper(strings.ReplaceAll(as, "-", "_"))+`_`+string(rune('A'+i))+`","as":"`+as+`"}`)
+		}
+		return strings.Join(l, ",")
+	}
+	// Eight keys and eight files together are within both caps.
+	both := call(t, &fake{execRes: ExecResponse{OK: true}}, TransportModel, env("exec", `"command":"x","secrets":[`+mk(8, "ssh-agent")+`,`+mk(8, "file")+`]`))
+	if both["ok"] != true {
+		t.Fatalf("8 keys + 8 files refused: %v", both)
+	}
+	cases := []string{
+		`"command":"x","secrets":[` + mk(9, "ssh-agent") + `]`,
+		`"command":"x","secrets":[{"name":"A","as":"ssh-agent"},{"name":"A","as":"ssh-agent"}]`,
+		`"command":"x","secrets":[{"name":"A","as":"ssh-agent"},{"name":"A"}]`,
+		`"command":"x","secrets":[{"name":"A","as":"SSH-AGENT"}]`,
+		`"command":"x","secrets":[{"name":"A","as":"ssh_agent"}]`,
+	}
+	for _, c := range cases {
+		f := &fake{}
+		if typ, msg := refusalOf(t, call(t, f, TransportModel, env("exec", c))); typ != "internal" || msg != "invalid request: secrets" {
+			t.Errorf("%s: %s %q", c, typ, msg)
+		}
+		if len(f.calls) != 0 {
+			t.Errorf("%s reached the backend", c)
+		}
+	}
+	// A bad vault name is invalid_name, as for every other mode.
+	if typ, _ := refusalOf(t, call(t, &fake{}, TransportModel, env("exec", `"command":"x","secrets":[{"name":"A","from":"bad name","as":"ssh-agent"}]`))); typ != "invalid_name" {
+		t.Errorf("bad from: %s", typ)
+	}
+}
+
+// sshFake is a backend whose Info says whether it offers the SSH agent and
+// exec jobs.
+type sshFake struct {
+	fake
+	ssh, jobs bool
+}
+
+func (f *sshFake) Info() Info {
+	i := f.fake.Info()
+	i.SSHAgent, i.ExecJobs = f.ssh, f.jobs
+	return i
+}
+
+// capabilities reports ssh_agent only for a backend that offers the agent
+// (Linux and macOS), after next_step_not_error and before exec_jobs.
+func TestCapabilitiesSSHAgent(t *testing.T) {
+	base := `{"ok":true,"contract":"qbit-vault.secrets-broker/v1","capabilities":"1.1","ops":["request","list","exec","manage","check","grant","revoke","capabilities"],"layers":["global","project"],"prompt_backends":["zenity","tty"],"field_kinds":["secret","text"],"max_fields":8,"keychain":"secret-service","streaming":true,"sync":false,"refusal_hints":1,"dialog_locale":1,"secret_check":1,"value_revert":1,"last_use":1,"secret_files":1,"all_projects_scope":1,"next_step_not_error":1`
+	for name, tc := range map[string]struct {
+		ssh, jobs bool
+		tail      string
+	}{
+		"agent":          {true, false, `,"ssh_agent":1}`},
+		"agent and jobs": {true, true, `,"ssh_agent":1,"exec_jobs":1}`},
+		"no agent":       {false, true, `,"exec_jobs":1}`},
+	} {
+		got := string(Handle(context.Background(), []byte(env("capabilities", "")), &sshFake{ssh: tc.ssh, jobs: tc.jobs}, TransportHost))
+		if want := base + tc.tail + "\n"; got != want {
+			t.Errorf("%s:\n got %s\nwant %s", name, got, want)
+		}
+	}
+}

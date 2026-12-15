@@ -89,6 +89,8 @@ func helperMain(mode string) {
 		_, _ = io.Copy(os.Stdout, os.Stdin)
 	case "argv": // write argv to the file named by arg
 		_ = os.WriteFile(arg, []byte(strings.Join(os.Args, "\x00")), 0o600)
+	case "agent": // talk to the agent at $SSH_AUTH_SOCK (sshagent_helper_test.go)
+		agentChild(arg)
 	case "pwd":
 		wd, _ := os.Getwd()
 		fmt.Println(wd)
