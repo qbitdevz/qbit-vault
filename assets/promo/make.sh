@@ -60,7 +60,7 @@ recording_ok() { # DIR
 }
 fail_recording() { # DIR
   echo "make.sh: recording $(basename "$1") failed. What the scenario reported:" >&2
-  sed 's/^/  /' "$1/failures.txt" 2>/dev/null >&2 || true
+  if [ -s "$1/failures.txt" ]; then sed 's/^/  /' "$1/failures.txt" >&2; else echo "  (nothing in failures.txt: the container itself failed)" >&2; fi
   echo "  (full log: $1/log.txt)" >&2
   tail -n 15 "$1/log.txt" 2>/dev/null | sed 's/^/  | /' >&2 || true
 }
