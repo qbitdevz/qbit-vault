@@ -81,3 +81,81 @@ func (v *Vault) PutPairWithGrants(layer Layer, pair [2]NamedRecord, replace bool
 	})
 	return res, err
 }
+
+// RemoveManyWithGrants removes names from layer in one locked write and drops
+// the grants of each of them and of their aliases (a grant is stored under the
+// name it was asked with). Every name must exist: otherwise ErrNotFound names
+// the first that does not and nothing changes. The grants edit is computed
+// before the vault is written, so an edit that fails (a damaged grants file, a
+// failing editor) leaves the vault and the grants as they were; only a failure
+// to save the grants after the vault was written is a GrantsStepError, and then
+// the records are gone. Nothing is kept as a previous value: that exists for a
+// replace, not a removal, as for RemoveWithGrants.
+func (v *Vault) RemoveManyWithGrants(layer Layer, names []string, ed GrantsEditor) (GrantsResult, error) {
+	if len(names) == 0 {
+		return GrantsResult{}, errors.New("vault: no names to remove")
+	}
+	seen := map[string]bool{}
+	for _, n := range names {
+		if err := checkName(n); err != nil {
+			return GrantsResult{}, err
+		}
+		if seen[n] {
+			return GrantsResult{}, errors.New("vault: a name is listed twice")
+		}
+		seen[n] = true
+	}
+	if err := checkLayer(layer); err != nil {
+		return GrantsResult{}, err
+	}
+	var res GrantsResult
+	err := v.locked(true, func() error {
+		var (
+			st      *state
+			aad     AAD
+			pending []byte // the grants body to save once the vault is saved
+		)
+		defer func() { clear(pending) }()
+		if err := v.mutateLocked(func(b *body) error {
+			recs := b.secrets(layer, false)
+			var dropFor []string
+			for _, n := range names {
+				w, ok := recs[n]
+				if !ok {
+					return withName(ErrNotFound, n)
+				}
+				dropFor = append(append(dropFor, n), w.Aliases...)
+			}
+			if ed != nil {
+				// Prepared here, saved below: a failure now writes nothing.
+				grantsBody, s, a, reset, err := v.st.loadGrants()
+				if err != nil {
+					return err
+				}
+				defer clear(grantsBody)
+				out, n, err := dropNames(ed, grantsBody, dropFor, layer.Key())
+				if err != nil {
+					return err
+				}
+				st, aad, pending = s, a, out
+				res = GrantsResult{Changed: n, Reset: reset}
+			}
+			for _, n := range names {
+				delete(recs, n)
+			}
+			b.dropEmptyProject(layer)
+			return nil
+		}); err != nil {
+			res = GrantsResult{}
+			return err
+		}
+		if pending != nil {
+			if err := v.st.saveGrants(st, aad, pending); err != nil {
+				// The records are removed; only ending their grants failed.
+				return GrantsStepError{Err: err}
+			}
+		}
+		return nil
+	})
+	return res, err
+}
