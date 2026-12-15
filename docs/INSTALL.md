@@ -34,13 +34,13 @@ What the scripts do (`scripts/install.sh`, `scripts/install.ps1`; read them befo
 
 | Variable | Effect |
 | --- | --- |
-| `QBIT_VAULT_VERSION` | Tag to install, for example `v1.0.0` |
+| `QBIT_VAULT_VERSION` | Tag to install, for example `v1.15.0` |
 | `QBIT_VAULT_RELEASES_API` | Release list to choose the newest from (default: the GitHub releases API; the tests use a local file) |
 | `QBIT_VAULT_INSTALL_DIR` | Target directory |
 | `QBIT_VAULT_NO_PATH=1` | Windows only: leave the user `PATH` unchanged |
 | `QBIT_VAULT_NO_SYNC=1` | Do not run `qbit-vault sync` after installing over a set-up vault |
 
-Pass a variable to the piped script like this: `curl -fsSL …/install.sh | QBIT_VAULT_VERSION=v1.0.0 sh`, or in PowerShell `$env:QBIT_VAULT_VERSION='v1.0.0'; irm …/install.ps1 | iex`.
+Pass a variable to the piped script like this: `curl -fsSL …/install.sh | QBIT_VAULT_VERSION=v1.15.0 sh`, or in PowerShell `$env:QBIT_VAULT_VERSION='v1.15.0'; irm …/install.ps1 | iex`.
 
 **Verifying more than the checksum.** The checksum proves the archive matches `checksums.txt` from the same release. To also prove that GitHub Actions built it from this repository, verify the provenance attestation with the GitHub CLI: `gh attestation verify qbit-vault_linux_amd64.tar.gz --repo qbitdevz/qbit-vault`. The binaries are not code-signed for macOS or Windows; a file downloaded by `curl` or PowerShell carries no quarantine flag, but if you download an archive with a browser, macOS Gatekeeper or Windows SmartScreen may warn. To also prove who published the release, install [minisign](https://jedisct1.github.io/minisign/) and let the installer verify the signature, or do it by hand: download `checksums.txt` and `checksums.txt.minisig` from the release and run `minisign -V -P <key> -m checksums.txt -x checksums.txt.minisig` with the key from `defaults/release-key.pub` (its second line). Releases before `v1.4.0` are not signed.
 
@@ -52,7 +52,7 @@ Requires Go 1.26 or newer (`go version`). No C compiler is needed.
 go install github.com/qbitdevz/qbit-vault/cmd/qbit-vault@latest
 ```
 
-`@latest` is the newest release tag (pre-release tags are used only while no stable tag exists); pin one with `@v1.0.0`. `qbit-vault version` reports the module version for a `go install` build and the commit for a checkout build.
+`@latest` is the newest release tag (pre-release tags are used only while no stable tag exists); pin one with `@v1.15.0`. `qbit-vault version` reports the module version for a `go install` build and the commit for a checkout build.
 
 From a checkout:
 
@@ -281,7 +281,7 @@ From then on every change syncs by itself, and machines that were offline catch 
 
 ## Self-update
 
-`qbit-vault update` brings an installed binary to the latest stable release; `qbit-vault update --check` only reports (`update available: v1.0.0 -> v1.1.0` or `qbit-vault v1.1.0 is up to date`). It is a user-only command: the confirmation `Update QBit Vault <current> to <latest>?` (default No) comes from the out-of-band prompt, so an agent cannot swap the binary (the pre-bash hook also denies it, and without a prompt backend it is `not_model_callable`).
+`qbit-vault update` brings an installed binary to the latest stable release; `qbit-vault update --check` only reports (`update available: v1.14.1 -> v1.15.0` or `qbit-vault v1.15.0 is up to date`). It is a user-only command: the confirmation `Update QBit Vault <current> to <latest>?` (default No) comes from the out-of-band prompt, so an agent cannot swap the binary (the pre-bash hook also denies it, and without a prompt backend it is `not_model_callable`).
 
 What it does, in order:
 

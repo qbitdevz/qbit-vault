@@ -5,11 +5,12 @@ One broker, one contract, three hosts: Claude Code, Codex and Pi / Gentle Shell.
 | Capability | Pi / Gentle Shell | Claude Code | Codex |
 | --- | --- | --- | --- |
 | `secret_request` / `secret_list` / `secret_exec` / `secret_manage` / `secret_check` tools, and `secret_exec_start` / `secret_exec_status` / `secret_exec_stop` for long commands | MCP (built, Pi ≥ 0.99); extension-registered tools (deferred) | MCP (built) | MCP (built) |
+| SSH keys: `secret_request` with `generate`, `secret_exec` with `as: "ssh-agent"` (Linux and macOS), `secret_manage` remove; `ssh-keygen`, `ssh-import`, `ssh-export` and `ssh-rm` are user-only commands | MCP (built); no extension code | MCP (built) | MCP (built) |
 | Agent rules (`policy`) known up front | `secret_list` (built); system prompt (deferred) | MCP `instructions` + `secret_list` | MCP `instructions` + `secret_list` |
 | Manual entry by the user | `qbit-vault set` in a terminal; `/vault set` (extension) | `qbit-vault set` in a terminal | same |
 | Masked capture | native dialog or terminal prompt (built); `ctx.ui.custom` inline (deferred) | native dialog | native dialog |
 | Transparent injection into the host's own shell tool | `bash` override (deferred) | `PreToolUse` rewrite (deferred; `pre-bash` today only denies user-only commands) | no (use `secret_exec`) |
-| Output redaction of the host's shell/read tools | `tool_result` hook (deferred) | `PostToolUse` hooks `post-bash` and `post-read` (built) | `PostToolUse` hook `post-bash --host codex` on `Bash` (built; the user trusts it in `/hooks`) |
+| Output redaction of the host's shell/read tools | `tool_result` handler of the extension (built, ≥ 0.2.1) | `PostToolUse` hooks `post-bash` and `post-read` (built) | `PostToolUse` hook `post-bash --host codex` on `Bash` (built; the user trusts it in `/hooks`) |
 | Paste interception | `pi.on("input")` (extension) | `UserPromptSubmit` hook `user-prompt` (built; blocks) | not available |
 | Vault dir on read deny list | none registered | `permissions.deny` Read and Edit (built) | none registered |
 | Audit widget | footer status (extension); sidebar (deferred) | none (`qbit-vault audit --tail` in a terminal) | none |
