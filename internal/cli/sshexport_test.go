@@ -395,9 +395,10 @@ func TestSSHExportHasHelp(t *testing.T) {
 	}
 }
 
-// writeFileAtomic never replaces without force, not even a file that is there
-// only when the write is finished (the early check cannot see that), sets the
-// mode, and leaves no temp file.
+// writeFileAtomic does not replace an existing file without force (the early
+// refusal), replaces it with force, sets the mode, and leaves no temp file. A
+// file that appears after the early check is the case of exportfile.Place, and
+// is tested there (TestPlaceNeverReplacesWithoutForce).
 func TestWriteFileAtomicNeverClobbersWithoutForce(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "k.pub")

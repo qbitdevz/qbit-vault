@@ -295,6 +295,12 @@ func Exists(path string) bool {
 // link falls back to a second look and a rename, which leaves a window of a
 // few instructions.
 func Place(tmp, path string, force bool) error {
+	return place(tmp, path, force, os.Link)
+}
+
+// place is Place with the link call injected, so that the fallback of a file
+// system without hard links can be exercised on one that has them.
+func place(tmp, path string, force bool, link func(oldname, newname string) error) error {
 	if force {
 		if err := os.Rename(tmp, path); err != nil {
 			_ = os.Remove(tmp)
@@ -302,7 +308,7 @@ func Place(tmp, path string, force bool) error {
 		}
 		return nil
 	}
-	err := os.Link(tmp, path)
+	err := link(tmp, path)
 	switch {
 	case err == nil:
 		_ = os.Remove(tmp)

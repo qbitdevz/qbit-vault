@@ -11,7 +11,7 @@ import (
 	"github.com/qbitdevz/qbit-vault/internal/prompt/prompttest"
 )
 
-// S10: the scope picked is the grant stored.
+// The scope the user picks in the dialog is the grant that is stored.
 func TestGenerateStoresTheChosenScope(t *testing.T) {
 	for idx, want := range []string{"once", "session"} {
 		w := newGenWorld(t)
@@ -26,7 +26,7 @@ func TestGenerateStoresTheChosenScope(t *testing.T) {
 	}
 }
 
-// S10: control, bidi and newlines of the reason are escaped.
+// Control characters, bidi overrides and newlines of the reason are escaped in the dialog.
 func TestGenerateReasonIsEscaped(t *testing.T) {
 	w := newGenWorld(t)
 	f := withBackend(t, answers(pick(0)))
@@ -41,7 +41,7 @@ func TestGenerateReasonIsEscaped(t *testing.T) {
 	}
 }
 
-// S10: a timeout is a decline.
+// A dialog that times out is a decline: nothing is stored.
 func TestGenerateTimeoutStoresNothing(t *testing.T) {
 	w := newGenWorld(t)
 	before := w.snapshot()
@@ -52,20 +52,8 @@ func TestGenerateTimeoutStoresNothing(t *testing.T) {
 	}
 }
 
-type hookFake struct {
-	*prompttest.Fake
-	fn func()
-}
-
-func (h *hookFake) ChooseGrid(p string, g prompt.Grid, o []string, d int) (int, error) {
-	if h.fn != nil {
-		h.fn()
-		h.fn = nil
-	}
-	return h.Fake.ChooseGrid(p, g, o, d)
-}
-
-// S10: a store during the dialog wins; nothing is replaced, no half pair.
+// A store made while the user answers wins: nothing is replaced and no half
+// pair is left (a retryable refusal).
 func TestGenerateNeverReplacesAConcurrentStore(t *testing.T) {
 	for name, other := range map[string][]string{
 		"keygen": {"ssh-keygen", genKey, "--global"},
@@ -75,14 +63,13 @@ func TestGenerateNeverReplacesAConcurrentStore(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			w := newGenWorld(t)
 			asTerminal(t, true)
-			h := &hookFake{Fake: answers(pick(0))}
-			h.fn = func() { w.mustRun("TESTSECRET_race\n", other...) }
-			old := newPrompt
-			newPrompt = func(*globals) (prompt.Backend, error) { return h, nil }
-			t.Cleanup(func() { newPrompt = old })
+			h := &dialogHook{Fake: answers(pick(0))}
+			h.beforeGrid = func() { w.mustRun("TESTSECRET_race\n", other...) }
+			withBackendIface(t, h)
 			code, m, out := w.broker("request", genReq(w.outside, genKey, ""))
-			if code == exitcode.OK || m["refusal"].(map[string]any)["retryable"] != true {
-				t.Fatal(out)
+			rf, _ := m["refusal"].(map[string]any)
+			if code == exitcode.OK || rf == nil || rf["retryable"] != true {
+				t.Fatalf("code=%d %s", code, out)
 			}
 			if name == "pub" {
 				if w.value(genKey+"_PUB") != "TESTSECRET_race" {
@@ -106,7 +93,7 @@ func TestGenerateNeverReplacesAConcurrentStore(t *testing.T) {
 	}
 }
 
-// S10: the generated key works with the real ssh-add, once.
+// The generated key works with the real ssh-add, once.
 func TestGeneratedKeyWorksWithRealSSHAdd(t *testing.T) {
 	skipNoAgentOS(t)
 	if _, err := exec.LookPath("ssh-add"); err != nil {
@@ -114,17 +101,21 @@ func TestGeneratedKeyWorksWithRealSSHAdd(t *testing.T) {
 	}
 	w := newGenWorld(t)
 	withBackend(t, answers(pick(0)))
-	_, m, _ := w.broker("request", genReq(w.outside, genKey, ""))
+	rcode, m, rout := w.broker("request", genReq(w.outside, genKey, ""))
+	fp, _ := m["fingerprint"].(string)
+	if rcode != exitcode.OK || fp == "" {
+		t.Fatalf("the request failed: code=%d %s", rcode, rout)
+	}
 	code, o, e := w.run("", agentArgs(brokerSession, []string{genKey}, "ssh-add -l")...)
-	if code != 0 || !strings.Contains(o, m["fingerprint"].(string)) || strings.Contains(o+e, "PRIVATE KEY") {
-		t.Fatalf("code=%d", code)
+	if code != 0 || !strings.Contains(o, fp) || strings.Contains(o+e, "PRIVATE"+" KEY") {
+		t.Fatalf("code=%d out=%q err=%q", code, o, e)
 	}
 	if code, _, _ = w.run("", agentArgs(brokerSession, []string{genKey}, "ssh-add -l")...); code == 0 {
 		t.Fatal("once grant used twice")
 	}
 }
 
-// S11: Spanish dialog; removing NAME_PUB alone keeps NAME.
+// The remove dialog is in Spanish when asked for, and removing NAME_PUB alone keeps NAME.
 func TestManageRemoveSSHSpanishAndPubAlone(t *testing.T) {
 	pinVault(t)
 	w := newWorld(t)

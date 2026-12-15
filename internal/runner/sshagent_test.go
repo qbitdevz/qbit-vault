@@ -200,13 +200,17 @@ func TestSSHAgentSocketLayoutAndEnvReplaced(t *testing.T) {
 func TestSSHAgentInheritedSockUntouchedWithoutKeys(t *testing.T) {
 	home := shortHome(t)
 	helper(t, "env", "SSH_AUTH_SOCK")
-	t.Setenv("SSH_AUTH_SOCK", "/inherited/agent.sock")
+	// No leading slash: Git Bash on Windows rewrites a value that looks like a
+	// POSIX path to a Windows one (C:/Program Files/Git/...), which would hide
+	// whether the run left the variable alone.
+	const inherited = "inherited-agent.sock"
+	t.Setenv("SSH_AUTH_SOCK", inherited)
 	// The home is passed to Run, so a run directory would be made in it if the
 	// run created one for no key.
 	sp := spec(t, map[string]secret.Secret{"QBV_A": secret.New("A", []byte(fixture))})
 	sp.Home = home
 	res, err := Run(context.Background(), sp)
-	if err != nil || !strings.Contains(res.Stdout, "SSH_AUTH_SOCK=/inherited/agent.sock") {
+	if err != nil || !strings.Contains(strings.ReplaceAll(res.Stdout, "\r\n", "\n"), "SSH_AUTH_SOCK="+inherited+"\n") {
 		t.Fatalf("err=%v out=%q", err, res.Stdout)
 	}
 	if _, err := os.Stat(filepath.Join(home, RunSubdir)); err == nil {
@@ -388,6 +392,9 @@ func TestSSHAgentValidationStartsNothing(t *testing.T) {
 }
 
 func TestSSHSocketPathLimit(t *testing.T) {
+	// On Windows filepath.Abs puts a drive and backslashes in the measured
+	// path, so the byte counts below do not hold; the agent is not offered there.
+	skipNoAgent(t)
 	// <home>/run/<32 hex>/agent is len(home)+1+3+1+32+1+5 bytes.
 	fit := strings.Repeat("h", MaxSSHSocketPath-len("/run/")-32-len("/agent"))
 	if err := CheckSSHSocketPath("/" + fit[1:]); err != nil {

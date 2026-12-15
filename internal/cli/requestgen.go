@@ -33,7 +33,13 @@ const (
 	noTTLOverride time.Duration = 0
 
 	msgGenerateNotGranted = "the SSH key could not be granted, so it was not kept; ask again"
-	detailRolledBack      = "rolled back: the grant could not be created"
+	// hintGenerateRolledBack is the fixed hint of that refusal.
+	hintGenerateRolledBack = "Nothing was stored; call secret_request again."
+	// The `detail` of the audit records of a failed grant (the cause, a
+	// refusal type, follows after "; cause: "). The rollback is an ssh-rm
+	// record by the agent; when it fails too the record is a warning.
+	detailRolledBack     = "rollback of a generated key; the grant could not be created"
+	detailRollbackFailed = "generated key stored but could not be granted or removed; run ssh-rm"
 )
 
 // publicNameTaken is the refusal of a generation whose NAME_PUB is already a
@@ -226,45 +232,73 @@ func (g *globals) generateStore(s *session, layer vault.Layer, name, pubName, re
 	return pair, nil
 }
 
-// generateGrant creates the permission the user chose, for the record that was
-// just stored in layer (found there, not by what the working directory resolves
-// the name to), through the prompt-token path of a capture. If that fails the
-// pair is rolled back, so the agent is never left with a key it was not told
-// about and cannot use: it gets a retryable refusal, and asking again starts
-// from a free name.
-func (g *globals) generateGrant(e broker.Envelope, s *session, layer vault.Layer, name, pubName string, scope grants.Scope, reason string) (grants.Grant, error) {
-	grant := func() (grants.Grant, error) {
-		en, err := findEntry(s, name, layerFlags{global: !layer.Project, project: layer.Project}, e.Cwd)
-		if err != nil {
-			return grants.Grant{}, err
-		}
-		en.Record.Value.Wipe()
-		cmd := quiet()
-		req := g.grantRequest(en.Name, layer, en.Record.ID, scope, noTTLOverride, en.Record.Sensitive)
-		hash, err := g.promptToken(cmd, s, req)
-		if err != nil {
-			return grants.Grant{}, err
-		}
-		gr, err := g.createVia(cmd, s, req, hash, "")
-		if err != nil {
-			return grants.Grant{}, err
-		}
-		g.record(io.Discard, audit.Record{Event: audit.EventPrompt, Names: []string{name}, Scope: string(scope), Outcome: "issued"})
-		return gr, nil
+// grantGeneratedStep is grantGenerated; tests replace it to make the grant
+// step fail in the ways it can (a typed refusal, a failure that also breaks
+// the rollback).
+var grantGeneratedStep = (*globals).grantGenerated
+
+// grantGenerated creates the permission the user chose, for the record that
+// was just stored in layer (found there, not by what the working directory
+// resolves the name to), through the prompt-token path of a capture.
+func (g *globals) grantGenerated(e broker.Envelope, s *session, layer vault.Layer, name string, scope grants.Scope) (grants.Grant, error) {
+	en, err := findEntry(s, name, layerFlags{global: !layer.Project, project: layer.Project}, e.Cwd)
+	if err != nil {
+		return grants.Grant{}, err
 	}
-	gr, err := grant()
+	en.Record.Value.Wipe()
+	cmd := quiet()
+	req := g.grantRequest(en.Name, layer, en.Record.ID, scope, noTTLOverride, en.Record.Sensitive)
+	hash, err := g.promptToken(cmd, s, req)
+	if err != nil {
+		return grants.Grant{}, err
+	}
+	gr, err := g.createVia(cmd, s, req, hash, "")
+	if err != nil {
+		return grants.Grant{}, err
+	}
+	g.record(io.Discard, audit.Record{Event: audit.EventPrompt, Names: []string{name}, Scope: string(scope), Outcome: "issued"})
+	return gr, nil
+}
+
+// generateGrant creates the grant for the pair that was just stored. If that
+// fails the pair is rolled back, so the agent is never left with a key it was
+// not told about and cannot use. The refusal is the grant step's own, type and
+// retryability included, so a permanent fault is not retried in a loop of
+// dialogs; a failure the step did not type is the retryable `internal`
+// refusal that says nothing was kept. Nothing is logged: the cause (its
+// refusal type, never a value) is in the detail of the audit record.
+func (g *globals) generateGrant(e broker.Envelope, s *session, layer vault.Layer, name, pubName string, scope grants.Scope, reason string) (grants.Grant, error) {
+	gr, err := grantGeneratedStep(g, e, s, layer, name, scope)
 	if err == nil {
 		return gr, nil
 	}
+	out := grantCauseRefusal(err)
+	cause := string(out.Type)
 	// One locked write removes both records. No grants editor: the grants file
 	// may be what failed, and a grant for the removed record, if one was made,
 	// is bound to its id and cannot apply to a later key of the same name.
 	if _, rerr := s.v.RemoveManyWithGrants(layer, []string{name, pubName}, nil); rerr != nil {
+		// The key is stored and not granted: say so in the audit (a warning,
+		// not a removal) and push what was stored.
+		g.record(io.Discard, audit.Record{Event: audit.EventWarning, Names: []string{name, pubName}, Layer: auditLayer(layer),
+			By: auditByAgent, Reason: reason, Detail: detailRollbackFailed + "; cause: " + cause})
+		g.pushAfter(context.Background(), stderrOf(g), s)
 		return grants.Grant{}, refusal.New(refusal.Internal, name).
 			WithMessage(name + " was stored but could not be granted or removed; ask the user to run 'qbit-vault ssh-rm " + name + "'")
 	}
 	g.record(io.Discard, audit.Record{Event: audit.EventSSHRm, Names: []string{name, pubName}, Layer: auditLayer(layer),
-		By: auditByAgent, Reason: reason, Detail: detailRolledBack})
+		By: auditByAgent, Reason: reason, Detail: detailRolledBack + "; cause: " + cause})
 	g.pushAfter(context.Background(), stderrOf(g), s)
-	return grants.Grant{}, refusal.New(refusal.Internal, "").WithMessage(msgGenerateNotGranted).WithRetryable(true)
+	return grants.Grant{}, out
+}
+
+// grantCauseRefusal is the refusal that answers a failed grant after the
+// rollback: the step's own when it is typed, else the generic retryable one.
+// A retryable answer carries the fixed hint that nothing was stored.
+func grantCauseRefusal(err error) refusal.Refusal {
+	var rf refusal.Refusal
+	if errors.As(err, &rf) {
+		return rf
+	}
+	return refusal.New(refusal.Internal, "").WithMessage(msgGenerateNotGranted).WithRetryable(true).WithHint(hintGenerateRolledBack)
 }

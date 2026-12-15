@@ -74,8 +74,11 @@ func TestSSHRmWhenTheKeyWentDuringTheDialogNamesIt(t *testing.T) {
 	if code == exitcode.OK || out != "" || !strings.Contains(errs, skName) {
 		t.Fatalf("code=%d out=%q err=%q", code, out, errs)
 	}
-	if len(w.auditEvents(audit.EventSSHRm)) != 1 {
-		t.Fatalf("the failed ssh-rm was audited: %+v", w.auditEvents(audit.EventSSHRm))
+	// The one ssh-rm record is the inner removal (the one made during the
+	// dialog); the outer ssh-rm, which found the key gone, removed nothing and
+	// is not audited. Two records would mean the failed one was audited too.
+	if recs := w.auditEvents(audit.EventSSHRm); len(recs) != 1 || strings.Join(recs[0].Names, ",") != skName+","+skPub {
+		t.Fatalf("want exactly one ssh-rm record, the inner removal of %s and %s, and none for the failed outer ssh-rm; got %+v", skName, skPub, recs)
 	}
 }
 

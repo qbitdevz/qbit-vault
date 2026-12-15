@@ -430,13 +430,19 @@ func serveConn(kr *sshKeyring, c io.ReadWriter, active func()) {
 	}
 }
 
-// agentConn is one client connection and when it last did something.
+// agentConn is one client connection and when it last did something. Times
+// are offsets from base, a time.Time with a monotonic reading, so a change of
+// the wall clock cannot make a connection look idle (or fresh).
 type agentConn struct {
 	c    net.Conn
-	last atomic.Int64 // unix nanoseconds of the last request, answer or accept
+	base time.Time
+	last atomic.Int64 // offset from base of the last request, answer or accept
 }
 
-func (c *agentConn) touch() { c.last.Store(time.Now().UnixNano()) }
+func (c *agentConn) touch() { c.last.Store(int64(time.Since(c.base))) }
+
+// idle is how long the connection has done nothing.
+func (c *agentConn) idle() time.Duration { return time.Since(c.base) - time.Duration(c.last.Load()) }
 
 // sshAgent serves a keyring on a unix socket.
 type sshAgent struct {
@@ -444,6 +450,7 @@ type sshAgent struct {
 	kr   *sshKeyring
 	path string
 	done chan struct{} // closed by stop: ends a pause in the accept loop
+	base time.Time     // monotonic origin of the connections' idle times
 	once sync.Once
 
 	mu     sync.Mutex
@@ -453,13 +460,17 @@ type sshAgent struct {
 	wg     sync.WaitGroup
 }
 
+// agentListen opens the agent's socket; a seam for tests that make the
+// listener fail.
+var agentListen = func(path string) (net.Listener, error) { return net.Listen("unix", path) }
+
 // startSSHAgent listens on <dir>/agent, owner-only, and serves kr until stop.
 func startSSHAgent(dir string, kr *sshKeyring) (*sshAgent, error) {
 	path := filepath.Join(dir, sshAgentSocket)
 	if len(path) > MaxSSHSocketPath {
 		return nil, ErrSSHSocketPath
 	}
-	ln, err := net.Listen("unix", path)
+	ln, err := agentListen(path)
 	if err != nil {
 		return nil, ErrSSHAgent
 	}
@@ -472,7 +483,7 @@ func startSSHAgent(dir string, kr *sshKeyring) (*sshAgent, error) {
 
 // serveAgent starts the accept loop on ln.
 func serveAgent(ln net.Listener, path string, kr *sshKeyring) *sshAgent {
-	a := &sshAgent{ln: ln, kr: kr, path: path, done: make(chan struct{}), conns: map[*agentConn]struct{}{}}
+	a := &sshAgent{ln: ln, kr: kr, path: path, done: make(chan struct{}), base: time.Now(), conns: map[*agentConn]struct{}{}}
 	a.wg.Add(1)
 	go a.accept()
 	return a
@@ -497,7 +508,8 @@ func passingAcceptError(err error) bool {
 // accept takes connections until the listener is closed. A failure that
 // passes is retried after a pause; any other ends the loop, and the run goes on
 // without new connections (failed says so, and the audit record of the exec
-// notes it).
+// notes it); the listener is closed and the socket removed, so new clients are
+// refused rather than left waiting.
 func (a *sshAgent) accept() {
 	defer a.wg.Done()
 	var pause time.Duration
@@ -511,6 +523,12 @@ func (a *sshAgent) accept() {
 				a.mu.Lock()
 				a.failed = !a.closed
 				a.mu.Unlock()
+				// Nobody serves the socket any more: close it, so that a
+				// client fails at once (ECONNREFUSED, or no such file) instead
+				// of waiting in the backlog of a listener that never accepts.
+				// Connections already served go on until the command ends.
+				_ = a.ln.Close()
+				_ = os.Remove(a.path)
 				return
 			}
 			pause = min(max(2*pause, acceptBackoffMin), acceptBackoffMax)
@@ -556,13 +574,13 @@ func (a *sshAgent) admit(c net.Conn) *agentConn {
 				victim = k
 			}
 		}
-		if victim == nil || time.Since(time.Unix(0, victim.last.Load())) <= agentEvictIdle {
+		if victim == nil || victim.idle() <= agentEvictIdle {
 			return nil
 		}
 		delete(a.conns, victim)
 		_ = victim.c.Close()
 	}
-	ac := &agentConn{c: c}
+	ac := &agentConn{c: c, base: a.base}
 	ac.touch()
 	a.conns[ac] = struct{}{}
 	return ac

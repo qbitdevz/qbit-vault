@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -53,4 +54,79 @@ func TestCanUnlinkInAStickyDirectory(t *testing.T) {
 	if _, err := os.Lstat(path); !os.IsNotExist(err) {
 		t.Fatalf("the file is still there: %v", err)
 	}
+}
+
+// A file that must not be wiped is left with its bytes (odd/tasks/ssh-keys.md
+// L12 H, L13 X): every refusal is decided before the first byte is written.
+func TestWipeFileLeavesTheBytesWhenItRefuses(t *testing.T) {
+	const content = "TESTSECRET_probe_key_bytes"
+	fresh := func(t *testing.T) (dir, path string) {
+		t.Helper()
+		dir = t.TempDir()
+		path = filepath.Join(dir, "key")
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return dir, path
+	}
+	same := func(t *testing.T, path string) {
+		t.Helper()
+		if b, err := os.ReadFile(path); err != nil || string(b) != content {
+			t.Fatalf("the file changed: %q %v", b, err)
+		}
+	}
+
+	t.Run("read-only file", func(t *testing.T) {
+		skipWithoutDirPermissions(t)
+		_, path := fresh(t)
+		id := idOf(t, path)
+		if err := os.Chmod(path, 0o400); err != nil {
+			t.Fatal(err)
+		}
+		if err := wipeFile(path, id); err == nil {
+			t.Fatal("a file that cannot be overwritten was wiped")
+		}
+		same(t, path)
+	})
+	t.Run("directory that does not let it go", func(t *testing.T) {
+		skipWithoutDirPermissions(t)
+		dir, path := fresh(t)
+		id := idOf(t, path)
+		if err := os.Chmod(dir, 0o500); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+		if err := wipeFile(path, id); !errors.Is(err, errNoUnlink) {
+			t.Fatalf("err = %v, want errNoUnlink", err)
+		}
+		same(t, path)
+	})
+	t.Run("path is now a link to the file", func(t *testing.T) {
+		_, path := fresh(t)
+		id := idOf(t, path)
+		moved := path + ".moved"
+		if err := os.Rename(path, moved); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(moved, path); err != nil {
+			t.Skip("symlinks are not available")
+		}
+		if err := wipeFile(path, id); err == nil {
+			t.Fatal("a link was followed and wiped")
+		}
+		same(t, moved)
+	})
+	t.Run("another hard link", func(t *testing.T) {
+		_, path := fresh(t)
+		id := idOf(t, path)
+		other := path + ".l"
+		if err := os.Link(path, other); err != nil {
+			t.Skip("hard links are not available")
+		}
+		if err := wipeFile(path, id); !errors.Is(err, errHardLinked) {
+			t.Fatalf("err = %v, want errHardLinked", err)
+		}
+		same(t, path)
+		same(t, other)
+	})
 }

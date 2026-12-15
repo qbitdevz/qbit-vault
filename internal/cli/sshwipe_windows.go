@@ -46,3 +46,7 @@ func canUnlink(path string, fi os.FileInfo) bool {
 	_ = probe.Close()
 	return os.Remove(name) == nil
 }
+
+// openNoBlock opens path for reading (Windows has no FIFO to wait on; a named
+// pipe is not a regular file and is refused by the caller before the open).
+func openNoBlock(path string) (*os.File, error) { return os.Open(path) }

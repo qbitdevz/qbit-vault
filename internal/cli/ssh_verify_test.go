@@ -37,8 +37,14 @@ func TestSSHExportForceReplacesASymlinkNotItsTarget(t *testing.T) {
 	if b, _ := os.ReadFile(target); string(b) != "keep" {
 		t.Fatal("wrote through the symlink")
 	}
-	if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink != 0 || fi.Mode().Perm() != 0o600 {
-		t.Fatalf("link not replaced by a 0600 file: %v", err)
+	fi, err := os.Lstat(link)
+	if err != nil || fi.Mode()&os.ModeSymlink != 0 {
+		t.Fatalf("link not replaced by a file: %v", err)
+	}
+	// POSIX modes only: Windows keeps the file owner-only with an ACL, tested
+	// where the export file is written (internal/perm).
+	if runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
+		t.Fatalf("mode %o, want 600", fi.Mode().Perm())
 	}
 }
 
