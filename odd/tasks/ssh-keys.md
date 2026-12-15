@@ -52,11 +52,27 @@ a temporary key file on disk; an agent should ask for an SSH key exactly as it a
   (new row: the socket is reachable by any process of the same user while the command runs, R9 class; R26 note: keys
   no longer need a file), PRD (R-EXEC-10), AGENT_INTEGRATIONS, TESTING leak battery (the private key never in any output
   of import, list, export, exec), CHANGELOG.
+- S9. `qbit-vault ssh-rm NAME [--global|--project] [--yes] [--json]`: user-only. Removes the SSH key NAME and its
+  NAME_PUB (when its description is `SSH public key of NAME`) and all their grants in one locked write, after the dialog
+  `Remove the SSH key NAME (<layer>) and its public key NAME_PUB? Servers that trust this key will stop accepting it.`
+  (`--yes` confirms; no backend and no `--yes`: `confirmation required; pass --yes`). A record that is not an SSH key:
+  `NAME is not an SSH key; use qbit-vault rm`. Audit `ssh-rm`. `ssh-list --json` also carries `public_key`.
+- S10. The agent may ask for a new SSH key (L7): `secret_request` with `"generate":"ssh-ed25519"` (and the usual name,
+  layer, reason, scope choices) opens a dialog `<agent> asks to generate the SSH key NAME (<layer>) for: <reason>`; on
+  yes the key pair is generated inside the vault exactly like `ssh-keygen` (NAME, NAME_PUB) and the grant the user chose
+  in the same dialog is stored; the response carries only `public_key` and `fingerprint`, never the private key. A name
+  that exists is refused like a capture of an existing secret. Capability `ssh_generate`.
+- S11. `secret_manage` remove of an SSH key (L7) removes NAME_PUB too (same rule as S9) and its dialog says so; any
+  other record is removed as before.
+- S12. The agent never exports a private key (L7): `ssh-export --private` stays user-only and no MCP tool returns or
+  writes private key material, encrypted or not.
 
 ## Tasks
 
 - T1. S5 (agent mode) + S6/S7 for `exec`/skill. Risk: item 2. Commit: pending (built and verified in L7; the worker does not commit).
 - T2. S1, S2, S3, S4 (import, list, export) + S6 for them. Risk: item 2. Commit: pending.
+- T2b. S9 (ssh-rm), `public_key` in ssh-list. Commit: pending.
+- T4. S10, S11 (agent asks to generate / remove an SSH key), after T1. Risk: item 2. Commit: pending.
 - T3. S8 docs completion, full suite, PRs. Commit: pending.
 
 ## Log
@@ -107,3 +123,6 @@ a temporary key file on disk; an agent should ask for an SSH key exactly as it a
   Commit: not made by the worker (it may not run git add/commit); slices for the parent: (1) `internal/runner`; (2)
   `internal/broker`, `internal/audit`, `internal/mcp`, the schema; (3) `internal/cli`, `internal/hook`; (4) SKILL.md,
   docs, CONTRACT.md, CHANGELOG, this file.
+- L7. User: "agregar no? borrar pidiendo confirmacion tampoco? extraer o exportar con el criterio anterior tampoco?"
+  Parent proposal: user-side add/delete/export; agent asks to generate (receives only the public key), asks to delete
+  through secret_manage with a dialog, sees the public key, never exports the private key. User chose "Sí, todo".
