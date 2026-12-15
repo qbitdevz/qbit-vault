@@ -3,12 +3,16 @@
 # `qbit-vault mcp` over stdio as an MCP client (e2e/mcpclient) and sends the
 # calls of /promo/desktop/agent/NAME.json one by one, printing what the agent
 # gets back. A secret value never comes back: that is the point.
+# It exits non-zero when a call fails, comes back empty or unreadable, or is refused
+# (the recording script reads the exit status of every command; the demo has no refusals).
 set -u
-f=/promo/desktop/agent/${1:?name}.${QV_AGENT_LOCALE%%-*}.json
+loc=${QV_AGENT_LOCALE:-en-US}
+f=/promo/desktop/agent/${1:?name}.${loc%%-*}.json
 export QBIT_VAULT_SESSION=claude:promo0001
-loc=${QV_AGENT_LOCALE:-en}
-n=$(jq length "$f")
+n=$(jq length "$f") || { echo "agent: cannot read $f" >&2; exit 2; }
 c() { printf '\033[%sm' "$1"; }
+step_file=/tmp/agent-step.json err_file=/tmp/agent-step.err
+rc=0
 for i in $(seq 0 $((n - 1))); do
   step=$(jq -c --arg loc "$loc" ".[$i] | .arguments.locale = \$loc" "$f")
   tool=$(jq -r .name <<<"$step")
@@ -18,14 +22,26 @@ for i in $(seq 0 $((n - 1))); do
     *)              what= ;;
   esac
   printf '%b→ %s%b %s\n' "$(c '1;36')" "$tool" "$(c 0)" "$what"
-  out=$(echo "[$step]" >/tmp/agent-step.json; mcpclient /tmp/agent-step.json 2>/dev/null)
-  jq -r '
+  echo "[$step]" >"$step_file"
+  out=$(mcpclient "$step_file" 2>"$err_file"); st=$?
+  if [ "$st" -ne 0 ] || [ -z "$out" ]; then
+    echo "agent: $tool failed: mcpclient exit $st$([ -z "$out" ] && echo ', no output')" >&2
+    sed 's/^/agent: mcpclient: /' "$err_file" >&2
+    rc=1; continue
+  fi
+  shown=$(jq -r '
     (.result.content[0].text | fromjson) as $r
     | if $r.ok then
         ( if $r.public_key then "public key  " + $r.public_key + "\nfingerprint " + $r.fingerprint
           elif $r.stdout then "exit " + ($r.exit_code|tostring) + "  " + ($r.stdout | rtrimstr("\n"))
           elif $r.grant then "granted (" + $r.grant.scope + ")"
           else "ok" end )
-      else "refused: " + $r.refusal.type end' <<<"$out" \
-    | sed -e "s/\[REDACTED:[A-Z0-9_]*\]/$(c '1;32')&$(c 0)/" -e "s/^/$(c 90)←$(c 0) /"
+      else "refused: " + $r.refusal.type end' <<<"$out") || { echo "agent: $tool: the answer is not what the tool contract says" >&2; rc=1; continue; }
+  if [ -z "$shown" ]; then echo "agent: $tool: nothing to show" >&2; rc=1; continue; fi
+  printf '%s\n' "$shown" | sed -e "s/\[REDACTED:[A-Z0-9_]*\]/$(c '1;32')&$(c 0)/" -e "s/^/$(c 90)←$(c 0) /"
+  case $shown in
+    refused:*) echo "agent: $tool was refused" >&2; rc=1 ;;
+    "exit "[1-9]*) echo "agent: the command of $tool exited with an error" >&2; rc=1 ;;
+  esac
 done
+exit $rc
