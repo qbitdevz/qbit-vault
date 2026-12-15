@@ -4,20 +4,36 @@
 #   bash e2e/upgrade-test.sh
 #
 # For each published release in FROM (default v1.0.0 v1.4.1 v1.8.3 v1.10.2
-# v1.13.0 v1.14.1) and each way of upgrading in MODES (default `replace`: swap
-# the binary and run `sync`, what `qbit-vault update` does; and `installer`:
-# scripts/install.sh of this tree over the old install), one fresh container
-# installs that release with its own install.sh from GitHub, builds a user
-# (passphrase vault, secrets, grants of every scope the release has, an alias,
-# host configs that hold other tools' entries), upgrades to the code of this
-# tree and asserts nothing stale or conflicting is left: e2e/upgrade/scenario.sh.
+# v1.13.0 v1.14.1) and each way of upgrading in MODES (default: all eight, below),
+# one fresh container installs that release with its own install.sh from GitHub,
+# builds a user (passphrase vault, secrets, grants of every scope the release
+# has, an alias, host configs that hold other tools' entries), upgrades to the
+# code of this tree and asserts nothing stale or conflicting is left:
+# e2e/upgrade/scenario.sh (its header describes each mode in detail).
+#
+#   replace     swap the binary and run `sync` (what `qbit-vault update` does)
+#   installer   scripts/install.sh of this tree over the old install
+#   moved       the new binary lands in another directory than the old one
+#   shadowed    the old binary stays first on PATH in a read-only directory
+#   customhome  the vault lives in a custom QBIT_VAULT_HOME
+#   bare        host directories exist but hold no config of the user's
+#   keychain    the master key lives in the OS keychain (a session bus with
+#               gnome-keyring) instead of a passphrase
+#   nosync      swap the binary, never run `sync`, then `uninstall`
 #
 # Needs Docker and network (the old releases are downloaded inside the
-# containers; nothing is mounted from the host). Environment:
-#   QBV_UPGRADE_FROM   space-separated tags to upgrade from
-#   QBV_UPGRADE_MODES  `replace`, `installer`, `moved`, `shadowed`, `customhome`, `bare`, `keychain`, `nosync` (default: all eight)
-#   QBV_UPGRADE_JOBS   containers at once (default 3)
-#   QBV_UPGRADE_TO     version stamped on the current build (default v1.15.0)
+# containers; nothing is mounted from the host). The image and every container
+# are linux/amd64 (the release-like archive is named for that arch; on another
+# host Docker emulates it). Environment:
+#   QBV_UPGRADE_FROM         space-separated tags to upgrade from
+#   QBV_UPGRADE_MODES        any of the modes above (default: all eight)
+#   QBV_UPGRADE_JOBS         containers at once (default 3)
+#   QBV_UPGRADE_TO           version stamped on the current build (default v1.15.0)
+#   QBV_UPGRADE_RUN_TIMEOUT  seconds one container may run before it is killed and
+#                            reported as failed (default 1200; 0 = no limit)
+#   QBV_UPGRADE_IMAGE, QBV_UPGRADE_PREFIX  image tag and container name prefix
+#                            (default qbit-vault-e2e-upgrade:local, qbv-e2e-upgrade;
+#                            change them to run two batteries on one Docker host)
 # Prints PASS or FAIL per check inside each run, a summary line per run, exits
 # non-zero on any failure, and always removes its containers and image.
 set -euo pipefail
@@ -26,8 +42,10 @@ set -euo pipefail
 export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
 
 cd "$(dirname "$0")/.."
-IMAGE=qbit-vault-e2e-upgrade:local
-PREFIX=qbv-e2e-upgrade
+IMAGE=${QBV_UPGRADE_IMAGE:-qbit-vault-e2e-upgrade:local}
+PREFIX=${QBV_UPGRADE_PREFIX:-qbv-e2e-upgrade}
+PLATFORM=linux/amd64
+RUN_TIMEOUT=${QBV_UPGRADE_RUN_TIMEOUT:-1200}
 FROM=${QBV_UPGRADE_FROM:-"v1.0.0 v1.4.1 v1.8.3 v1.10.2 v1.13.0 v1.14.1"}
 MODES=${QBV_UPGRADE_MODES:-"replace installer moved shadowed customhome bare keychain nosync"}
 JOBS=${QBV_UPGRADE_JOBS:-3}
@@ -45,7 +63,7 @@ teardown() {
 trap teardown EXIT
 
 printf '== build the image (current tree as %s from %s, clean machine, no qbit-vault in it)\n' "$TO" "$COMMIT"
-if ! docker build -q -t "$IMAGE" --build-arg "TO_VERSION=$TO" --build-arg "TO_COMMIT=$COMMIT" -f e2e/upgrade/Dockerfile . >"$WORK/build.log" 2>&1; then
+if ! docker build -q --platform "$PLATFORM" -t "$IMAGE" --build-arg "TO_VERSION=$TO" --build-arg "TO_COMMIT=$COMMIT" -f e2e/upgrade/Dockerfile . >"$WORK/build.log" 2>&1; then
   printf 'FAIL  image build\n      %s\n' "$(tail -n 15 "$WORK/build.log" | tr '\n' ' ')"
   printf '\n0 passed, 1 failed\nFAIL: upgrade e2e battery\n'
   exit 1
@@ -57,10 +75,20 @@ for v in $FROM; do
   for m in $MODES; do runs+=("$v:$m"); done
 done
 
+# One container, with an overall time limit: a hung download, prompt or server
+# is killed (the container too, by name) and the run is reported as failed with
+# its output so far, instead of holding the battery forever.
 run_one() { # run_one FROM:MODE
-  local v=${1%%:*} m=${1##*:}
-  docker run --rm --init --name "$PREFIX-$v-$m" --cap-drop ALL --security-opt no-new-privileges:true \
-    -e "QBV_UPGRADE_TO=$TO" "$IMAGE" "$v" "$m" >"$WORK/$v-$m.log" 2>&1 || true
+  local v=${1%%:*} m=${1##*:} name rc=0
+  name="$PREFIX-$v-$m"
+  local limit=()
+  if ((RUN_TIMEOUT > 0)) && command -v timeout >/dev/null 2>&1; then limit=(timeout -k 15 "$RUN_TIMEOUT"); fi
+  ${limit[@]+"${limit[@]}"} docker run --rm --init --platform "$PLATFORM" --name "$name" --cap-drop ALL --security-opt no-new-privileges:true \
+    -e "QBV_UPGRADE_TO=$TO" "$IMAGE" "$v" "$m" >"$WORK/$v-$m.log" 2>&1 || rc=$?
+  if [[ $rc -eq 124 || $rc -eq 137 ]]; then
+    docker rm -f "$name" >/dev/null 2>&1 || true
+    printf '\nFAIL  run killed after %ss (QBV_UPGRADE_RUN_TIMEOUT)\n' "$RUN_TIMEOUT" >>"$WORK/$v-$m.log"
+  fi
 }
 
 pids=()

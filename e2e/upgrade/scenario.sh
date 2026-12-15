@@ -29,6 +29,10 @@
 # the user's data intact. Prints PASS or FAIL per check and "N passed, M failed";
 # exits non-zero on any failure. Values are TESTSECRET_ fixtures and never
 # printed: values are compared by SHA-256, computed inside an exec child.
+#
+# Prompts are answered the way a person does: ptyrun types an answer only after
+# the prompt it belongs to has appeared (the P_* patterns below), and fails with
+# the name of the missing prompt when it does not.
 set -uo pipefail
 
 FROM=${1:?usage: upgrade-scenario FROM_VERSION replace|installer|moved|shadowed|customhome|bare|keychain|nosync}
@@ -100,16 +104,35 @@ run() {
   ERR=$(cat "$WORK/e")
   cat "$WORK/o" "$WORK/e" >>"$LOG"
 }
-# pty ANSWER... -- CMD...: the command on a terminal (a user at a keyboard), answers typed in order.
+# The prompts a person waits for (regular expressions; the text is the same in every release since v1.0.0).
+P_PASS='Vault passphrase'              # init, rekey, unlock
+P_AGAIN='Type the .*passphrase again'   # init and export ask twice
+P_EXPORT='(Export passphrase|Passphrase of the export file)' # export, import --from-export
+P_YN='\[y/N\]'                          # grant, uninstall, revert: a yes/no question
+# inside DIR CMD...: CMD run in DIR, in this shell (a ( cd ... ) subshell would lose RC, OUT and ERR of pty and run).
+inside() {
+  local d=$1 rc
+  shift
+  pushd "$d" >/dev/null || return 1
+  "$@"
+  rc=$?
+  popd >/dev/null || true
+  return $rc
+}
+# pty [PROMPT ANSWER]... -- CMD...: the command on a terminal (a user at a keyboard); each ANSWER is typed
+# only after its PROMPT (a regex) has appeared, in order. A prompt that never shows fails the run and names it
+# (RC 125), an answer the command never asked for too: nothing is typed on silence.
 pty() {
   local a=()
-  while [[ $1 != -- ]]; do a+=(-a "$1"); shift; done
+  while [[ $1 != -- ]]; do a+=(-e "$1" "$2"); shift 2; done
   shift
   RC=0
-  ptyrun --timeout 90 "${a[@]}" -- "$@" >"$WORK/o" 2>"$WORK/e" || RC=$?
+  ptyrun --timeout 90 --prompt-timeout 30 ${a[@]+"${a[@]}"} -- "$@" >"$WORK/o" 2>"$WORK/e" || RC=$?
   OUT=$(cat "$WORK/o")
   ERR=$(cat "$WORK/e")
   cat "$WORK/o" "$WORK/e" >>"$LOG"
+  # ptyrun's own failures (a prompt that never showed, a timeout) name the prompt: say so where the run is read
+  if [[ $RC -eq 124 || $RC -eq 125 ]]; then printf '      %s\n' "$(snippet "$ERR")"; fi
 }
 # has_flag CMD FLAG / has_cmd CMD: what this version of qbit-vault supports.
 has_cmd() { "$BIN" "$1" --help 2>&1 </dev/null | grep -q "^Usage:" && ! "$BIN" "$1" --help 2>&1 </dev/null | grep -q "^  qbit-vault \[command\]"; }
@@ -123,7 +146,7 @@ fixhash() { printf '%s' "$(fixture "$1")" | sha256sum | cut -d' ' -f1; }
 setsecret() {
   local n=$1 layer=$2
   shift 2
-  (cd "$PROJ" && V=$(fixture "$n") pty y -- sh -c "printf %s \"\$V\" | \"$BIN\" set $n --$layer --stdin $*")
+  V=$(fixture "$n") inside "$PROJ" pty -- sh -c "printf %s \"\$V\" | \"$BIN\" set $n --$layer --stdin $*"
   [[ $RC -eq 0 ]] || fail "setup: set $n --$layer" "exit $RC: $(snippet "$OUT")"
 }
 # grantsecret NAME LAYER SCOPE [SESSION]: the user confirms on the terminal.
@@ -131,7 +154,7 @@ grantsecret() {
   local n=$1 layer=$2 scope=$3 sess=${4:-}
   local s=()
   [[ -n $sess ]] && s=(--session "$sess")
-  (cd "$PROJ" && pty y -- "$BIN" "${s[@]}" grant "$n" --"$layer" --scope "$scope")
+  inside "$PROJ" pty "$P_YN" y -- "$BIN" ${s[@]+"${s[@]}"} grant "$n" --"$layer" --scope "$scope"
   [[ $RC -eq 0 ]] || fail "setup: grant $n $scope" "exit $RC: $(snippet "$OUT")"
 }
 # xhash SESSION NAME [ENVNAME]: SHA-256 of the value as an exec child sees it, from the project.
@@ -203,13 +226,13 @@ if [[ $BARE -eq 1 ]]; then pass "host directories exist and hold no config yet (
 # ---------------------------------------------------------------- step 2: install the old release
 
 step "2. install $FROM from its GitHub release with that release's own install.sh"
-if ! curl -fsSL "$RELEASE_URL/$FROM/install.sh" -o "$WORK/install-old.sh" 2>>"$LOG"; then
+if ! curl -fsSL --max-time 120 --retry 2 "$RELEASE_URL/$FROM/install.sh" -o "$WORK/install-old.sh" 2>>"$LOG"; then
   fail "download the install.sh of $FROM" "curl failed"
   printf '\n%d passed, %d failed\n' "$PASSES" "$FAILS"
   exit 1
 fi
 RC=0
-QBIT_VAULT_VERSION=$FROM QBIT_VAULT_INSTALL_DIR=$INSTALL_DIR QBIT_VAULT_RELEASE_URL=$RELEASE_URL PATH=/opt/minisign:$PATH sh "$WORK/install-old.sh" >"$WORK/o" 2>"$WORK/e" || RC=$?
+QBIT_VAULT_VERSION=$FROM QBIT_VAULT_INSTALL_DIR=$INSTALL_DIR QBIT_VAULT_RELEASE_URL=$RELEASE_URL PATH=/opt/minisign:$PATH timeout 300 sh "$WORK/install-old.sh" >"$WORK/o" 2>"$WORK/e" || RC=$?
 cat "$WORK/o" "$WORK/e" >>"$LOG"
 [[ $RC -eq 0 ]] && pass "install.sh of $FROM exits 0 ($(tail -n 1 "$WORK/o" | cut -c1-80))" || fail "install.sh of $FROM exits 0" "$(snippet "$(cat "$WORK/e")")"
 run "$BIN" version
@@ -223,7 +246,7 @@ if [[ $MODE == keychain ]]; then
   pty -- "$BIN" init
   [[ $RC -eq 0 ]] && pass "init exits 0 (master key in the OS keychain)" || fail "init exits 0" "$(snippet "$OUT")"
 else
-  pty "$PASSPHRASE" "$PASSPHRASE" -- "$BIN" init --passphrase
+  pty "$P_PASS" "$PASSPHRASE" "$P_AGAIN" "$PASSPHRASE" -- "$BIN" init --passphrase
   [[ $RC -eq 0 ]] && pass "init --passphrase exits 0" || fail "init --passphrase exits 0" "$(snippet "$OUT")"
 fi
 for h in claude-code codex pi; do
@@ -263,16 +286,16 @@ grantsecret DEPLOY_SESSION_KEY global session "$SESS"
 grantsecret ONE_SHOT_TOKEN global once "$SESS"
 [[ $HAS_ALL -eq 1 ]] && grantsecret ALLPROJ_TOKEN global all_projects
 if [[ $HAS_ALIAS -eq 1 ]]; then
-  (cd "$PROJ" && pty -- "$BIN" alias GITHUB_TOKEN GH_TOKEN --global)
+  inside "$PROJ" pty -- "$BIN" alias GITHUB_TOKEN GH_TOKEN --global
   [[ $RC -eq 0 ]] && pass "alias GH_TOKEN -> GITHUB_TOKEN" || fail "alias GH_TOKEN" "$(snippet "$OUT")"
 fi
 # the project secrets of this repository belong to it; a second repository gets its own layer
 mkdir -p "$HOME/proj2" && (cd "$HOME/proj2" && git init -q . && git remote add origin git@github.com:acme/other.git)
-(cd "$HOME/proj2" && V=$(fixture OTHER_PROJ_KEY) pty y -- sh -c "printf %s \"\$V\" | \"$BIN\" set OTHER_PROJ_KEY --project --stdin")
+V=$(fixture OTHER_PROJ_KEY) inside "$HOME/proj2" pty -- sh -c "printf %s \"\$V\" | \"$BIN\" set OTHER_PROJ_KEY --project --stdin"
 [[ $RC -eq 0 ]] && pass "a second repository has its own project secret" || fail "second repository secret" "$(snippet "$OUT")"
 
 # the master key is rotated once: older backups are sealed under a retired key, which keys/retired.enc keeps
-pty "$PASSPHRASE" -- "$BIN" rekey
+if [[ $MODE == keychain ]]; then pty -- "$BIN" rekey; else pty "$P_PASS" "$PASSPHRASE" -- "$BIN" rekey; fi # the OS keychain holds the key: no passphrase to ask
 [[ $RC -eq 0 ]] && pass "rekey rotated the master key (keys/retired.enc: $([[ -f $VAULT/keys/retired.enc ]] && echo present || echo absent))" || fail "rekey" "exit $RC: $(snippet "$OUT")"
 # the user's own dump-guard rule (docs/STORAGE.md: dumpguard.yaml extends the guard, nothing removes it)
 printf 'format: qbit-vault-dumpguard/1\npatterns:\n  - '"'"'^my-dump-tool(\\s|$)'"'"'\n' >"$VAULT/dumpguard.yaml"
@@ -293,7 +316,7 @@ eq "before: DEPLOY_SESSION_KEY value hash (session grant)" "$(xhash "$SESS" DEPL
 step "4. the before state: list, grants, host files, vault home inventory, audit, receipts"
 # a backup the user keeps: the encrypted export file the OLD version writes (docs/INSTALL.md § Backup without a server)
 EXPORT_PASS=TESTSECRET_export_passphrase_9d2e41
-pty "$EXPORT_PASS" "$EXPORT_PASS" -- "$BIN" export "$WORK/old.qvx"
+pty "$P_EXPORT" "$EXPORT_PASS" "$P_AGAIN" "$EXPORT_PASS" -- "$BIN" export "$WORK/old.qvx"
 [[ $RC -eq 0 && -s $WORK/old.qvx ]] && pass "before: export wrote an encrypted file ($(stat -c %s "$WORK/old.qvx") bytes)" || fail "before: export" "exit $RC: $(snippet "$OUT")"
 mkdir -p "$WORK/before"
 if [[ $HAS_LAYERFLAG -eq 1 ]]; then (cd "$PROJ" && "$BIN" --json list --layer all >"$WORK/before/list.json" 2>>"$LOG"); else (cd "$PROJ" && "$BIN" --json list >"$WORK/before/list.json" 2>>"$LOG"); fi
@@ -336,7 +359,7 @@ between_swap_and_sync() {
 
 uninstall_and_check() {
 step "11. uninstall after the upgrade restores what the user had and leaves nothing of qbit-vault"
-pty y -- "$BIN" uninstall
+pty "$P_YN" y -- "$BIN" uninstall
 [[ $RC -eq 0 ]] && pass "uninstall exits 0" || fail "uninstall exits 0" "exit $RC: $(snippet "$OUT")"
 LEFTQ=$(grep -rlE 'qbit-vault' "$HOME/.claude.json" "$HOME/.claude/settings.json" "$HOME/.codex" "$HOME/.pi" "$HOME/.agents" "$HOME/.claude/skills" 2>/dev/null || true)
 [[ -z $LEFTQ ]] && pass "no file of any host mentions qbit-vault any more" || fail "no file of any host mentions qbit-vault" "$LEFTQ"
@@ -450,7 +473,7 @@ eq "doctor --json: every check ok" "$(jq -r '[.checks[] | select(.status != "ok"
 run "$BIN" --json list
 if [[ $RC -ne 0 ]]; then
   note "the passphrase cache of $FROM is not read by $TO: unlocking once ($(jq -r '.error.code // .refusal.type' <<<"$OUT" 2>/dev/null))"
-  pty "$PASSPHRASE" -- "$BIN" unlock
+  pty "$P_PASS" "$PASSPHRASE" -- "$BIN" unlock
   [[ $RC -eq 0 ]] && pass "unlock with the same passphrase works" || fail "unlock with the same passphrase" "$(snippet "$OUT")"
 else
   pass "the unlock cache of $FROM is still honoured (no passphrase asked)"
@@ -590,8 +613,9 @@ fi
 FRESH_VAULT=$FRESH_HOME/.qbit-vault
 [[ $CUSTOM_HOME -eq 1 ]] && FRESH_VAULT=$FRESH_HOME/vaults/main && mkdir -p "$FRESH_HOME/vaults"
 INITFLAG=--passphrase
-[[ $MODE == keychain ]] && INITFLAG=
-(cd "$FRESH_HOME" && ptyrun --timeout 60 -a "$PASSPHRASE" -a "$PASSPHRASE" -- env "HOME=$FRESH_HOME" ${QBIT_VAULT_HOME:+"QBIT_VAULT_HOME=$FRESH_VAULT"} "$BIN" init $INITFLAG >"$WORK/fresh-init.out" 2>&1)
+FRESH_ANSWERS=(-e "$P_PASS" "$PASSPHRASE" -e "$P_AGAIN" "$PASSPHRASE")
+if [[ $MODE == keychain ]]; then INITFLAG='' FRESH_ANSWERS=(); fi
+(cd "$FRESH_HOME" && ptyrun --timeout 60 ${FRESH_ANSWERS[@]+"${FRESH_ANSWERS[@]}"} -- env "HOME=$FRESH_HOME" ${QBIT_VAULT_HOME:+"QBIT_VAULT_HOME=$FRESH_VAULT"} "$BIN" init $INITFLAG >"$WORK/fresh-init.out" 2>&1)
 [[ $? -eq 0 ]] && pass "a fresh $TO init in a clean home (the reference)" || fail "a fresh $TO init" "$(snippet "$(cat "$WORK/fresh-init.out")")"
 norm() { sed "s#$FRESH_HOME#$HOME_REAL#g" "$1"; }
 jnorm() { sed "s#$FRESH_HOME#$HOME_REAL#g" "$1" | jq -S 'walk(if type == "array" then sort_by(tojson) else . end)'; }
@@ -672,14 +696,14 @@ while IFS= read -r p; do [[ -z $p ]] && continue; [[ -e $p ]] || MISS+="$p "; do
 eq "...and the vault keeps at most 20 snapshots of its own" "$([[ $(find "$VAULT/backups" -mindepth 1 -maxdepth 1 -type d -exec sh -c 'for d; do [ -z "$(find "$d" -mindepth 1 -type d | head -n1)" ] && echo x; done' sh {} + | wc -l) -le 20 ]] && echo ok || echo more)" ok
 ssh-keygen -q -t ed25519 -N '' -C upgrade-test -f "$WORK/id_upg" >/dev/null 2>&1
 PUB=$(cut -d' ' -f1,2 "$WORK/id_upg.pub")
-(cd "$PROJ" && pty -- "$BIN" ssh-import UPG_SSH_KEY --file "$WORK/id_upg" --global --yes)
+inside "$PROJ" pty -- "$BIN" ssh-import UPG_SSH_KEY --file "$WORK/id_upg" --global --yes
 [[ $RC -eq 0 ]] && pass "ssh-import of a key made after the upgrade" || fail "ssh-import" "exit $RC: $(snippet "$OUT")"
 grantsecret UPG_SSH_KEY global session "$SESS"
 RC=0
 J=$(cd "$PROJ" && "$BIN" --json exec --session "$SESS" --ssh-agent UPG_SSH_KEY -- ssh-add -L 2>>"$LOG" </dev/null) || RC=$?
 if [[ $(jq -r '.ok' <<<"$J" 2>/dev/null) == true ]] && [[ $(jq -r '.stdout' <<<"$J" | cut -d' ' -f1,2) == "$PUB" ]]; then pass "exec --ssh-agent lends the key: ssh-add -L shows its public key"; else fail "exec --ssh-agent" "rc=$RC $(snippet "$J")"; fi
 RC=0
-timeout 60 ptyrun --timeout 40 --quiet 3 -a q -- env TERM=xterm "$BIN" >"$WORK/tui.out" 2>&1 || RC=$?
+timeout 60 ptyrun --timeout 40 --settle 3 -e '(?i)vault' q -- env TERM=xterm "$BIN" >"$WORK/tui.out" 2>&1 || RC=$?
 [[ $RC -eq 0 ]] && pass "the TUI starts on the upgraded vault and quits with q (exit 0)" || fail "the TUI starts and quits" "exit $RC: $(snippet "$(head -c 400 "$WORK/tui.out")")"
 grep -qiE 'qbit|vault' "$WORK/tui.out" && pass "the TUI drew its screen" || fail "the TUI drew its screen" "$(snippet "$(head -c 300 "$WORK/tui.out")")"
 run "$BIN" --json list
@@ -707,13 +731,13 @@ RC=0
 
 step "10b. what the old version left for the user to keep: its export file and its encrypted backups"
 FV() { env "HOME=$FRESH_HOME" "QBIT_VAULT_HOME=$FRESH_VAULT" "$@"; }
-(cd "$PROJ" && pty "$EXPORT_PASS" y -- env "HOME=$FRESH_HOME" "QBIT_VAULT_HOME=$FRESH_VAULT" "$BIN" import --from-export "$WORK/old.qvx" --yes)
+inside "$PROJ" pty "$P_EXPORT" "$EXPORT_PASS" -- env "HOME=$FRESH_HOME" "QBIT_VAULT_HOME=$FRESH_VAULT" "$BIN" import --from-export "$WORK/old.qvx" --yes
 [[ $RC -eq 0 ]] && pass "import --from-export of the file $FROM wrote loads into a fresh vault of $TO" || fail "import --from-export of the old file" "exit $RC: $(snippet "$OUT")"
 (cd "$PROJ" && FV "$BIN" --json list --layer all >"$WORK/imported.json" 2>>"$LOG")
 eq "the import brought every secret back to its own layer" "$(jq -c '[.secrets[] | [.layer, .name]] | sort' "$WORK/imported.json")" "$(jq -c '[.secrets[] | [.layer, .name]] | sort' "$WORK/before/list.json")"
 for pair in "GITHUB_TOKEN global" "PROJ_API_KEY project"; do
   set -- $pair
-  (cd "$PROJ" && pty y -- env "HOME=$FRESH_HOME" "QBIT_VAULT_HOME=$FRESH_VAULT" "$BIN" --session "$SESS" grant "$1" --"$2" --scope session)
+  inside "$PROJ" pty "$P_YN" y -- env "HOME=$FRESH_HOME" "QBIT_VAULT_HOME=$FRESH_VAULT" "$BIN" --session "$SESS" grant "$1" --"$2" --scope session
   J=$(cd "$PROJ" && FV "$BIN" --json exec --session "$SESS" --secret "$1" -- sh "$WORK/hash.sh" "$1" 2>>"$LOG" </dev/null)
   eq "imported $1 has the value that was stored under $FROM" "$(jq -r '.stdout // "no"' <<<"$J" | tr -d '\n')" "$(fixhash "$1")"
 done
