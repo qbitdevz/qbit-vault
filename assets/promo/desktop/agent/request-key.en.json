@@ -1,0 +1,11 @@
+[
+ {
+  "method": "tools/call",
+  "name": "secret_request",
+  "arguments": {
+   "name": "SSH_HOST_KEY",
+   "generate": "ssh-ed25519",
+   "reason": "deploy the shop api to staging"
+  }
+ }
+]

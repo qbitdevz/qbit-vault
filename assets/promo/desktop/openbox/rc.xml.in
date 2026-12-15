@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<openbox_config xmlns="http://openbox.org/3.4/rc">
+  <focus><focusNew>yes</focusNew><followMouse>no</followMouse><focusLast>yes</focusLast><underMouse>no</underMouse><focusDelay>0</focusDelay><raiseOnFocus>yes</raiseOnFocus></focus>
+  <placement><policy>Smart</policy><center>yes</center><monitor>Primary</monitor><primaryMonitor>1</primaryMonitor></placement>
+  <theme>
+    <name>qbit</name>
+    <titleLayout>LC</titleLayout>
+    <keepBorder>yes</keepBorder>
+    <animateIconify>no</animateIconify>
+    <font place="ActiveWindow"><name>Inter</name><size>@TITLESIZE@</size><weight>Bold</weight><slant>Normal</slant></font>
+    <font place="InactiveWindow"><name>Inter</name><size>@TITLESIZE@</size><weight>Bold</weight><slant>Normal</slant></font>
+  </theme>
+  <desktops><number>1</number></desktops>
+  <resistance><strength>10</strength><screen_edge_strength>20</screen_edge_strength></resistance>
+  <applications>
+    @APPS@
+  </applications>
+</openbox_config>

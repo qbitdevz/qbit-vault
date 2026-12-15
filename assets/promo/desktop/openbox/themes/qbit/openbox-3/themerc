@@ -1,0 +1,59 @@
+# qbitdev window theme for openbox (colors from brand/tokens.css)
+border.width: 1
+padding.width: 10
+padding.height: 7
+window.handle.width: 0
+window.client.padding.width: 0
+menu.overlap: 0
+
+window.active.border.color: #35E0FF
+window.inactive.border.color: #16222F
+window.active.client.color: #04070D
+window.inactive.client.color: #04070D
+
+window.active.title.separator.color: #16222F
+window.inactive.title.separator.color: #16222F
+
+window.active.title.bg: flat solid
+window.active.title.bg.color: #0B121B
+window.inactive.title.bg: flat solid
+window.inactive.title.bg.color: #0B121B
+window.active.label.bg: parentrelative
+window.inactive.label.bg: parentrelative
+window.active.label.text.color: #E8F2FF
+window.inactive.label.text.color: #8DA2B8
+window.label.text.justify: left
+
+window.active.button.unpressed.bg: flat solid
+window.active.button.unpressed.bg.color: #0B121B
+window.active.button.unpressed.image.color: #8DA2B8
+window.active.button.hover.bg: flat solid
+window.active.button.hover.bg.color: #16222F
+window.active.button.hover.image.color: #3DFF8B
+window.active.button.pressed.bg: flat solid
+window.active.button.pressed.bg.color: #16222F
+window.active.button.pressed.image.color: #35E0FF
+window.inactive.button.unpressed.bg: flat solid
+window.inactive.button.unpressed.bg.color: #0B121B
+window.inactive.button.unpressed.image.color: #3a4a5c
+window.inactive.button.hover.bg: flat solid
+window.inactive.button.hover.bg.color: #16222F
+window.inactive.button.hover.image.color: #8DA2B8
+window.inactive.button.pressed.bg: flat solid
+window.inactive.button.pressed.bg.color: #16222F
+window.inactive.button.pressed.image.color: #8DA2B8
+window.*.button.disabled.bg: flat solid
+window.*.button.disabled.bg.color: #0B121B
+window.*.button.disabled.image.color: #16222F
+window.*.button.toggled.active.bg: flat solid
+window.*.button.toggled.active.bg.color: #0B121B
+window.*.button.toggled.active.image.color: #35E0FF
+window.*.button.toggled.inactive.bg: flat solid
+window.*.button.toggled.inactive.bg.color: #0B121B
+window.*.button.toggled.inactive.image.color: #8DA2B8
+window.*.button.toggled.hover.bg: flat solid
+window.*.button.toggled.hover.bg.color: #16222F
+window.*.button.toggled.hover.image.color: #35E0FF
+window.*.button.toggled.pressed.bg: flat solid
+window.*.button.toggled.pressed.bg.color: #16222F
+window.*.button.toggled.pressed.image.color: #35E0FF
