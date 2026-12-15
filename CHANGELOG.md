@@ -4,6 +4,14 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Changed
+
+- Internal, no behavior change: the prompt helper walk keeps its rule about `.` (and a trailing `/`) in one function, `internal/prompt` comments say their reason instead of citing work-log labels, and the prompt helper follow-up tests are split by what they cover; every verdict of the walk is unchanged (issue #129).
+
+### Fixed
+
+- On Windows, a child process started by a dialog's process (the PowerShell dialog) could outlive `QBIT_VAULT_PROMPT_TIMEOUT` or a cancel: only the process was killed. The dialog's process now runs in a job object that is terminated with the timeout or the cancel, as the POSIX process group already was, so nothing it started keeps running; if the job cannot be assigned the process alone is killed and the dialog still opens (issue #129).
+
 ## [1.14.0] - 2026-12-14
 
 Agents on a headless host can ask you for approval: a root-owned prompt helper shows qbit-vault's questions on your own machine, `qbit-vault session-id` gives a host with no integration a session id for `once` and `session` grants, and every refusal outside a git repository (or without a terminal) now says why and the way out. Also `--version`, the `prompt` line in `doctor` for every backend, `refusal=<type>` in the `audit` text view, and a native-dialog timeout that a helper's child could outlive (issues #118, #119, #123, #124).

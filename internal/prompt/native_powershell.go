@@ -9,7 +9,7 @@ import (
 	"github.com/qbitdevz/qbit-vault/internal/prompt/i18n"
 )
 
-// powershellTool shows a WinForms dialog (L4). The script goes to
+// powershellTool shows a WinForms dialog. The script goes to
 // powershell.exe on stdin; the request text is in it only as base64 data
 // that the script decodes, so no character of it can end a literal or start
 // a command. Exit codes: 0 answered, 2 cancelled, anything else a failure.
@@ -206,12 +206,12 @@ $tb.Margin = New-Object System.Windows.Forms.Padding(0, 0, 0, 12)
 $tb.MaxLength = 70000
 `
 
-// The minimize box (S4): a minimized dialog stays in the taskbar, and when it
+// The minimize box: a minimized dialog stays in the taskbar, and when it
 // is restored it comes back in front (TopMost) with the input focused. The
 // prompt timeout is the Go side's and still ends it. The handler only acts on
 // a restore, not on the first show.
 
-// psEye (S5) defines AddInput: a masked input gets a toggle button to its
+// psEye defines AddInput: a masked input gets a toggle button to its
 // right that shows the typed value while it is switched on; a visible one is
 // added as it was. The button is a normal tab stop (Space toggles it), is not
 // the AcceptButton, never takes the initial focus, starts off (masked), and

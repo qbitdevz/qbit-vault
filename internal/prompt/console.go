@@ -17,7 +17,7 @@ const maxInput = 64*1024 + 4096 + 1
 
 // console is the controlling terminal: /dev/tty on POSIX, CONIN$ and CONOUT$
 // on Windows. It never touches the process stdin, stdout or stderr, so a pipe
-// the caller controls cannot answer (L3).
+// the caller controls cannot answer.
 type console struct {
 	in, out *os.File
 	// ansi is set when out takes ANSI sequences (bold in the request header).

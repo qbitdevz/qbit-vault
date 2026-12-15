@@ -21,7 +21,7 @@ import (
 // terminal, so an agent that owns the terminal (R9) cannot answer. Each one
 // drives a helper program: PowerShell/WinForms, osascript, zenity or kdialog.
 //
-// What travels where (L3): the helper script or argv holds the request text
+// What travels where: the helper script or argv holds the request text
 // (name, reason, host, session, layer), never a value. The value comes back on
 // the helper's own stdout, a private pipe between the two processes that the
 // agent does not see; it is read as bytes and wiped after use. The helper's
@@ -150,7 +150,7 @@ func (e Env) linkTarget(p string) (string, error) {
 }
 
 // nativeFor picks the native backend for the platform when a desktop session
-// is available, or nil (L2).
+// is available, or nil.
 func nativeFor(e Env) (tool, string) {
 	look := func(t tool) (tool, string) {
 		if p, err := locate(e, t); err == nil {
@@ -176,7 +176,7 @@ func nativeFor(e Env) (tool, string) {
 		return look(osascriptTool{})
 	case "linux":
 		// Under WSL the dialog is the Windows one, whatever the Linux side
-		// has: the user sits at the Windows desktop (S4.1). The Windows
+		// has: the user sits at the Windows desktop. The Windows
 		// session check does not apply: powershell.exe starts in the
 		// interactive session of the user who runs WSL.
 		if isWSL(e) {
@@ -535,6 +535,9 @@ func (w *capWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// detachCmd is detach; a test replaces it to fail the step after the start.
+var detachCmd = detach
+
 // execRunner runs the helper as a child process. Its stdout is read into one
 // buffer sized up front, so the value is never copied by a growing buffer; the
 // rest of an oversized output is discarded.
@@ -545,7 +548,8 @@ func execRunner(ctx context.Context, c command) (result, error) {
 	}
 	cmd.Stdin = bytes.NewReader(c.Stdin)
 	cmd.WaitDelay = 2 * time.Second
-	detach(cmd)
+	afterStart, release := detachCmd(cmd)
+	defer release() // after the Wait of every path below
 	var errOut capWriter
 	if !c.NoStderr {
 		cmd.Stderr = &errOut
@@ -555,6 +559,29 @@ func execRunner(ctx context.Context, c command) (result, error) {
 		return result{}, err
 	}
 	if err := cmd.Start(); err != nil {
+		return result{}, err
+	}
+	// A cancel or a timeout that lands between Start and here has already
+	// killed the process (with no job yet, on Windows): do not go on to set it
+	// up, and report the end of the context, not the failure of a step on a
+	// process that was already going away.
+	err = ctx.Err()
+	if err == nil {
+		err = afterStart()
+	}
+	if err != nil {
+		// Kill it the way the context does: the whole process group on
+		// POSIX, the job (or the process when there is none) on Windows, so
+		// a child forked in these first moments does not survive either.
+		if cmd.Cancel != nil {
+			_ = cmd.Cancel()
+		} else {
+			_ = cmd.Process.Kill()
+		}
+		_ = cmd.Wait()
+		if ctx.Err() != nil {
+			return result{}, ctx.Err()
+		}
 		return result{}, err
 	}
 	// The reading is its own goroutine so the call ends with the context
