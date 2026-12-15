@@ -149,6 +149,16 @@ has_cmd() {
   help=$("$BIN" "$1" --help 2>&1 </dev/null) || true
   grep -q "^Usage:" <<<"$help" && ! grep -q "^  qbit-vault \[command\]" <<<"$help"
 }
+# ptyrun's fail-loud exits are what keep a missing prompt from passing as
+# typed blind: check them once per run, before the scenario relies on them.
+ptyrun_selfcheck() {
+  local rc=0
+  ptyrun --timeout 10 --prompt-timeout 2 -e 'never-printed' x -- true >/dev/null 2>&1 || rc=$?
+  eq "ptyrun fails (125) when an expected prompt never appears" "$rc" 125
+  rc=0
+  ptyrun --timeout 2 --prompt-timeout 30 -- sleep 30 >/dev/null 2>&1 || rc=$?
+  eq "ptyrun fails (124) when the whole run takes too long" "$rc" 124
+}
 has_flag() { "$BIN" "$1" --help 2>&1 </dev/null | grep -qF -- "$2"; }
 has_scope() { "$BIN" grant --help 2>&1 </dev/null | grep -qF "$1"; }
 sha() { sha256sum "$1" | cut -d' ' -f1; }
@@ -208,6 +218,8 @@ LEFT0=$(ls -A "$HOME" | { [[ $MODE == keychain ]] && grep -v -e '^\.local$' -e '
 command -v qbit-vault >/dev/null && fail "no qbit-vault yet" "$(command -v qbit-vault)" || pass "no qbit-vault yet"
 
 # ---------------------------------------------------------------- step 1: the user's own configs
+
+ptyrun_selfcheck
 
 step "1. the user's own host configs, before qbit-vault: other tools' MCP servers, hooks, deny rules, skills"
 mkdir -p "$HOME/.claude" "$HOME/.codex" "$HOME/.pi/agent" "$INSTALL_DIR"
@@ -392,7 +404,9 @@ make_reference() {
   local initflag=--passphrase answers=("$P_PASS" "$PASSPHRASE" "$P_AGAIN" "$PASSPHRASE")
   if [[ $MODE == keychain ]]; then initflag='' answers=(); fi
   pushd "$REF_HOME" >/dev/null || return 1
-  pty ${answers[@]+"${answers[@]}"} -- env "HOME=$REF_HOME" ${QBIT_VAULT_HOME:+"QBIT_VAULT_HOME=$REF_VAULT"} "$REF_BIN" init $initflag
+  local homeenv=()
+  [[ $CUSTOM_HOME -eq 1 ]] && homeenv=("QBIT_VAULT_HOME=$REF_VAULT")
+  pty ${answers[@]+"${answers[@]}"} -- env "HOME=$REF_HOME" ${homeenv[@]+"${homeenv[@]}"} "$REF_BIN" init $initflag
   popd >/dev/null || true
   REF_RC=$RC REF_OUT=$OUT
 }

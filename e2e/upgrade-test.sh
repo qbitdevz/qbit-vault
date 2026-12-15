@@ -46,6 +46,17 @@ IMAGE=${QBV_UPGRADE_IMAGE:-qbit-vault-e2e-upgrade:local}
 PREFIX=${QBV_UPGRADE_PREFIX:-qbv-e2e-upgrade}
 PLATFORM=linux/amd64
 RUN_TIMEOUT=${QBV_UPGRADE_RUN_TIMEOUT:-1200}
+# The per-container limit needs timeout(1) (coreutils; `brew install coreutils`
+# on macOS gives it as gtimeout). Refuse to run without it rather than run with
+# no limit: a hung prompt or server would hold the battery forever.
+if ((RUN_TIMEOUT > 0)) && ! command -v timeout >/dev/null 2>&1; then
+  if command -v gtimeout >/dev/null 2>&1; then
+    timeout() { gtimeout "$@"; }
+  else
+    echo "upgrade-test: timeout(1) is needed for QBV_UPGRADE_RUN_TIMEOUT (install coreutils, or set QBV_UPGRADE_RUN_TIMEOUT=0 to run with no limit)" >&2
+    exit 2
+  fi
+fi
 FROM=${QBV_UPGRADE_FROM:-"v1.0.0 v1.4.1 v1.8.3 v1.10.2 v1.13.0 v1.14.1"}
 MODES=${QBV_UPGRADE_MODES:-"replace installer moved shadowed customhome bare keychain nosync"}
 JOBS=${QBV_UPGRADE_JOBS:-3}
@@ -82,12 +93,16 @@ run_one() { # run_one FROM:MODE
   local v=${1%%:*} m=${1##*:} name rc=0
   name="$PREFIX-$v-$m"
   local limit=()
-  if ((RUN_TIMEOUT > 0)) && command -v timeout >/dev/null 2>&1; then limit=(timeout -k 15 "$RUN_TIMEOUT"); fi
+  if ((RUN_TIMEOUT > 0)); then limit=(timeout -k 15 "$RUN_TIMEOUT"); fi
   ${limit[@]+"${limit[@]}"} docker run --rm --init --platform "$PLATFORM" --name "$name" --cap-drop ALL --security-opt no-new-privileges:true \
     -e "QBV_UPGRADE_TO=$TO" "$IMAGE" "$v" "$m" >"$WORK/$v-$m.log" 2>&1 || rc=$?
-  if [[ $rc -eq 124 || $rc -eq 137 ]]; then
+  if [[ $rc -eq 124 ]]; then
     docker rm -f "$name" >/dev/null 2>&1 || true
     printf '\nFAIL  run killed after %ss (QBV_UPGRADE_RUN_TIMEOUT)\n' "$RUN_TIMEOUT" >>"$WORK/$v-$m.log"
+  elif [[ $rc -eq 137 ]]; then
+    # timeout's -k SIGKILL, or the container killed by something else (OOM).
+    docker rm -f "$name" >/dev/null 2>&1 || true
+    printf '\nFAIL  run killed (exit 137: the time limit of %ss or the container was killed, e.g. out of memory)\n' "$RUN_TIMEOUT" >>"$WORK/$v-$m.log"
   fi
 }
 
