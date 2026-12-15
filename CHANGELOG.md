@@ -4,6 +4,10 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Fixed
+
+- On Linux with zenity, the value dialogs ("Save a secret", the passphrase and SSH key passphrase dialogs) showed names without their underscores (`OPENAI_API_KEY` read `OPENAIAPIKEY`): zenity reads the text of an entry dialog with keyboard mnemonics. The text now keeps every `_`.
+
 ## [1.15.0] - 2026-12-15
 
 SSH keys live in the vault and your agents use them without ever seeing them: `qbit-vault exec --ssh-agent NAME` (and `as: "ssh-agent"` for agents) lends a stored key to one command through a per-command SSH agent that only lists and signs, so the key never touches the disk. You manage keys in the global layer or per project with `ssh-import`, `ssh-list`, `ssh-export` (the private key always encrypted with a passphrase) and `ssh-rm`, every question in the usual dialogs, in English or Spanish. An agent can ask for a new key (`secret_request` with `generate`) or for one to be removed, and you decide in a dialog; it only ever receives the public key.

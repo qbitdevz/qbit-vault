@@ -23,7 +23,10 @@ func (zenityTool) build(path string, d dialog) command {
 	labels := []string{"--ok-label=" + ok, "--cancel-label=" + cancel}
 	switch d.kind {
 	case dialogSecret:
-		args = []string{"--entry", "--hide-text", "--no-markup", "--width=480", "--title=" + d.title, "--text=" + d.plain()}
+		// The entry's text is a label with mnemonics: a single "_" would
+		// vanish and mark a shortcut, so OPENAI_API_KEY would read
+		// OPENAIAPIKEY. Doubled, it shows as one "_".
+		args = []string{"--entry", "--hide-text", "--no-markup", "--width=480", "--title=" + d.title, "--text=" + strings.ReplaceAll(d.plain(), "_", "__")}
 		if d.visible {
 			args = append(args[:1], args[2:]...)
 		}
