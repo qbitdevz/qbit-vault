@@ -31,13 +31,17 @@ func canUnlink(path string, fi os.FileInfo) bool {
 	if err != nil {
 		return false
 	}
-	if di.Mode()&os.ModeSticky != 0 && os.Geteuid() != 0 {
-		uid := uint32(os.Geteuid())
-		fst, ok1 := fi.Sys().(*syscall.Stat_t)
-		dst, ok2 := di.Sys().(*syscall.Stat_t)
-		if !ok1 || !ok2 || (fst.Uid != uid && dst.Uid != uid) {
-			return false
-		}
+	fst, ok1 := fi.Sys().(*syscall.Stat_t)
+	dst, ok2 := di.Sys().(*syscall.Stat_t)
+	if !ok1 || !ok2 {
+		return false
 	}
-	return true
+	return stickyAllowsUnlink(di.Mode()&os.ModeSticky != 0, uint32(os.Geteuid()), fst.Uid, dst.Uid)
+}
+
+// stickyAllowsUnlink is the sticky-directory rule: in a directory with the
+// sticky bit only the file's owner, the directory's owner and root may remove
+// a file; without the bit the directory's own permissions are all that counts.
+func stickyAllowsUnlink(sticky bool, euid, fileUID, dirUID uint32) bool {
+	return !sticky || euid == 0 || fileUID == euid || dirUID == euid
 }

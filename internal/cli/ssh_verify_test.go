@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -92,6 +93,7 @@ func TestSSHHookWrapperForms(t *testing.T) {
 
 // 4. A file that cannot be deleted is not zeroed.
 func TestSSHImportReadOnlyDirKeepsTheFileIntact(t *testing.T) {
+	skipWithoutDirPermissions(t)
 	w := newWorld(t)
 	f := skNew(t)
 	_ = os.Chmod(filepath.Dir(f.path), 0o500)
@@ -177,14 +179,12 @@ func TestSSHForceDescriptionRules(t *testing.T) {
 
 // A source that cannot be deleted is left intact and the message says why.
 func TestSSHImportReadOnlyDirMessage(t *testing.T) {
+	skipWithoutDirPermissions(t)
 	w := newWorld(t)
 	f := skNew(t)
 	dir := filepath.Dir(f.path)
 	_ = os.Chmod(dir, 0o500)
 	defer os.Chmod(dir, 0o700)
-	if os.Geteuid() == 0 {
-		t.Skip("root can delete from a read-only directory")
-	}
 	withBackend(t, answers())
 	code, out, errs := w.run("", "--json", "ssh-import", "SSH_ROD_KEY", "--file", f.path, "--yes")
 	if code != exitcode.OK || !strings.Contains(out, `"source_removed":false`) || !siReadable(t, f) {
@@ -372,5 +372,18 @@ func skStripParams(b []byte) []byte {
 			return pem.EncodeToMemory(blk)
 		}
 		b = rest
+	}
+}
+
+// skipWithoutDirPermissions skips a test that relies on a read-only directory
+// keeping a file from being deleted: root is not bound by it, and Windows
+// directories do not work that way.
+func skipWithoutDirPermissions(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("directory permission bits do not keep a file from being deleted on Windows")
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("root can delete from a read-only directory")
 	}
 }
