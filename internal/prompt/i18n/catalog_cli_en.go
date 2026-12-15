@@ -96,6 +96,8 @@ func init() {
 		"q.revert":            "Restore the previous value of %[1]s (%[2]s), the one replaced on %[3]s? The current value becomes the previous one, and the permissions given for %[1]s end.",
 		"q.ssh_replace":       "Replace the SSH key %[1]s in %[2]s? The old key stops working where it was installed.",
 		"q.ssh_remove_source": "Remove the original file %[1]s? The key now lives only in the vault.",
+		"q.ssh_rm":            "Remove the SSH key %[1]s (%[2]s) and its public key %[3]s? Servers that trust this key will stop accepting it.",
+		"q.ssh_rm_alone":      "Remove the SSH key %[1]s (%[2]s)? Servers that trust this key will stop accepting it.",
 		"q.ssh_export":        "Export the private SSH key %[1]s (%[2]s) to %[3]s? Anyone with this file and its passphrase can use the key.",
 		"q.restore":           "Restore the vault from %[1]s? The current vault is backed up first.",
 		"q.update":            "Update QBit Vault %[1]s to %[2]s?",

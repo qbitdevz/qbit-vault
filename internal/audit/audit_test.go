@@ -614,8 +614,11 @@ func TestUnknownEvent(t *testing.T) {
 	if !ValidEvent(EventSSHImport) || EventSSHImport != "ssh-import" || !ValidEvent(EventSSHExport) || EventSSHExport != "ssh-export" {
 		t.Error("ssh-import and ssh-export are not valid")
 	}
-	if len(events) != 27 {
-		t.Fatalf("%d events, want 27", len(events))
+	if !ValidEvent(EventSSHRm) || EventSSHRm != "ssh-rm" {
+		t.Error("ssh-rm is not valid")
+	}
+	if len(events) != 28 {
+		t.Fatalf("%d events, want 28", len(events))
 	}
 }
 

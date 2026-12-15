@@ -82,6 +82,8 @@ func init() {
 		"q.revert":            "¿Restaurar el valor anterior de %[1]s (%[2]s), el que se reemplazó el %[3]s? El valor actual pasa a ser el anterior y los permisos dados a %[1]s terminan.",
 		"q.ssh_replace":       "¿Reemplazar la llave SSH %[1]s en %[2]s? La llave anterior deja de funcionar donde estaba instalada.",
 		"q.ssh_remove_source": "¿Eliminar el archivo original %[1]s? La llave ahora vive solo en la bóveda.",
+		"q.ssh_rm":            "¿Eliminar la llave SSH %[1]s (%[2]s) y su llave pública %[3]s? Los servidores que confían en esta llave dejarán de aceptarla.",
+		"q.ssh_rm_alone":      "¿Eliminar la llave SSH %[1]s (%[2]s)? Los servidores que confían en esta llave dejarán de aceptarla.",
 		"q.ssh_export":        "¿Exportar la llave SSH privada %[1]s (%[2]s) a %[3]s? Cualquiera con este archivo y su frase de contraseña puede usar la llave.",
 		"q.restore":           "¿Restaurar la bóveda desde %[1]s? Antes se hace una copia de seguridad de la bóveda actual.",
 		"q.update":            "¿Actualizar QBit Vault %[1]s a %[2]s?",

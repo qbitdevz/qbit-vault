@@ -56,6 +56,7 @@ Available Commands:
   ssh-import    Import an SSH private key file into the vault (user-only)
   ssh-keygen    Generate an SSH key pair inside the vault, never on disk (user-only)
   ssh-list      List the SSH keys in the vault: type, fingerprint, public name (never the key)
+  ssh-rm        Remove an SSH key and its public key from the vault (user-only)
   sync          Re-apply the recorded host registrations (not vault sync: see 'remote')
   unalias       Remove an alias of a secret (user-only)
   uninstall     Revert the host registrations; with --purge also delete the vault
