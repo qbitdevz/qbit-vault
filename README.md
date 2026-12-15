@@ -17,10 +17,10 @@
 </p>
 
 <p align="center">
-  <img src="assets/demo/cli.gif" alt="A terminal session: qbit-vault list shows secret names only, then qbit-vault exec runs a command that prints GITHUB_TOKEN and the output comes back as [REDACTED:GITHUB_TOKEN]" width="100%">
+  <img src="assets/demo/cli.gif" alt="A terminal session: qbit-vault list shows secret names only, qbit-vault exec runs a command that prints OPENAI_API_KEY and the output comes back as [REDACTED:OPENAI_API_KEY], and qbit-vault doctor ends in healthy" width="100%">
 </p>
 
-QBit Vault (`qbit-vault`) is a local secrets broker for coding agents. Claude Code, Codex and Pi / Gentle Shell (the Pi coding-agent CLI and its Gentle Shell distribution) can run commands that need a `GITHUB_TOKEN`, a `DATABASE_URL` or any API key, and the value never enters the model's context, the chat transcript, the session file or the provider's servers.
+QBit Vault (`qbit-vault`) is a local secrets broker for coding agents. Claude Code, Codex and Pi / Gentle Shell (the Pi coding-agent CLI and its Gentle Shell distribution) can run commands that need a `GITHUB_TOKEN`, a `DATABASE_URL`, any API key or an SSH key, and the value never enters the model's context, the chat transcript, the session file or the provider's servers.
 
 ## Why
 
@@ -41,7 +41,7 @@ curl -fsSL https://github.com/qbitdevz/qbit-vault/releases/latest/download/insta
 irm https://github.com/qbitdevz/qbit-vault/releases/latest/download/install.ps1 | iex
 ```
 
-The scripts are assets of every release (`releases/latest/download/…`); the copies in `scripts/` are the same files. The script downloads the release for your system, checks its SHA-256 and installs `qbit-vault` (Linux and macOS: `~/.local/bin`; Windows: added to your `PATH`, open a new terminal). Running it again upgrades in place. With Go 1.26+ you can use `go install github.com/qbitdevz/qbit-vault/cmd/qbit-vault@latest` instead. Every release also carries a build-provenance attestation you can verify with `gh attestation verify`, and from `v1.4.0` a Minisign signature of `checksums.txt` (`minisign -V -P <key> -m checksums.txt -x checksums.txt.minisig`, key in `defaults/release-key.pub`); the installers verify it when `minisign` is installed and otherwise print the command, and `qbit-vault update` refuses a release without a valid signature. Options and details: [docs/INSTALL.md](docs/INSTALL.md).
+The scripts are assets of every release (`releases/latest/download/…`); the copies in `scripts/` are the same files. The script downloads the release for your system, checks its SHA-256 and installs `qbit-vault` (Linux and macOS: `~/.local/bin`; Windows: added to your `PATH`, open a new terminal). Running it again upgrades in place; to pin a release, set `QBIT_VAULT_VERSION` (for example `v1.15.0`). QBit Vault runs on Linux, macOS (including WSL) and Windows, on amd64 and arm64. With Go 1.26+ you can use `go install github.com/qbitdevz/qbit-vault/cmd/qbit-vault@latest` instead. Every release also carries a build-provenance attestation you can verify with `gh attestation verify`, and from `v1.4.0` a Minisign signature of `checksums.txt` (`minisign -V -P <key> -m checksums.txt -x checksums.txt.minisig`, key in `defaults/release-key.pub`); the installers verify it when `minisign` is installed and otherwise print the command, and `qbit-vault update` refuses a release without a valid signature. Options and details: [docs/INSTALL.md](docs/INSTALL.md).
 
 ## First 5 minutes
 
@@ -68,10 +68,10 @@ What `init` does, step by step, where the master key lives (OS keychain, or a pa
 
 ## A terminal app too
 
-Run `qbit-vault` in a terminal for the interactive app: a first-run setup, then three panes for your secrets, grants, agent hosts, the audit log, sync status and the doctor report. It shows names and metadata only; values and passphrases are typed in the hidden prompt, never in the app, and it can revoke grants but never create one.
+Run `qbit-vault` in a terminal for the interactive app: a first-run setup, then three panes over seven sections (secrets, grants, agent hosts, the audit log, sync status, the doctor report and updates). It shows names and metadata only; values and passphrases are typed in the hidden prompt, never in the app, and it can revoke grants but never create one.
 
 <p align="center">
-  <img src="assets/screenshots/tui-home.png" alt="The QBit Vault terminal app: sections on the left, active grants in the middle, the selected grant on the right" width="100%">
+  <img src="assets/screenshots/tui-home.png" alt="The QBit Vault terminal app: the seven sections on the left, the secrets list in the middle (SSH keys included) and the selected secret on the right, with its value never shown" width="100%">
 </p>
 
 <p align="center"><a href="assets/demo/tui.gif">Watch a short tour of the TUI (GIF)</a></p>
@@ -107,10 +107,10 @@ The model sees tool names, secret **names** and redacted results. The value exis
 | Tool | What the model gets back |
 | --- | --- |
 | `secret_list()` | Names, layers, descriptions, scopes and the rules the agent must follow. Never values. |
-| `secret_request(name, reason)` | `ok` and a `secret://NAME` reference, after you approved or typed the value in the dialog. Never the value. |
-| `secret_exec(command, secrets)` | Redacted stdout and stderr plus the exit code. |
+| `secret_request(name, reason)` | `ok` and a `secret://NAME` reference, after you approved or typed the value in the dialog. Never the value. With `generate: "ssh-ed25519"` the vault makes a new SSH key and the agent receives only its public key and fingerprint. |
+| `secret_exec(command, secrets)` | Redacted stdout and stderr plus the exit code. A secret can be injected as a variable (default), as the path of a private temporary file (`as: "file"`) or, for an SSH key, through a per-command SSH agent (`as: "ssh-agent"`). |
 | `secret_check(names)` | Why a service might reject a credential, without a value: per name, its length, whether it is empty, padded, multi-line or a placeholder (`change-me`), what its shape looks like (email, url, jwt, pem, uuid, hex, base64, number or text) and which other names in the call hold the same value. Needs a usable grant; never a value. |
-| `secret_manage(action, name, ...)` | Proposes remove, edit, move or replace. You confirm outside the chat; the agent gets `ok`. |
+| `secret_manage(action, name, ...)` | Proposes remove, edit, move, replace or revert (removing an SSH key removes its public key too). You confirm outside the chat; the agent gets `ok`. |
 | `secret_exec_start(command, secrets)`, `secret_exec_status(job, wait_ms)`, `secret_exec_stop(job)` | For a command that takes longer than the host allows one tool call (often 60 s): start it in the background, read its redacted output and exit code in steps, stop it. It lives in the MCP server's memory and ends with it. |
 
 The wire contract: [contracts/secrets-broker/v1/CONTRACT.md](contracts/secrets-broker/v1/CONTRACT.md). Components and data flows: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
@@ -118,6 +118,26 @@ The wire contract: [contracts/secrets-broker/v1/CONTRACT.md](contracts/secrets-b
 ### Global and project secrets
 
 Each secret lives in one of two **layers**: **global** (every folder: a personal `GITHUB_TOKEN`) or **project** (one git repository: its `DATABASE_URL`, a client's deploy token). Inside a repository the project's secret wins; if the project has none, the global one is used. From repository A the agent can never see or use the secrets of repository B, and the permissions you approve are tied to the layer too. `qbit-vault list` shows what this folder sees; `qbit-vault list --layer all` shows everything. Both layers live in the same encrypted vault under `~/.qbit-vault/`, never in the repository.
+
+### SSH keys
+
+<p align="center">
+  <img src="assets/demo/ssh.gif" alt="A terminal session: qbit-vault ssh-keygen stores a new SSH key in the vault, ssh-list shows names, types and fingerprints, grant approves its use, exec --ssh-agent runs ssh-add -l and shows the key's fingerprint, and ssh-export --public prints the public key" width="100%">
+</p>
+
+An SSH key is two entries in the vault: `NAME` (the private key, a secret) and `NAME_PUB` (the public key, plain text). The private key never touches the disk, never reaches the model and is never printed.
+
+| You want to | Command |
+| --- | --- |
+| Create a key | `qbit-vault ssh-keygen SSH_HOST_KEY` makes an Ed25519 key inside the vault and prints the public key for the server's `authorized_keys`, GitHub or Dokploy |
+| Bring in a key you have | `qbit-vault ssh-import SSH_HOST_KEY --file PATH` reads an OpenSSH, PEM or PKCS#8 key (Ed25519, RSA 2048+, ECDSA; a passphrase is asked in a dialog), stores it and offers to remove the original file (overwritten and deleted when the file system allows it; see the threat model) |
+| Use it | `qbit-vault exec --ssh-agent SSH_HOST_KEY -- ssh user@host` (or `git`, `scp`, `rsync`, no `-i`): the key is lent through a per-command SSH agent that only lists and signs, and is never written to a file. Linux and macOS; on Windows use `--secret-file KEY=SSH_HOST_KEY` and `ssh -i "$KEY"` |
+| See your keys | `qbit-vault ssh-list` shows name, layer, type, fingerprint, public key and whether a grant exists; never a key. An agent can run it too |
+| Export | `qbit-vault ssh-export SSH_HOST_KEY --public` prints the public key; `--private --out FILE` writes the private key **encrypted with a passphrase you type** (never plain, never to the terminal) |
+| Remove | `qbit-vault ssh-rm SSH_HOST_KEY` removes the key, its public key and their permissions after a confirmation |
+| Let an agent get a key | the agent calls `secret_request` with `generate: "ssh-ed25519"`; you approve in a dialog and it receives **only the public key** to install on the server. It can later propose removing the key (`secret_manage`) and you confirm. An agent never sees, exports or imports a private key |
+
+`ssh-keygen`, `ssh-import`, `ssh-export` and `ssh-rm` are user-only: you run them in your own terminal. Details and limits: [docs/CLI.md](docs/CLI.md), [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) (the per-command agent is reachable by any process of the same user while the command runs).
 
 ### Everyday commands
 
@@ -128,12 +148,6 @@ Each secret lives in one of two **layers**: **global** (every folder: a personal
 | Check that everything is set up | `qbit-vault doctor` |
 | Take back every permission you gave | `qbit-vault revoke --all` |
 | Move a secret between global and this project | `qbit-vault mv NAME --to global` (or `--to project`) |
-| Create an SSH key that never touches the disk | `qbit-vault ssh-keygen SSH_HOST_KEY` stores the private key in the vault and its public key as `SSH_HOST_KEY_PUB`; use it with `qbit-vault exec --ssh-agent SSH_HOST_KEY -- ssh user@host` (Linux and macOS: the key is lent through a per-command SSH agent and never written to a file; on Windows `--secret-file KEY=SSH_HOST_KEY` and `ssh -i "$KEY"`) |
-| Bring an SSH key you already have into the vault | `qbit-vault ssh-import SSH_HOST_KEY --file ~/path/to/key` reads an OpenSSH, PEM or PKCS#8 private key (Ed25519, RSA of 2048 bits or more, ECDSA), asks its passphrase in a dialog when it has one, stores it without the passphrase (the vault encrypts it) with its public key, and then offers to remove the original file (it is overwritten and deleted when the file system allows it; see the threat model) |
-| See your SSH keys | `qbit-vault ssh-list` (names, layer, type, fingerprint, public key, grant; never a key). An agent can run it too |
-| Export an SSH key | `qbit-vault ssh-export SSH_HOST_KEY --public` prints the public key; `qbit-vault ssh-export SSH_HOST_KEY --private --out FILE` writes the private key **encrypted with a passphrase you type** (never plain, never to the terminal) |
-| Remove an SSH key | `qbit-vault ssh-rm SSH_HOST_KEY` removes the key, its public key and their permissions after a confirmation |
-| Let an agent get an SSH key | the agent asks (`secret_request` with `generate: "ssh-ed25519"`); you approve in a dialog, the vault makes the key and the agent receives **only the public key** to install on the server; it can later ask to remove the key (`secret_manage`) and you confirm. The agent never sees, exports or imports a private key |
 | Open a passphrase-protected vault | `qbit-vault unlock` |
 | Upgrade | `qbit-vault update`, or `u` in the TUI Update section when the header says `update available` (or run the install command again) |
 | Uninstall | `qbit-vault uninstall` (keeps the vault) or `qbit-vault uninstall --purge` (deletes it) |
@@ -148,9 +162,14 @@ Every agent gets the MCP server and the `qbit-vault` skill; Claude Code and Code
 | --- | --- | --- | --- | --- | --- |
 | Claude Code | yes | `~/.claude/skills` | `pre-bash`, `post-bash`, `post-read`, `pre-write`, `user-prompt` | `Read` / `Edit` of the vault directory | `post-*` redact tool output (Bash, PowerShell, Read, Grep, Glob); `pre-write` denies a write or edit that carries a stored value; `user-prompt` blocks a prompt that carries a secret; `pre-bash` keeps user-only commands out of the agent's shell |
 | Codex | yes | `~/.agents/skills` | `post-bash`, `pre-write` (`~/.codex/hooks.json`) | no | `secret_exec` output is already redacted; the hooks redact `Bash` output and deny an `apply_patch` that writes a stored value; Codex runs them only after you trust them in `/hooks` |
-| Pi / Gentle Shell | yes | `~/.agents/skills` (shared with Codex) | extension | no | via `mcp.json`; the `qbit-vault-pi` extension (`/vault` commands, footer status, paste interception, output and write guard; [docs](docs/GENTLE_SHELL_EXTENSION.md)) installs from a git tag, not npm: `gentle-shell -- install git:github.com/qbitdevz/qbit-vault@pi-v0.2.3` (Pi: `pi install git:github.com/qbitdevz/qbit-vault@pi-v0.2.3`); `init` prints that line for you to run |
+| Pi / Gentle Shell | yes | `~/.agents/skills` (shared with Codex) | extension | no | via `mcp.json`; the `qbit-vault-pi` extension (`/vault` commands, footer status, paste interception, output and write guard; [docs](docs/GENTLE_SHELL_EXTENSION.md)) installs from a git tag, not npm: `gentle-shell -- install git:github.com/qbitdevz/qbit-vault@pi-v0.2.4` (Pi: `pi install git:github.com/qbitdevz/qbit-vault@pi-v0.2.4`); `init` prints that line for you to run |
 
 Choose agents yourself with `qbit-vault init --agents claude-code,codex,pi` (or `--agents none`). OpenCode is not supported. Every config file an install touches is backed up first, and `qbit-vault uninstall` reverts it. Per-agent files and the hook protocol: [docs/AGENT_INTEGRATIONS.md](docs/AGENT_INTEGRATIONS.md).
+
+### Headless servers and other agents
+
+- **No display.** On a server with no desktop session, qbit-vault asks its questions on the terminal of the command, which an agent may own. To ask you somewhere the agent cannot reach, a root user installs a **prompt helper** (`/usr/local/libexec/qbit-vault/prompt-helper`) that shows the question on your own machine; `qbit-vault doctor` says which prompt is in use. See [docs/PROMPT_HELPER.md](docs/PROMPT_HELPER.md).
+- **An agent with no integration.** Give each agent session an id with `qbit-vault session-id --host NAME`, export it as `QBIT_VAULT_SESSION`, and grant that session from your own terminal (`qbit-vault --session ID grant NAME --scope session`). Without a session only a project-wide grant applies. See [docs/AGENT_INTEGRATIONS.md § Generic hosts](docs/AGENT_INTEGRATIONS.md#generic-hosts).
 
 ## Sync across machines (optional)
 
@@ -191,27 +210,22 @@ Do not report a vulnerability in a public issue: use [private vulnerability repo
 
 ## Documentation
 
+[docs/README.md](docs/README.md) is the index: one line per document, grouped by who reads it. The ones you will open first:
+
 | Document | What it is |
 | --- | --- |
 | [docs/INSTALL.md](docs/INSTALL.md) | Install, upgrade, what `init` does step by step, several machines, uninstall |
 | [docs/CLI.md](docs/CLI.md) | Every command, flag and exit code, and the TUI |
-| [docs/NAMING.md](docs/NAMING.md) | How to name secrets so agents find them instead of asking again |
+| [docs/NAMING.md](docs/NAMING.md) | How to name secrets (and SSH keys) so agents find them instead of asking again |
 | [docs/AGENT_INTEGRATIONS.md](docs/AGENT_INTEGRATIONS.md) | MCP server, skill, hooks and capture path per agent |
+| [docs/PROMPT_HELPER.md](docs/PROMPT_HELPER.md) | Asking you on a machine with no display |
+| [docs/GENTLE_SHELL_EXTENSION.md](docs/GENTLE_SHELL_EXTENSION.md) | The Pi / Gentle Shell extension |
+| [docs/REMOTE_SYNC.md](docs/REMOTE_SYNC.md), [deploy/README.md](deploy/README.md) | Multi-device sync protocol, and running the server image |
 | [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) | Assets, attackers, leak paths, controls, residual risk |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Components, data flows, process model, decisions |
-| [docs/STORAGE.md](docs/STORAGE.md) | Vault file format, crypto, keychain, grants, audit log |
-| [docs/REMOTE_SYNC.md](docs/REMOTE_SYNC.md) | Multi-device sync protocol and server |
-| [deploy/README.md](deploy/README.md) | Running the sync server image |
-| [docs/PRD.md](docs/PRD.md) | Requirements with stable IDs, scope, non-goals, implementation status |
-| [docs/TESTING.md](docs/TESTING.md) | Test tiers, leak battery, Docker batteries |
-| [docs/ROADMAP.md](docs/ROADMAP.md) | What is built and what is not (npm launcher, Homebrew) |
-| [docs/GENTLE_SHELL_EXTENSION.md](docs/GENTLE_SHELL_EXTENSION.md) | The Pi / Gentle Shell extension: what v1 ships and what is deferred |
-| [docs/PROPOSAL.md](docs/PROPOSAL.md) | The original proposal (historical) |
 | [contracts/secrets-broker/v1/CONTRACT.md](contracts/secrets-broker/v1/CONTRACT.md) | The wire contract and typed refusals |
 | [CHANGELOG.md](CHANGELOG.md) | What changed in each release |
-| [design/system.md](design/system.md) | Visual identity and design tokens |
-| [AGENTS.md](AGENTS.md) | Instructions for the coding agent building this repo |
-| [odd/README.md](odd/README.md) | What `odd/tasks/` is: the development logs, not user documentation |
+
+For contributors: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/STORAGE.md](docs/STORAGE.md), [docs/PRD.md](docs/PRD.md), [docs/TESTING.md](docs/TESTING.md), [docs/ROADMAP.md](docs/ROADMAP.md), [design/system.md](design/system.md), [AGENTS.md](AGENTS.md) and [odd/README.md](odd/README.md) (`odd/tasks/` holds the development logs, not user documentation). [docs/PROPOSAL.md](docs/PROPOSAL.md) is the original proposal, kept for history.
 
 ## Contributing
 
