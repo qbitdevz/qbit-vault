@@ -136,6 +136,19 @@ func (b *cliBackend) Manage(ctx context.Context, e broker.Envelope, r broker.Man
 	}
 	rec := en.Record
 	diff := ""
+	// The removal of an SSH key takes its public key too (S11): the dialog says
+	// so, and diff carries that name for the question only.
+	pubName := ""
+	if r.Action == "remove" && isSSHKeyRecord(en.Record) {
+		names, _, err := sshPairNames(s, en.Layer, r.Name)
+		if err != nil {
+			return broker.ManageResponse{}, asRefusal(mapErr(err, r.Name))
+		}
+		if len(names) == 2 {
+			pubName = names[1]
+			diff = pubName
+		}
+	}
 	if r.Action == "edit" {
 		diff = applyChanges(loc, &rec, r.Changes)
 	}
@@ -160,6 +173,9 @@ func (b *cliBackend) Manage(ctx context.Context, e broker.Envelope, r broker.Man
 	defer release()
 	audited := func(outcome string) {
 		detail := r.Action
+		if pubName != "" {
+			detail += "; with its public key " + pubName
+		}
 		if via := viaAlias([]string{asked}, []vault.Entry{en}); via != "" {
 			detail += "; " + via
 		}
@@ -212,7 +228,11 @@ func (b *cliBackend) Manage(ctx context.Context, e broker.Envelope, r broker.Man
 	var after *string
 	switch r.Action {
 	case "remove":
-		_, err = s.v.RemoveWithGrants(en.Layer, r.Name, ed)
+		if pubName != "" {
+			_, err = s.v.RemoveManyWithGrants(en.Layer, []string{r.Name, pubName}, ed)
+		} else {
+			_, err = s.v.RemoveWithGrants(en.Layer, r.Name, ed)
+		}
 	case "edit":
 		_, err = s.v.EditWithGrants(en.Layer, r.Name, rec, ed)
 		after = ptr(layerName(en.Layer))
@@ -381,6 +401,9 @@ func manageQuestion(loc i18n.Locale, who string, r broker.ManageRequest, from, t
 		what = loc.T("what.revert", r.Name, whereText(loc, from), diff) // diff: when the previous value was replaced
 	default:
 		what = loc.T("what.remove", r.Name, whereText(loc, from))
+		if diff != "" { // an SSH key: diff is its public key's name
+			what = loc.T("what.remove_ssh", r.Name, whereText(loc, from), diff)
+		}
 	}
 	return loc.T("q.manage", who, what, prompt.Escape(r.Reason)) + note
 }

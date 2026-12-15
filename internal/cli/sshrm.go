@@ -81,22 +81,10 @@ previous value, as for rm; servers that trust the key will stop accepting it.`,
 			}
 
 			// NAME_PUB goes with the key only when it is the one made for it.
-			names := []string{name}
-			keptPub := false
-			all, err := s.v.ListAll()
+			names, keptPub, err := sshPairNames(s, e.Layer, name)
 			if err != nil {
 				return mapErr(err, "")
 			}
-			for _, o := range all {
-				if o.Name == pubName && sameLayer(o.Layer, e.Layer) {
-					if o.Record.Description == "SSH public key of "+name {
-						names = append(names, pubName)
-					} else {
-						keptPub = true
-					}
-				}
-			}
-			wipeEntries(all)
 
 			if !yes {
 				ask, err := g.backend()

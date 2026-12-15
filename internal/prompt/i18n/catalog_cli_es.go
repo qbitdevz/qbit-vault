@@ -38,6 +38,7 @@ func init() {
 		"what.edit":                  "editar %[1]s (%[2]s): %[3]s",
 		"what.replace":               "reemplazar el valor de %[1]s (%[2]s)",
 		"what.remove":                "eliminar %[1]s (%[2]s)",
+		"what.remove_ssh":            "eliminar la llave SSH %[1]s (%[2]s) y su llave pública %[3]s",
 		"what.revert":                "restaurar el valor anterior de %[1]s (%[2]s), el que se reemplazó el %[3]s. El valor actual pasa a ser el anterior y los permisos dados a %[1]s terminan",
 		"diff.widening":              " (amplía el acceso)",
 		"diff.any":                   "cualquiera",

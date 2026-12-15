@@ -178,6 +178,43 @@ func parseSSHKey(value []byte) (info sshKeyInfo, raw any, ok bool) {
 	return sshKeyInfo{pub: pub, typ: sshTypeText(pub), fingerprint: ssh.FingerprintSHA256(pub), comment: opensshComment(value)}, raw, true
 }
 
+// isSSHKeyRecord reports whether the value of rec parses as an SSH private
+// key (what makes a record an SSH key). The value is only parsed in memory and
+// wiped at once.
+func isSSHKeyRecord(rec vault.Record) bool {
+	value := rec.Value.Reveal()
+	defer clear(value)
+	_, raw, ok := parseSSHKey(value)
+	if ok {
+		wipeRawKey(raw)
+	}
+	return ok
+}
+
+// sshPairNames are the names that go when the SSH key name of layer is
+// removed: name and, when the same layer holds name_PUB with the description
+// ssh-keygen gave it, that one too. keptPub reports a name_PUB of the layer
+// that is not the key's own, which stays.
+func sshPairNames(s *session, layer vault.Layer, name string) (names []string, keptPub bool, err error) {
+	pubName := name + sshPubSuffix
+	names = []string{name}
+	all, err := s.v.ListAll()
+	if err != nil {
+		return nil, false, err
+	}
+	defer wipeEntries(all)
+	for _, o := range all {
+		if o.Name == pubName && sameLayer(o.Layer, layer) {
+			if o.Record.Description == sshPublicDesc(name) {
+				names = append(names, pubName)
+			} else {
+				keptPub = true
+			}
+		}
+	}
+	return names, keptPub, nil
+}
+
 // wipeRawKey zeroes what it can of a parsed private key. The standard library
 // keeps some RSA precomputed values to itself, so this is best effort; the
 // Ed25519 seed and every big integer it exposes are cleared.
