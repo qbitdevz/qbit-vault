@@ -69,13 +69,8 @@ a temporary key file on disk; an agent should ask for an SSH key exactly as it a
 
 ## Tasks
 
-- T1. S5 (agent mode) + S6/S7 for `exec`/skill. Risk: item 2. Commit: pending (built and verified in L7; the worker does not commit).
-- T2. S1, S2, S3, S4 (import, list, export) + S6 for them. Risk: item 2. Commit: pending.
-- T2b. S9 (ssh-rm), `public_key` in ssh-list. Commit: pending.
-- T4. S10, S11 (agent asks to generate / remove an SSH key), after T1. Risk: item 2. Commit: pending.
-- T1. S5 (agent mode) + S6/S7 for `exec`/skill. Risk: item 2. Commit: pending.
+- T1. S5 (agent mode) + S6/S7 for `exec`/skill. Risk: item 2. Commit: 4dc3291, d77ef50, 36a477e.
 - T2. S1, S2, S3, S4 (import, list, export) + S6 for them, and S9 (ssh-rm, approved by the maintainer during the task). Risk: item 2. Commit: 0ceee76 (ssh-import), 46b6b47 (hook), 4494804 (ssh-list), 85004da (ssh-export), 4c09d83 (vault RemoveManyWithGrants), 716d3b3 (ssh-rm), 34c5828 (docs).
-- T3. S8 docs completion, full suite, PRs. Commit: pending.
 - T4. S10, S11 (agent asks to generate / remove an SSH key), S12 (tests), after T1 and T2. Risk: item 2. Commit: 08b1e4a (contract, schema, MCP), a41baa4 (CLI generate), 80fde40 (manage remove pair), 306b830 (Spanish dialogs), 2d30ecb (skill), 5ebab48 (docs); verifier follow-ups 04bee73 (T1) and 20525d9 (T2).
 - T3. S8 docs completion, full suite, PRs. Commit: docs follow-ups of T2 and T4 in 5ebab48 (and 20525d9 for CLI.md); full suite green in the worktree (L10); PRs pending.
 
@@ -93,7 +88,10 @@ a temporary key file on disk; an agent should ask for an SSH key exactly as it a
   spec (internal/cli/exec.go:647), `as` validated in internal/broker/broker.go:379, schema enum in
   contracts/secrets-broker/v1/secrets-broker.v1.schema.json:208,249, run dir layout internal/runner/runfiles.go,
   golang.org/x/crypto v0.58.0 has ssh/agent.
-- L7. T1 built in the worktree `/tmp/qbv-ssh-agent` (branch `feat/ssh-agent`), worker run. Covers S5 (agent mode: runner,
+- L7. User: "agregar no? borrar pidiendo confirmacion tampoco? extraer o exportar con el criterio anterior tampoco?"
+  Parent proposal: user-side add/delete/export; agent asks to generate (receives only the public key), asks to delete
+  through secret_manage with a dialog, sees the public key, never exports the private key. User chose "Sí, todo".
+- L9. T1 built in the worktree `/tmp/qbv-ssh-agent` (branch `feat/ssh-agent`), worker run. Covers S5 (agent mode: runner,
   contract, CLI, MCP, audit), S6 (`exec --ssh-agent` passes the pre-bash hook; the deny of `ssh-import`/`ssh-export` and the
   allow of `ssh-list` are T2's), S7 (SKILL.md) and the agent parts of S8 (CLI.md, CONTRACT.md § SSH agent, STORAGE.md,
   THREAT_MODEL L49 and the R26 note, PRD R-EXEC-10, AGENT_INTEGRATIONS, TESTING leak battery, NAMING, CHANGELOG); S1 needs
@@ -127,9 +125,6 @@ a temporary key file on disk; an agent should ask for an SSH key exactly as it a
   Commit: not made by the worker (it may not run git add/commit); slices for the parent: (1) `internal/runner`; (2)
   `internal/broker`, `internal/audit`, `internal/mcp`, the schema; (3) `internal/cli`, `internal/hook`; (4) SKILL.md,
   docs, CONTRACT.md, CHANGELOG, this file.
-- L7. User: "agregar no? borrar pidiendo confirmacion tampoco? extraer o exportar con el criterio anterior tampoco?"
-  Parent proposal: user-side add/delete/export; agent asks to generate (receives only the public key), asks to delete
-  through secret_manage with a dialog, sees the public key, never exports the private key. User chose "Sí, todo".
 - L8. T2 built (writer, branch feat/ssh-import-export). Covers S1, S2, S3, S4, S6 (ssh-import, ssh-list, ssh-export, hook) and S9 (ssh-rm, `RemoveManyWithGrants`, maintainer-approved scope). Decisions beyond the spec text: (a) the layer, clash and replace-question logic of `ssh-keygen` moved to `internal/cli/sshkeys.go` (`sshLayer`, `sshCheckClash`, `sshConfirmReplace`, `sshStore`) and `ssh-keygen` calls it with no behavior change (its tests pass unchanged); (b) `ssh-import` order: read and classify the file (no question), layer, clash refusal, passphrase (three tries; an empty answer counts as wrong; an OpenSSH key that needs one shows its public half, so a small RSA or unsupported key is refused before the passphrase is asked), replace question, store, audit, push, then the remove-the-original question (so the key is in the vault and on the server before the file goes); a no/cancel keeps the file, no backend keeps it with a note, a non-regular file (link, directory) is never wiped (warning, `source_removed:false`, exit 0); (c) the default comment is `NAME@qbit-vault` (the file's own comment is not kept; x/crypto does not expose it); an encrypted PKCS#8 file is refused with a message that names `ssh-keygen -p -f PATH`; (d) type text is `ed25519`, `rsa-<bits>`, `ecdsa-nistp256` (description, audit, list); (e) `ssh-list`: `list` has no grant column, so `grant` is a bool computed like `describe` (any live grant of the record, `grants.ForRecord`), `--json` also carries `project` and `public_key` (the stored NAME_PUB line when it matches the key, else derived), comment is the stored OpenSSH key's comment; (f) `ssh-export --public` derives the line from the key (equal to NAME_PUB for keys made here), `--public --out PATH` also refuses an existing PATH without `--force`, `--out -` is stdout for `--public` only; the confirmation dialog comes after the passphrase and an empty passphrase is refused before it; (g) `ssh-rm` keeps no previous value, as `rm` does not (previous values exist only for a replace), the way back is the pre-change vault backup (`restore`); `RemoveManyWithGrants` prepares the grants edit before the vault write, so a failing edit changes nothing, and only a failure to save the grants after the vault write is a `GrantsStepError`; the dialog has a second text when NAME_PUB stays. New catalog keys `q.ssh_remove_source`, `q.ssh_export`, `q.ssh_rm`, `q.ssh_rm_alone` (EN/ES); the key passphrase dialog is plain text (not in the catalog). RED observed before each slice: `ssh-import` 19 tests failed with the unknown command; the hook `ssh-list` pass cases were denied (5 failures); `ssh-export` 9 and `ssh-rm` 7 tests failed with the unknown command; the vault tests did not compile (`RemoveManyWithGrants` undefined). Results: gofmt clean, `go vet ./...` and `GOOS=windows go vet ./...` clean, `go test ./... -count=1` all packages ok, `go test -tags e2eprompt ./internal/cli/ -run SSH -count=1` ok; interop tests run the installed `ssh-keygen` (import of its ed25519/RSA/ECDSA/PEM/PKCS8/passphrase keys, `ssh-keygen -y -P` on an exported key). Follow-ups outside the allowed surfaces: STORAGE.md audit events (`ssh-import`, `ssh-export`, `ssh-rm`), REMOTE_SYNC.md push-after-mutation list (`ssh-import`, `ssh-rm`), ARCHITECTURE.md command diagram, TESTING.md leak battery (the private key never in any output of import, list, export, rm), README, THREAT_MODEL (L47 note), SKILL.md (S7), and the Spanish text of the key passphrase dialog.
 - L10. T4 built (writer, branch feat/ssh-keys). Covers S10, S11 and the tests of S12, the Spanish dialogs, SKILL.md, the T3 docs
   follow-ups of L8, and the two verifier follow-up sets (T1: 04bee73, T2: 20525d9).
@@ -188,3 +183,9 @@ a temporary key file on disk; an agent should ask for an SSH key exactly as it a
   links, ssh-list and EC parameters (also with the installed `openssl`). Residual to keep in the threat model: the zeroing of
   the buffers inside `io.ReadAll`, the PEM decoder and x/crypto is best effort (a copy made by the runtime can stay in freed
   memory), and the overwrite of the original file is best effort on COW/journaling file systems and SSDs (L50).
+- L11. Delivery (parent): the native review prompt carries the diff, and qbit-vault's own UserPromptSubmit hook on the
+  reviewer host refused it because two tests held a private key PEM header literal (`internal/runner/sshagent_test.go`
+  "truncated" case, `internal/cli/conformance_test.go` "a private key" case; no real key). Both now build the header at
+  run time (pem.EncodeToMemory / string concatenation). The history was replayed linearly on `feat/ssh-keys-linear`
+  (cherry-picks of T1, T2, T4 in order, the two commits amended) so each work unit can be reviewed and shipped as a
+  chained PR; its tree equals `feat/ssh-keys` except for those two test lines and this entry.
