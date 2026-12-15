@@ -65,47 +65,52 @@ type runFiles struct {
 	env   []string // NAME=path, in file order
 }
 
-// writeRunFiles creates <home>/run/<random>/ owner-only and one owner-only
-// file per entry, named by a counter. On failure it wipes and removes what it
-// made; left reports that this cleanup failed too, so the
-// caller can say so (the sweep removes it later).
-func writeRunFiles(home string, files map[string]secret.Secret) (rf *runFiles, left bool, err error) {
+// newRunDir creates <home>/run/<random>/ owner-only. When the directory was
+// made but a later step failed, rf is returned with the error so the caller
+// can clean it up (cleanup reports whether that worked too).
+func newRunDir(home string) (rf *runFiles, err error) {
 	var id [16]byte
 	if _, err := rand.Read(id[:]); err != nil {
-		return nil, false, ErrRunDir
+		return nil, ErrRunDir
 	}
 	base := filepath.Join(home, RunSubdir)
 	if err := os.MkdirAll(base, 0o700); err != nil {
-		return nil, false, ErrRunDir
+		return nil, ErrRunDir
 	}
 	if err := perm.EnsureDir(base); err != nil {
-		return nil, false, ErrRunDir
+		return nil, ErrRunDir
 	}
 	dir, err := filepath.Abs(filepath.Join(base, hex.EncodeToString(id[:])))
 	if err != nil {
-		return nil, false, ErrRunDir
+		return nil, ErrRunDir
 	}
 	if err := os.Mkdir(dir, 0o700); err != nil {
-		return nil, false, ErrRunDir
+		return nil, ErrRunDir
 	}
 	rf = &runFiles{dir: dir}
 	if err := perm.EnsureDir(dir); err != nil {
-		return nil, !rf.cleanup(), ErrRunDir
+		return rf, ErrRunDir
 	}
+	return rf, nil
+}
+
+// writeFiles writes one owner-only file per entry, named by a counter, and
+// records NAME=path in rf.env.
+func (rf *runFiles) writeFiles(files map[string]secret.Secret) error {
 	names := make([]string, 0, len(files))
 	for n := range files {
 		names = append(names, n)
 	}
 	sort.Strings(names)
 	for i, n := range names {
-		p := filepath.Join(dir, strconv.Itoa(i))
+		p := filepath.Join(rf.dir, strconv.Itoa(i))
 		rf.paths = append(rf.paths, p)
 		rf.env = append(rf.env, n+"="+p)
 		if err := writeFile(p, files[n]); err != nil {
-			return nil, !rf.cleanup(), ErrRunDir
+			return ErrRunDir
 		}
 	}
-	return rf, false, nil
+	return nil
 }
 
 // writeFile is writeOne; tests replace it to make a write fail.

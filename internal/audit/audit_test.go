@@ -749,3 +749,39 @@ func TestTailTruncationNotHealedByAppend(t *testing.T) {
 		t.Fatalf("tail truncation healed by the next append")
 	}
 }
+
+// signatures counts the sign requests an SSH agent served in an exec: additive,
+// omitted when zero (so every older record hashes as before), and written after
+// as and cleanup_failed, before the hash.
+func TestSignaturesFieldIsAdditiveAndOrdered(t *testing.T) {
+	home := t.TempDir()
+	plain := Record{Event: EventExec, Session: "cli", Names: []string{"A_KEY"}, Outcome: "finished"}
+	if b, _ := json.Marshal(plain); strings.Contains(string(b), "signatures") {
+		t.Fatalf("signatures is written when zero: %s", b)
+	}
+	r := plain
+	r.As = map[string]string{"A_KEY": AsSSHAgent}
+	r.CleanupFailed = true
+	r.Signatures = 3
+	if AsSSHAgent != "ssh-agent" {
+		t.Fatalf("AsSSHAgent = %q", AsSSHAgent)
+	}
+	if err := Append(home, r); err != nil {
+		t.Fatal(err)
+	}
+	line := readLines(t, home)[0]
+	at := -1
+	for _, k := range []string{"as", "cleanup_failed", "signatures", "hash"} {
+		i := strings.Index(line, `"`+k+`":`)
+		if i <= at {
+			t.Fatalf("key %s out of order or missing: %s", k, line)
+		}
+		at = i
+	}
+	if !strings.Contains(line, `"signatures":3`) {
+		t.Fatalf("line = %s", line)
+	}
+	if res, err := Verify(home); err != nil || !res.Valid {
+		t.Fatalf("verify: %+v %v", res, err)
+	}
+}

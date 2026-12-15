@@ -85,8 +85,9 @@ type Host struct {
 
 // Values of Record.As.
 const (
-	AsEnv  = "env"
-	AsFile = "file"
+	AsEnv      = "env"
+	AsFile     = "file"
+	AsSSHAgent = "ssh-agent"
 )
 
 // Record is one audit line. The field order is the wire order and is part of
@@ -113,13 +114,17 @@ type Record struct {
 	Outcome    string   `json:"outcome,omitempty"`
 	Detail     string   `json:"detail,omitempty"`
 	// As says how a secret reached the command when it was not only an
-	// environment value: vault name -> AsFile, or AsEnv+","+AsFile when the
-	// same secret was injected both ways. Names only, never a path.
+	// environment value: vault name -> AsFile or AsSSHAgent, or the ways
+	// joined by a comma (AsEnv+","+AsFile) when the same secret was injected
+	// more than one way. Names only, never a path.
 	As map[string]string `json:"as,omitempty"`
 	// CleanupFailed marks an exec whose temporary secret file could not be
 	// removed after the command; the next sweep removes it.
-	CleanupFailed bool   `json:"cleanup_failed,omitempty"`
-	Hash          string `json:"hash"`
+	CleanupFailed bool `json:"cleanup_failed,omitempty"`
+	// Signatures is how many signatures the SSH agent of an exec served to
+	// its command (a count; never a key, a signed value or a public key).
+	Signatures int    `json:"signatures,omitempty"`
+	Hash       string `json:"hash"`
 }
 
 // now is the clock; tests pin it.

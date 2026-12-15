@@ -74,7 +74,15 @@ type Spec struct {
 	// a private file for the life of the command; the child gets the path.
 	// Needs Home. At most MaxFiles; a name may not also be in Env.
 	Files map[string]secret.Secret
-	// Home is the vault home; secret files live under <Home>/run.
+	// SSHAgent maps the vault name of an SSH private key to its value. When
+	// not empty, a per-command SSH agent serves those keys (list and sign
+	// only) on <Home>/run/<random>/agent for the life of the command and the
+	// child gets SSH_AUTH_SOCK (replacing an inherited one). Needs Home. At
+	// most MaxSSHAgentKeys; a value that is not an SSH private key is a
+	// *NotSSHKeyError before anything is created. Linux and macOS only.
+	SSHAgent map[string]secret.Secret
+	// Home is the vault home; secret files and the agent socket live under
+	// <Home>/run.
 	Home string
 	// ScrubNames are removed from the inherited environment (every vault
 	// secret name); case-insensitive on Windows. Names in Env are replaced.
@@ -115,6 +123,9 @@ type Result struct {
 	// CleanupFailed: a temporary secret file or its directory could not be
 	// removed after the run (it is wiped, and the next sweep removes it).
 	CleanupFailed bool
+	// Signatures is how many signatures the SSH agent produced for the
+	// child; zero without an agent.
+	Signatures int
 }
 
 // tail keeps the last limit bytes written to it.
@@ -139,13 +150,20 @@ func (t *tail) Write(p []byte) (int, error) {
 // cancelled ctx kills the tree and returns the partial Result with ctx's
 // error.
 func Run(ctx context.Context, s Spec) (Result, error) {
-	var cleanupFailed bool
-	res, err := run(ctx, s, &cleanupFailed)
-	res.CleanupFailed = cleanupFailed
+	var x extras
+	res, err := run(ctx, s, &x)
+	res.CleanupFailed = x.cleanupFailed
+	res.Signatures = x.signatures
 	return res, err
 }
 
-func run(ctx context.Context, s Spec, cleanupFailed *bool) (Result, error) {
+// extras are the results that a deferred cleanup fills in after run returns.
+type extras struct {
+	cleanupFailed bool
+	signatures    int
+}
+
+func run(ctx context.Context, s Spec, x *extras) (Result, error) {
 	if s.Redactor == nil {
 		return Result{}, ErrNoRedactor
 	}
@@ -159,11 +177,20 @@ func run(ctx context.Context, s Spec, cleanupFailed *bool) (Result, error) {
 	if err := validateFiles(s.Files, s.Env, s.Home); err != nil {
 		return Result{}, err
 	}
+	keys, err := validateSSHAgent(s)
+	if err != nil {
+		return Result{}, err
+	}
+	// Whatever happens next, the parsed keys are wiped when run returns.
+	defer wipeKeys(keys)
 	scrub := s.ScrubNames
-	if len(s.Files) > 0 {
+	if len(s.Files) > 0 || len(keys) > 0 {
 		scrub = append([]string(nil), s.ScrubNames...)
 		for n := range s.Files {
 			scrub = append(scrub, n)
+		}
+		if len(keys) > 0 {
+			scrub = append(scrub, SSHAuthSock)
 		}
 	}
 	env, err := buildEnv(os.Environ(), scrub, s.Env)
@@ -199,15 +226,30 @@ func run(ctx context.Context, s Spec, cleanupFailed *bool) (Result, error) {
 	cmd.Stdout, cmd.Stderr = outW, errW
 	prepare(cmd, path, args)
 
-	if len(s.Files) > 0 {
-		rf, left, err := writeRunFiles(s.Home, s.Files)
+	if len(s.Files) > 0 || len(keys) > 0 {
+		rf, err := newRunDir(s.Home)
+		if rf != nil {
+			// Runs after the tree is gone, and after the agent has stopped,
+			// on every path below.
+			defer func() { x.cleanupFailed = !rf.cleanup() }()
+		}
 		if err != nil {
-			*cleanupFailed = left
 			return Result{}, err
 		}
-		// Runs after the tree is gone on every path below.
-		defer func() { *cleanupFailed = !rf.cleanup() }()
-		cmd.Env = append(cmd.Env, rf.env...)
+		if len(s.Files) > 0 {
+			if err := rf.writeFiles(s.Files); err != nil {
+				return Result{}, err
+			}
+			cmd.Env = append(cmd.Env, rf.env...)
+		}
+		if len(keys) > 0 {
+			ag, err := startSSHAgent(rf.dir, newSSHKeyring(keys))
+			if err != nil {
+				return Result{}, err
+			}
+			defer func() { x.signatures = ag.stop() }()
+			cmd.Env = append(cmd.Env, SSHAuthSock+"="+ag.path)
+		}
 	}
 
 	start := time.Now()
