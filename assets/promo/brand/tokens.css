@@ -1,0 +1,40 @@
+/* qbitdev — tokens de marca (fuente de verdad junto a brand.md; el sitio los replica en site/app/globals.css
+   y el estudio de video en qbitdev-studio/src/brand/tokens.ts) */
+:root {
+  --qb-bg-deep: #04070D;
+  --qb-panel: #0B121B;
+  --qb-line-dark: #16222F;
+  --qb-blue: #2D7FFF;
+  --qb-cyan: #35E0FF;
+  --qb-green: #3DFF8B;
+  --qb-teal: #1FB6C9;
+  --qb-ink: #E8F2FF;
+  --qb-ink-muted: #8DA2B8;
+  --qb-white: #FFFFFF;
+
+  --qb-light-bg: #F4F8FC;
+  --qb-light-panel: #FFFFFF;
+  --qb-light-line: #D6E0EA;
+  --qb-light-blue: #1F6FEB;
+  --qb-light-cyan: #0FA6C7;
+  --qb-light-green: #17B36A;
+  --qb-light-ink: #0B1521;
+  --qb-light-ink-muted: #4F6275;
+
+  --qb-gradient: linear-gradient(135deg, var(--qb-blue) 0%, var(--qb-cyan) 50%, var(--qb-green) 100%);
+  --qb-glow-soft: 0 0 24px rgba(53, 224, 255, 0.33);
+  --qb-glow-strong: 0 0 18px #35E0FF, 0 0 48px rgba(53, 224, 255, 0.4);
+
+  --qb-font-display: "Outfit", system-ui, sans-serif;   /* 500–700, wordmark en minúscula */
+  --qb-font-body: "Inter", system-ui, sans-serif;        /* 400–600 */
+  --qb-font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  --qb-ease-standard: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --qb-ease-enter: cubic-bezier(0, 0, 0.2, 1);
+  --qb-ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --qb-ease-sine: cubic-bezier(0.45, 0, 0.55, 1);
+
+  --qb-radius-field: 12px;
+  --qb-radius-card: 20px;
+  --qb-radius-pill: 999px;
+}

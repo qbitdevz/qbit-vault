@@ -1,0 +1,45 @@
+#!/bin/sh
+# Recording-only shim, installed over /usr/bin/zenity in the demo image
+# (the real one is /usr/bin/zenity.real).
+#
+# zenity reads the --text of an --entry dialog as a label with a mnemonic, so
+# every "_" of a secret name vanishes (OPENAI_API_KEY is drawn OPENAIAPIKEY).
+# GTK's escape for a literal underscore is "__". This shim only doubles the
+# underscores of the --text= of an --entry dialog and folds the long lines of the --text= of a
+# --list or --entry dialog; everything else goes to zenity untouched. It does not change what qbit-vault
+# asks, the words or how the dialog behaves.
+entry=; list=; question=
+for a in "$@"; do [ "$a" = "--entry" ] && entry=1; [ "$a" = "--list" ] && list=1; [ "$a" = "--question" ] && question=1; done
+if [ -n "$question" ]; then
+  # Same for a question: its label is as wide as its longest line (a file path and a
+  # sentence), which pushes the buttons off a phone-sized screen.
+  for a in "$@"; do
+    shift
+    case "$a" in
+      --text=*) a="--text=$(printf '%s' "${a#--text=}" | fold -s -w 46)" ;;
+    esac
+    set -- "$@" "$a"
+  done
+fi
+if [ -n "$list" ] || [ -n "$entry" ]; then
+  # The list and entry dialogs do not wrap their text, so a long line (the one that explains how
+  # long an agent may use a key) makes the window wider than a phone screen. Break
+  # lines longer than 56 characters at a space. The words are the app's, unchanged.
+  for a in "$@"; do
+    shift
+    case "$a" in
+      --text=*) a="--text=$(printf '%s' "${a#--text=}" | fold -s -w 56)" ;;
+    esac
+    set -- "$@" "$a"
+  done
+fi
+if [ -n "$entry" ]; then
+  for a in "$@"; do
+    shift
+    case "$a" in
+      --text=*) a="--text=$(printf '%s' "${a#--text=}" | sed 's/_/__/g')" ;;
+    esac
+    set -- "$@" "$a"
+  done
+fi
+exec /usr/bin/zenity.real "$@"

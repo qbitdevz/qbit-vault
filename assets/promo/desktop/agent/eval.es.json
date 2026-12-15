@@ -1,0 +1,22 @@
+[
+ {
+  "method": "tools/call",
+  "name": "secret_request",
+  "arguments": {
+   "name": "OPENAI_API_KEY",
+   "reason": "correr el script de evaluación"
+  }
+ },
+ {
+  "method": "tools/call",
+  "name": "secret_exec",
+  "arguments": {
+   "command": "sh show-key.sh",
+   "secrets": [
+    {
+     "name": "OPENAI_API_KEY"
+    }
+   ]
+  }
+ }
+]

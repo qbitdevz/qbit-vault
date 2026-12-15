@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# `agent NAME`: plays the coding agent (Claude Code, say). It starts
+# `qbit-vault mcp` over stdio as an MCP client (e2e/mcpclient) and sends the
+# calls of /promo/desktop/agent/NAME.json one by one, printing what the agent
+# gets back. A secret value never comes back: that is the point.
+set -u
+f=/promo/desktop/agent/${1:?name}.${QV_AGENT_LOCALE%%-*}.json
+export QBIT_VAULT_SESSION=claude:promo0001
+loc=${QV_AGENT_LOCALE:-en}
+n=$(jq length "$f")
+c() { printf '\033[%sm' "$1"; }
+for i in $(seq 0 $((n - 1))); do
+  step=$(jq -c --arg loc "$loc" ".[$i] | .arguments.locale = \$loc" "$f")
+  tool=$(jq -r .name <<<"$step")
+  case $tool in
+    secret_request) what=$(jq -r '.arguments | (.name // "") + "  " + (if .generate then "generate: " + .generate else "" end)' <<<"$step") ;;
+    secret_exec)    what=$(jq -r '.arguments.command' <<<"$step") ;;
+    *)              what= ;;
+  esac
+  printf '%b→ %s%b %s\n' "$(c '1;36')" "$tool" "$(c 0)" "$what"
+  out=$(echo "[$step]" >/tmp/agent-step.json; mcpclient /tmp/agent-step.json 2>/dev/null)
+  jq -r '
+    (.result.content[0].text | fromjson) as $r
+    | if $r.ok then
+        ( if $r.public_key then "public key  " + $r.public_key + "\nfingerprint " + $r.fingerprint
+          elif $r.stdout then "exit " + ($r.exit_code|tostring) + "  " + ($r.stdout | rtrimstr("\n"))
+          elif $r.grant then "granted (" + $r.grant.scope + ")"
+          else "ok" end )
+      else "refused: " + $r.refusal.type end' <<<"$out" \
+    | sed -e "s/\[REDACTED:[A-Z0-9_]*\]/$(c '1;32')&$(c 0)/" -e "s/^/$(c 90)←$(c 0) /"
+done

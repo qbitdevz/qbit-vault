@@ -1,0 +1,6 @@
+# Interactive shell of the recorded terminals: a short prompt, no history file.
+export PS1='\[\e[38;2;61;255;139m\]$\[\e[0m\] '
+export HISTFILE=/dev/null
+export PATH=/promo/desktop/bin:/opt/bin:$PATH
+alias ls='ls --color=auto'
+cd "${START_DIR:-$HOME/acme-api}" 2>/dev/null || true

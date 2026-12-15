@@ -1,0 +1,15 @@
+/* The desktop theme of the recording: Adwaita dark, tinted with the qbitdev
+   palette. The dialogs are plain zenity (GTK 3); they inherit this like on any
+   desktop whose user picked a dark theme. */
+window, dialog, messagedialog, .background { background-color: #0B121B; color: #E8F2FF; }
+label { color: #E8F2FF; }
+entry, entry:focus, textview text, treeview.view, .view { background-color: #04070D; color: #E8F2FF; border-color: #16222F; }
+entry:focus { border-color: #35E0FF; box-shadow: none; }
+scrolledwindow, frame > border { border-color: #16222F; }
+treeview.view:selected, treeview.view:selected:focus { background-color: #16303D; color: #FFFFFF; }
+treeview.view radio:checked { background-color: #2D7FFF; border-color: #2D7FFF; }
+button { background-image: none; background-color: #16222F; border: 1px solid #22384d; color: #E8F2FF; box-shadow: none; text-shadow: none; }
+button:hover { background-color: #1d3144; }
+button.suggested-action, button:focus { border-color: #35E0FF; }
+radio:checked, check:checked { background-image: none; background-color: #2D7FFF; border-color: #2D7FFF; color: #FFFFFF; }
+separator { background-color: #16222F; }

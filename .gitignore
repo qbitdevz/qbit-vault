@@ -6,3 +6,6 @@ coverage.out
 .codegraph/
 .playwright-mcp/
 ci-logs/
+
+# promo video renders (assets/promo/make.sh); never commit MP4s
+assets/promo/out/
