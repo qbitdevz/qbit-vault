@@ -535,6 +535,9 @@ func (w *capWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// detachCmd is detach; a test replaces it to fail the step after the start.
+var detachCmd = detach
+
 // execRunner runs the helper as a child process. Its stdout is read into one
 // buffer sized up front, so the value is never copied by a growing buffer; the
 // rest of an oversized output is discarded.
@@ -545,7 +548,7 @@ func execRunner(ctx context.Context, c command) (result, error) {
 	}
 	cmd.Stdin = bytes.NewReader(c.Stdin)
 	cmd.WaitDelay = 2 * time.Second
-	afterStart, release := detach(cmd)
+	afterStart, release := detachCmd(cmd)
 	defer release() // after the Wait of every path below
 	var errOut capWriter
 	if !c.NoStderr {
@@ -558,9 +561,20 @@ func execRunner(ctx context.Context, c command) (result, error) {
 	if err := cmd.Start(); err != nil {
 		return result{}, err
 	}
-	if err := afterStart(); err != nil {
+	// A cancel or a timeout that lands between Start and here has already
+	// killed the process (with no job yet, on Windows): do not go on to set it
+	// up, and report the end of the context, not the failure of a step on a
+	// process that was already going away.
+	err = ctx.Err()
+	if err == nil {
+		err = afterStart()
+	}
+	if err != nil {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
+		if ctx.Err() != nil {
+			return result{}, ctx.Err()
+		}
 		return result{}, err
 	}
 	// The reading is its own goroutine so the call ends with the context

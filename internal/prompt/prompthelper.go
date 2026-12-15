@@ -101,8 +101,9 @@ const maxHelperLinks = 40
 // (and what it says) the component came out of, "" for the path as written.
 type walkItem struct{ name, via, target string }
 
-// walkNames splits a path into the components to walk, the last one first
-// (the order a stack pops them). It holds the one rule about ".": a "." is
+// walkNames splits a path into the components to walk, in reverse (the last
+// one first): the caller appends them to a stack that is popped from the end,
+// so the walk visits them first to last. It holds the one rule about ".": a "." is
 // kept, and a trailing "/" counts as one, because both make the system answer
 // ENOTDIR when what precedes them is a file ("file/", "file/."), so the walk
 // must still have something to walk after the file and refuse it. On a

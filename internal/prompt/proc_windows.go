@@ -1,6 +1,7 @@
 package prompt
 
 import (
+	"fmt"
 	"os/exec"
 	"sync"
 	"syscall"
@@ -39,28 +40,18 @@ func (t *jobTree) kill(cmd *exec.Cmd) error {
 	return cmd.Process.Kill()
 }
 
+// The two steps after the start are variables so a test can make either one
+// fail.
+var (
+	createJob     = newJobFor
+	resumeProcess = resume
+)
+
 // join puts the (suspended) process in a new kill-on-close job. On any
 // failure no job is kept and the caller falls back to killing the process.
 func (t *jobTree) join(pid int) {
-	job, err := windows.CreateJobObject(nil, nil)
+	job, err := createJob(pid)
 	if err != nil {
-		return
-	}
-	var info windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
-	info.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation,
-		uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info))); err != nil {
-		windows.CloseHandle(job)
-		return
-	}
-	h, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE, false, uint32(pid))
-	if err != nil {
-		windows.CloseHandle(job)
-		return
-	}
-	defer windows.CloseHandle(h)
-	if err := windows.AssignProcessToJobObject(job, h); err != nil {
-		windows.CloseHandle(job)
 		return
 	}
 	t.mu.Lock()
@@ -68,7 +59,39 @@ func (t *jobTree) join(pid int) {
 	t.mu.Unlock()
 }
 
-// resume lets the suspended process run.
+// newJobFor makes a kill-on-close job and assigns the process pid to it.
+func newJobFor(pid int) (windows.Handle, error) {
+	job, err := windows.CreateJobObject(nil, nil)
+	if err != nil {
+		return 0, err
+	}
+	var info windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+	info.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation,
+		uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info))); err != nil {
+		windows.CloseHandle(job)
+		return 0, err
+	}
+	h, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE, false, uint32(pid))
+	if err != nil {
+		windows.CloseHandle(job)
+		return 0, err
+	}
+	defer windows.CloseHandle(h)
+	if err := windows.AssignProcessToJobObject(job, h); err != nil {
+		windows.CloseHandle(job)
+		return 0, err
+	}
+	return job, nil
+}
+
+// resume lets the suspended process run. NtResumeProcess is an undocumented
+// export of ntdll.dll (the same one internal/runner uses): the documented way
+// is ResumeThread on the process's main thread, but os/exec closes the
+// thread handle CreateProcess returns, and finding the thread again means
+// enumerating the system's threads and opening one by id, which can pick the
+// wrong thread or race with the process. The error carries the NTSTATUS the
+// call returned, which names no value.
 func resume(pid int) error {
 	h, err := windows.OpenProcess(windows.PROCESS_SUSPEND_RESUME, false, uint32(pid))
 	if err != nil {
@@ -76,7 +99,7 @@ func resume(pid int) error {
 	}
 	defer windows.CloseHandle(h)
 	if r, _, _ := procNtResumeProcess.Call(uintptr(h)); r != 0 {
-		return syscall.EINVAL
+		return fmt.Errorf("NtResumeProcess: %w", windows.NTStatus(r))
 	}
 	return nil
 }
@@ -98,7 +121,7 @@ func detach(cmd *exec.Cmd) (afterStart func() error, release func()) {
 	cmd.Cancel = func() error { return t.kill(cmd) }
 	afterStart = func() error {
 		t.join(cmd.Process.Pid)
-		return resume(cmd.Process.Pid)
+		return resumeProcess(cmd.Process.Pid)
 	}
 	release = func() {
 		t.mu.Lock()

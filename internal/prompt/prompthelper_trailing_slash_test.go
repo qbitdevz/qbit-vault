@@ -6,8 +6,9 @@ import (
 )
 
 // A trailing slash on a link target ("real/") makes the system answer
-// ENOTDIR for a file, so the walk refuses it too; "real/." the same.
-func TestHelperLinkTargetWithATrailingSlashIsRefused(t *testing.T) {
+// ENOTDIR for a file, so the walk refuses it too; "real/." the same. On a
+// directory it stays fine, in a link target or in the middle of a path.
+func TestHelperLinkTargetTrailingSlash(t *testing.T) {
 	dir := "/usr/local/libexec/qbit-vault"
 	for _, target := range []string{"real/", "real/.", "real//", dir + "/real/", "../qbit-vault/real/./"} {
 		t.Run(target, func(t *testing.T) {
