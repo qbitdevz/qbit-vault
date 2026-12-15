@@ -4,7 +4,7 @@
 #   docker compose -f compose.image.yaml up -d
 # Invite the first account:
 #   docker compose -f compose.image.yaml exec server /qbit-vault-server invite
-# Pin a release instead of latest by changing the tag (for example :v0.1.0-beta.14).
+# Pin a release instead of latest by changing the tag (for example :v1.15.0).
 # deploy/compose.yaml is the same service built from this repository.
 services:
   server:

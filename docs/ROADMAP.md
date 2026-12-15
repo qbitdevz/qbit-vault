@@ -2,7 +2,7 @@
 
 Sliced so every PR stays ≤ 400 changed lines (the review budget), each with code + tests + docs. Phases are sequential; slices within a phase are mostly parallelizable. IDs refer to `docs/PRD.md`.
 
-**Status.** *done* = built, tested and merged to `main` (evidence: commit hashes from `odd/tasks/*.md`); *dropped* = removed from scope by a recorded decision; *moved* = scheduled in another phase; *not built* = not implemented. Releases are published from the `v*` tags (`CHANGELOG.md`): archives for Linux, macOS and Windows, `checksums.txt`, the two installers, a build-provenance attestation and the server image `ghcr.io/qbitdevz/qbit-vault-server`. 1.0.0 is the first stable release. **Not built:** the npm package and the Homebrew formula. Built since 1.0.0: `qbit-vault update`, the Pi / Gentle Shell extension (`qbit-vault-pi`, git tags `pi-v*`) and Minisign-signed checksums (`odd/tasks/minisign.md`).
+**Status.** *done* = built, tested and merged to `main` (evidence: commit hashes from `odd/tasks/*.md`); *dropped* = removed from scope by a recorded decision; *moved* = scheduled in another phase; *not built* = not implemented. Releases are published from the `v*` tags (`CHANGELOG.md`): archives for Linux, macOS and Windows, `checksums.txt`, the two installers, a build-provenance attestation and the server image `ghcr.io/qbitdevz/qbit-vault-server`. 1.0.0 is the first stable release and 1.15.0 the current one. **Not built:** the npm package and the Homebrew formula. Built since 1.0.0: `qbit-vault update`, the Pi / Gentle Shell extension (`qbit-vault-pi`, git tags `pi-v*`), Minisign-signed checksums (`odd/tasks/minisign.md`), secret files, the all-projects grant, the SSH keys feature, and the prompt helper with `session-id` for headless hosts (sections below).
 
 | Phase | Status |
 | --- | --- |
@@ -14,6 +14,10 @@ Sliced so every PR stays ≤ 400 changed lines (the review budget), each with co
 | 4 Gentle Shell / Pi extension | v1 built (`qbit-vault-pi` 0.2.4, git tag `pi-v0.2.4`, not on npm); in-terminal capture, `bash` override and extension-registered tools deferred |
 | 5 hardening and release 1.0.0 | 1.0.0 is the first stable release: archives, installers, provenance and the server image are done; npm and Homebrew are not built (Minisign-signed checksums are built, first signed release 1.4.0); `qbit-vault update` is built after 1.0.0 (`odd/tasks/self-update.md`) |
 | TUI | done (`odd/tasks/tui.md`); the Update section checks for a newer release on open and updates from there (`odd/tasks/self-update.md`) |
+| Secret files | done, 1.8.0 (`odd/tasks/secret-files.md`) |
+| All-projects grant | done, 1.11.0 (`odd/tasks/all-projects-grant.md`) |
+| Prompt helper and `session-id` (headless hosts) | done, 1.14.0 |
+| SSH keys | done: `ssh-keygen` 1.13.0; the per-command SSH agent, `ssh-import`, `ssh-list`, `ssh-export`, `ssh-rm` and agent-requested keys 1.15.0 (`odd/tasks/ssh-keygen.md`, `odd/tasks/ssh-keys.md`) |
 
 ## Phase 0 — alignment (no code)
 
@@ -132,17 +136,31 @@ User request (2026-11-05, `odd/tasks/polish.md` S5): an interactive terminal app
 
 ## Secret files — done
 
-User request (2026-12-01, `odd/tasks/secret-files.md`): hand a stored secret to a command as the path of a private temporary file, for tools that read a credential from a path (SSH keys, kubeconfig).
+User request (2026-12-01, `odd/tasks/secret-files.md`; shipped in 1.8.0): hand a stored secret to a command as the path of a private temporary file, for tools that read a credential from a path (kubeconfig, a service account JSON; for an SSH key the per-command agent below is the way where it exists, and Windows still uses this).
 
 - **Built.** `exec --secret-file ENV=NAME` and `as: "file"` in `secret_exec` / `secret_exec_start` (capability row `secret_files: 1`): an owner-only file under `<home>/run/` written right before the command starts, overwritten and removed when it ends, a sweep of leftovers and the `doctor` check `run`; reading it with a reader program is refused (`value_print`).
 - **Not built.** Memory-only files (memfd) and pipes (v2 candidates); SSD wiping guarantees.
 
 ## All-projects grant — done (1.11.0)
 
-User request (2026-12-09, `odd/tasks/all-projects-grant.md`): a permission "in all projects" for a global secret, so it is not asked again in every repository. Ships in the next minor.
+User request (2026-12-09, `odd/tasks/all-projects-grant.md`): a permission "in all projects" for a global secret, so it is not asked again in every repository. Shipped in 1.11.0.
 
 - **Built.** The scope `all_projects` (grants model, `grant` / `set --grant`, `grants`, `list`, the broker `grant` op, the agent and replace dialogs for a secret with a `binaries` allowlist, the TUI column), the capability row `all_projects_scope: 1`, the schema enum and `policy.scopes`, and the sync battery case (two repositories, outside a repository, a paused one).
 - **Not built.** An expiry (it lasts until revoked) and creating it from MCP (user-only, `not_model_callable`); residual risk R27 in `THREAT_MODEL.md`.
+
+## Headless hosts: prompt helper and session ids — done (1.14.0)
+
+User request (issues #118 and #119, `odd/tasks/issues-118-119.md`): an agent that runs on a server with no display must be able to ask the human somewhere it cannot reach.
+
+- **Built.** The prompt helper (`/usr/local/libexec/qbit-vault/prompt-helper`, or `/usr/libexec/…`, root-owned, found by one walk from `/` and never by `PATH`; Linux and macOS; `QBIT_VAULT_PROMPT=helper`, `doctor` reports it and the reason it is not used), documented in `PROMPT_HELPER.md`. `qbit-vault session-id [--host NAME]` mints a session id for a host with no integration (`AGENT_INTEGRATIONS.md` § Generic hosts).
+- **Not built.** A helper shipped with qbit-vault: only the protocol is specified; each machine installs its own (THREAT_MODEL R9).
+
+## SSH keys — done (1.13.0 and 1.15.0)
+
+User request (`odd/tasks/ssh-keygen.md`, then `odd/tasks/ssh-keys.md`): keep SSH keys in the vault, never on disk and never in front of the model.
+
+- **Built.** `ssh-keygen` (1.13.0: an Ed25519 pair made in memory, stored as `NAME` and `NAME_PUB` in one locked write); in 1.15.0 `exec --ssh-agent NAME` and `as: "ssh-agent"` in `secret_exec` / `secret_exec_start` (a per-command agent on a private unix socket that only lists and signs; capability row `ssh_agent: 1`; Linux and macOS), `ssh-import` (OpenSSH, PEM and PKCS#8 keys; the original file is wiped when it safely can be), `ssh-list`, `ssh-export` (`--public`, or `--private` always encrypted with a passphrase you type), `ssh-rm`, and the agent's own request: `secret_request` with `generate: "ssh-ed25519"` (capability row `ssh_generate: 1`; the agent gets only the public key) and `secret_manage` remove of a key and its public key. `CLI.md`, `CONTRACT.md` § Generating an SSH key, `ARCHITECTURE.md` Flow I, `TESTING.md` § SSH keys, THREAT_MODEL L49 to L52.
+- **Not built.** An SSH agent on Windows (a named pipe; there the key is lent as a file with `--secret-file`) and generating any key type but Ed25519 (import reads RSA of 2048 bits or more and ECDSA).
 
 ## v2 candidates (not scheduled)
 

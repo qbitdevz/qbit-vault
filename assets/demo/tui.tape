@@ -36,8 +36,12 @@ Type "3"
 Sleep 1800ms
 Type "4"
 Sleep 1800ms
+Type "5"
+Sleep 1800ms
 Type "6"
 Sleep 2200ms
+Type "7"
+Sleep 1800ms
 Type "1"
 Sleep 1200ms
 Type "q"

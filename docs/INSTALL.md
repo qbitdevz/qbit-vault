@@ -34,13 +34,13 @@ What the scripts do (`scripts/install.sh`, `scripts/install.ps1`; read them befo
 
 | Variable | Effect |
 | --- | --- |
-| `QBIT_VAULT_VERSION` | Tag to install, for example `v1.0.0` |
+| `QBIT_VAULT_VERSION` | Tag to install, for example `v1.15.0` |
 | `QBIT_VAULT_RELEASES_API` | Release list to choose the newest from (default: the GitHub releases API; the tests use a local file) |
 | `QBIT_VAULT_INSTALL_DIR` | Target directory |
 | `QBIT_VAULT_NO_PATH=1` | Windows only: leave the user `PATH` unchanged |
 | `QBIT_VAULT_NO_SYNC=1` | Do not run `qbit-vault sync` after installing over a set-up vault |
 
-Pass a variable to the piped script like this: `curl -fsSL …/install.sh | QBIT_VAULT_VERSION=v1.0.0 sh`, or in PowerShell `$env:QBIT_VAULT_VERSION='v1.0.0'; irm …/install.ps1 | iex`.
+Pass a variable to the piped script like this: `curl -fsSL …/install.sh | QBIT_VAULT_VERSION=v1.15.0 sh`, or in PowerShell `$env:QBIT_VAULT_VERSION='v1.15.0'; irm …/install.ps1 | iex`.
 
 **Verifying more than the checksum.** The checksum proves the archive matches `checksums.txt` from the same release. To also prove that GitHub Actions built it from this repository, verify the provenance attestation with the GitHub CLI: `gh attestation verify qbit-vault_linux_amd64.tar.gz --repo qbitdevz/qbit-vault`. The binaries are not code-signed for macOS or Windows; a file downloaded by `curl` or PowerShell carries no quarantine flag, but if you download an archive with a browser, macOS Gatekeeper or Windows SmartScreen may warn. To also prove who published the release, install [minisign](https://jedisct1.github.io/minisign/) and let the installer verify the signature, or do it by hand: download `checksums.txt` and `checksums.txt.minisig` from the release and run `minisign -V -P <key> -m checksums.txt -x checksums.txt.minisig` with the key from `defaults/release-key.pub` (its second line). Releases before `v1.4.0` are not signed.
 
@@ -52,7 +52,7 @@ Requires Go 1.26 or newer (`go version`). No C compiler is needed.
 go install github.com/qbitdevz/qbit-vault/cmd/qbit-vault@latest
 ```
 
-`@latest` is the newest release tag (pre-release tags are used only while no stable tag exists); pin one with `@v1.0.0`. `qbit-vault version` reports the module version for a `go install` build and the commit for a checkout build.
+`@latest` is the newest release tag (pre-release tags are used only while no stable tag exists); pin one with `@v1.15.0`. `qbit-vault version` reports the module version for a `go install` build and the commit for a checkout build.
 
 From a checkout:
 
@@ -116,7 +116,23 @@ Re-run the one-line install. It is safe on a machine that already has QBit Vault
 
 Your vault, keys, grants, backups and audit log live in `$QBIT_VAULT_HOME` and are never touched by the install. Restart your agents afterwards: an agent that was open during the update keeps running the old MCP server until it restarts.
 
-With Go, re-run `go install github.com/qbitdevz/qbit-vault/cmd/qbit-vault@latest` (or `git pull` then `go install ./cmd/qbit-vault`), then `qbit-vault sync` yourself; on Windows close your agents first, because `go install` cannot replace a running `.exe`. The simplest way is `qbit-vault update` (§ Self-update below).
+With Go, re-run `go install github.com/qbitdevz/qbit-vault/cmd/qbit-vault@latest` (or `git pull` then `go install ./cmd/qbit-vault`), then `qbit-vault sync` yourself; on Windows close your agents first, because `go install` cannot replace a running `.exe`. The simplest way is `qbit-vault update` (§ Self-update below). What survives an upgrade, from any release since `v1.0.0`: § Upgrading from an older version.
+
+## Upgrading from an older version
+
+Every published release from `v1.0.0` upgrades to the current one the same way: replace the binary (`install.sh`, `qbit-vault update` or `go install`), then `qbit-vault sync` (the first two run it for you). Nothing needs to be uninstalled or re-initialised first, and no version has to be passed through on the way (`v1.0.0` can go straight to the newest).
+
+What the upgrade guarantees, and what `e2e/upgrade-test.sh` asserts for each release (§ Verified below):
+
+- **Your data is not rewritten.** `vault.enc`, `key.enc`, `grants.enc`, `keys/retired.enc` and the audit log are byte-identical after the swap and after `sync`; a read-only command (`list`, `grants`, `doctor`, `audit`) never writes them. The first command that saves something (a `set`, a `grant`) writes in the current format, as it always did. Every secret keeps its name, layer, kind, description, `binaries`, aliases, previous value and last-use history, and its value is the one you stored (the battery compares SHA-256 of what an `exec` child sees, never the value). Every grant keeps its scope, session and expiry: a `once` grant you had not spent is still unspent, and nothing is granted that you did not grant. The audit hash chain verifies and its earlier records are unchanged. A passphrase you unlocked with the old version stays unlocked (the 8-hour cache); your own `dumpguard.yaml` still extends the guard; an export file (`export`) and the encrypted backups the old version took (`restore`) open with the new one, also after a `rekey`.
+- **Registrations are repaired, not duplicated.** `sync` re-applies the steps recorded in `state.json`, so each host ends with what a fresh `init` of the new version writes: one `qbit-vault` MCP entry pointing at the new binary (in `~/.claude.json`, `~/.codex/config.toml`, the Pi `mcp.json`; with `QBIT_VAULT_HOME` only if your vault home is not the default), each hook once (the two added since `v1.0.0` for Claude Code, the Codex hooks file), the two deny rules for your vault home, and the agent skill byte-equal to the one in the binary, in `~/.claude/skills/qbit-vault/` and the shared `~/.agents/skills/qbit-vault/` only (no copy is left elsewhere). The battery compares the upgraded files with a fresh install's, key by key, and finds no difference. Entries of other tools (their MCP servers, hooks, deny and allow rules, TOML comments, your own skills) are never touched: only entries qbit-vault wrote are changed, and it recognises them by the markers it put there (`statusMessage`, the `[mcp_servers.qbit-vault]` table, the `Managed by qbit-vault` skill marker) and by the receipts.
+- **Receipts and backups are kept.** `state.json` keeps every host receipt, and each receipt keeps the snapshot of your file from before qbit-vault first touched it; `sync` adds a snapshot of any file it rewrites. Everything under `backups/` is left as it was (vault snapshots are still pruned to the newest 20, host config snapshots never are), so `uninstall` after an upgrade still removes exactly what qbit-vault added, from a file it created or from one you already had.
+- **A second `sync` changes nothing**: no file written, no snapshot taken, no audit record.
+- **The binary may have moved.** If the old copy was in a directory you cannot write (`/usr/local/bin`), `install.sh` installs the new one in `~/.local/bin` and `sync` points every registration at it. The old copy is not deleted (it is yours); remove it so your shell does not run it.
+- **If you only swap the binary** and never run `sync`, nothing breaks: the registered MCP entry and hooks run the new binary, `doctor` exits 1 and says `run 'qbit-vault sync'` for each registration that is behind, and `uninstall` with the new binary still removes what the old one wrote.
+- **What `sync` does not do:** it does not register a host that was only detected (`init --agents codex`, or `sync --agents codex`, does), it does not delete a leftover `run/` directory of a crashed command (any command that opens the vault does, and `doctor` warns until one runs), and it does not update the Pi extension (`gentle-shell -- install git:github.com/qbitdevz/qbit-vault@pi-v<version>`, printed under `host pi:`).
+
+**Verified.** `bash e2e/upgrade-test.sh` (Docker and network; about six minutes) installs each release with that release's own `install.sh`, builds a user as described above, upgrades to the code of the checkout and checks all of the above. Its default set is `v1.0.0`, `v1.4.1`, `v1.8.3`, `v1.10.2`, `v1.13.0` and `v1.14.1`, and each of them passes in all eight ways of upgrading: the binary swapped and `sync` run (what `update` does), `install.sh` of the checkout over the old install, a binary that moved to another directory, an old binary that stays first on `PATH`, a vault in a custom `QBIT_VAULT_HOME`, host directories that held no config of yours, a vault whose key is in the OS keychain, and a swap with no `sync`. Every other published release from `v1.0.0` to `v1.14.1` was run in the first two ways, the swap with `sync` and `install.sh` (`v1.10.0` was tagged but never published). See [TESTING.md](TESTING.md) § Tier 2 item 11. Not covered there: Windows and macOS, a vault that syncs with a server (`remote`), and the download and signature check of `update` itself (unit tests, with a throwaway key).
 
 ## Uninstall
 
@@ -281,7 +297,7 @@ From then on every change syncs by itself, and machines that were offline catch 
 
 ## Self-update
 
-`qbit-vault update` brings an installed binary to the latest stable release; `qbit-vault update --check` only reports (`update available: v1.0.0 -> v1.1.0` or `qbit-vault v1.1.0 is up to date`). It is a user-only command: the confirmation `Update QBit Vault <current> to <latest>?` (default No) comes from the out-of-band prompt, so an agent cannot swap the binary (the pre-bash hook also denies it, and without a prompt backend it is `not_model_callable`).
+`qbit-vault update` brings an installed binary to the latest stable release; `qbit-vault update --check` only reports (`update available: v1.14.1 -> v1.15.0` or `qbit-vault v1.15.0 is up to date`). It is a user-only command: the confirmation `Update QBit Vault <current> to <latest>?` (default No) comes from the out-of-band prompt, so an agent cannot swap the binary (the pre-bash hook also denies it, and without a prompt backend it is `not_model_callable`).
 
 What it does, in order:
 

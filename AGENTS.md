@@ -24,7 +24,7 @@ What exists on `main`. Items marked *planned* do not exist yet (`docs/ROADMAP.md
 qbit-vault/                     (module github.com/qbitdevz/qbit-vault)
 ├── cmd/qbit-vault/             Go main: CLI entry
 ├── cmd/qbit-vault-server/      Go main: optional self-hosted sync server (serve, invite, health)
-├── deploy/                     server Dockerfile and compose.yaml (Dokploy)
+├── deploy/                     server Dockerfile, compose.yaml (builds from the repo, Dokploy), compose.image.yaml (the published image), README
 ├── defaults/                   release-key.pub (pinned release public key), bindings.yaml (not loaded yet), dumpguard.yaml (embedded copy in
 │                               internal/dumpguard, kept equal by a test), secret-patterns.yaml
 ├── internal/
@@ -37,18 +37,21 @@ qbit-vault/                     (module github.com/qbitdevz/qbit-vault)
 │   ├── secret/                 Secret type that redacts on every output path
 │   ├── refusal/, exitcode/     typed contract refusals and exit codes
 │   ├── grants/                 grant model, TTL, scope evaluation, prompt tokens
-│   ├── runner/                 child process runner: env injection, shell choice, tree kill, caps
+│   ├── runner/                 child process runner: env injection, shell choice, tree kill, caps, secret files,
+│   │                           the per-command SSH agent (sshagent.go; Linux and macOS)
 │   ├── dumpguard/              dump-command guard and wrapper/segment parser
 │   ├── redact/                 streaming redaction (raw, base64, url-encoded, JSON-escaped, ...)
 │   ├── audit/                  hash-chained JSONL audit log
+│   ├── selfupdate/             `qbit-vault update`: release lookup, SHA-256 and Minisign checks, atomic swap
 │   ├── minisign/               Minisign ED signature verifier; embeds the pinned release key
 │   │                           (copy of defaults/release-key.pub, kept equal by a test)
-│   ├── prompt/                 out-of-band capture: tty, osascript, powershell, zenity, kdialog
-│   │                           (scripted backend only in -tags e2eprompt builds)
+│   ├── prompt/                 out-of-band capture: tty, osascript, powershell, zenity, kdialog and the root-owned
+│   │                           prompt helper for hosts with no display (scripted backend only in -tags e2eprompt builds)
 │   ├── broker/                 contract v1 handlers (request/list/exec/manage/grant/revoke; exec_start/status/stop for a backend that serves jobs)
 │   ├── mcp/                    stdio MCP server exposing the broker (eight tools) and the in-memory job registry (jobs.go)
 │   ├── conformance/            contract schema validation (tests only)
-│   ├── hook/                   Claude Code hooks: pre-bash, post-bash, post-read, user-prompt
+│   ├── hook/                   host hooks (Claude Code, Codex, and the Pi extension's guard): pre-bash, post-bash,
+│   │                           post-read, pre-write, user-prompt
 │   ├── hosts/                  Adapter interface, step runner, receipts; adapters in
 │   │                           claude/, codex/, pi/ (fake/ is test-only); skill/ is the
 │   │                           embedded agent skill and its host step
@@ -63,20 +66,22 @@ qbit-vault/                     (module github.com/qbitdevz/qbit-vault)
 │   │                           mark rasterizer, Backend interface; never holds a secret value
 │   └── cli/                    cobra commands, prompts, session and sync plumbing
 ├── contracts/secrets-broker/v1/ CONTRACT.md + JSON schema (byte-pinned once released)
-├── docs/                       PRD, ARCHITECTURE, CLI, STORAGE, REMOTE_SYNC, THREAT_MODEL, TESTING,
-│                               AGENT_INTEGRATIONS, GENTLE_SHELL_EXTENSION, INSTALL, ROADMAP, PROPOSAL
+├── docs/                       README (the index), PRD, ARCHITECTURE, CLI, STORAGE, REMOTE_SYNC, THREAT_MODEL, TESTING,
+│                               AGENT_INTEGRATIONS, GENTLE_SHELL_EXTENSION, PROMPT_HELPER, NAMING, INSTALL, ROADMAP, PROPOSAL
 ├── e2e/                        Docker batteries: docker-test.sh (sync), hosts-test.sh (hosts),
 │                               install-test.sh (install from scratch); helpers leakscan/, mcpclient/, proxy/
 ├── design/                     identity and TUI artboards (HTML), system.md (tokens), system.html
 ├── assets/brand/               banner, mark and icon SVGs, terminal marks (.ans), term-mark.py
-├── assets/demo/, screenshots/  VHS tapes and script that record the README GIFs from the real binary on a throwaway
-│                               demo vault (fake values); the README and docs screenshots
+├── assets/demo/, screenshots/  VHS tapes (cli, tui, ssh) and scripts (`make.sh`) that record the README GIFs and the TUI
+│                               screenshot from the real binary on a throwaway demo vault (fake values); the permission dialog
+│                               screenshot is a capture of the real Windows dialog
 ├── tools/leakgrep/             CI leak grep over captured test output
 ├── tools/release-sign/         release signer: keygen and sign checksums.txt with Minisign (env seed; not in the binary)
 ├── .agents/skills/contribution-review/   how an agent reviews a PR or triages issues for the
 │                               maintainer (copy in .claude/skills/, CI keeps them equal)
 ├── odd/tasks/                  work logs (what was built, decisions, commits)
-├── .github/workflows/ci.yml    gofmt, vet, build, test on Linux/macOS/Windows, plus a latest-stable-Go job; leak grep
+├── .github/workflows/ci.yml    gofmt, vet, build, test on Linux/macOS/Windows, plus a latest-stable-Go job; leak grep;
+│                               release.yml (v* tags) and pi-extension-release.yml (pi-v* tags) publish
 ├── packages/qbit-vault-pi/     TypeScript Pi / Gentle Shell extension (0.2.4: /vault commands, footer status,
 │                               paste interception, output and write guard); built and tested in CI, git tag pi-v*, not npm
 ├── packages/qbit-vault/        not built (Phase 5): npm launcher
@@ -87,7 +92,7 @@ qbit-vault/                     (module github.com/qbitdevz/qbit-vault)
 
 ## Conventions
 
-- Go 1.26 (`go.mod`), module `github.com/qbitdevz/qbit-vault`. Standard library first; allowed third-party: `golang.org/x/crypto` (chacha20poly1305, argon2), `golang.org/x/sys` (Windows ACLs) and `golang.org/x/term` (echo-off terminal input), `github.com/zalando/go-keyring`, an MCP SDK (`github.com/modelcontextprotocol/go-sdk`), `github.com/spf13/cobra`, and, for the interactive TUI (`internal/tui`, `odd/tasks/tui.md`; approved by the user), `github.com/charmbracelet/bubbletea` (event loop), `github.com/charmbracelet/lipgloss` (layout and colors) and `github.com/charmbracelet/bubbles` (text input; v1.0.0, imported by the TUI forms, which also brings `github.com/atotto/clipboard` transitively through `textinput`; the TUI never puts a value in a text input, so the clipboard is never handed one). Anything else needs a line in the PR explaining why. The MCP SDK (v1.8.0) compiles in, transitively: `github.com/google/jsonschema-go` (tool input schemas), `github.com/segmentio/asm` and `github.com/segmentio/encoding` (its JSON), `github.com/yosida95/uritemplate/v3`, `golang.org/x/oauth2` (its `auth` package, imported by `mcp` though qbit-vault uses no OAuth), `golang.org/x/sync` and `golang.org/x/time`. Bubble Tea and Lip Gloss (v1.3.10, v1.1.0) compile in, transitively: `github.com/charmbracelet/x/ansi`, `x/cellbuf`, `x/term` and `colorprofile` (ANSI parsing, width and color profile), `github.com/muesli/ansi` and `github.com/muesli/cancelreader`, `github.com/lucasb-eyer/go-colorful` (color math), `github.com/mattn/go-isatty`, `github.com/mattn/go-runewidth`, `github.com/mattn/go-localereader`, `github.com/rivo/uniseg` and `github.com/clipperhouse/displaywidth`, `stringish` and `uax29/v2` (text width), `github.com/aymanbagabas/go-osc52/v2` (clipboard escape), `github.com/erikgeiser/coninput` and `github.com/xo/terminfo` (Windows console input, terminfo), `golang.org/x/text`, and `golang.org/x/sync` (raised to v0.24.0). `github.com/muesli/termenv` (Lip Gloss's color engine) is imported directly by `internal/tui` to pin the color profile, so the same input renders the same bytes. `github.com/google/jsonschema-go` is also imported directly by `internal/mcp` (to add the wire contract's limits to the tool input schemas) and by `internal/conformance`, which only tests import. `github.com/godbus/dbus/v5` (go-keyring's D-Bus library, already compiled in through it on Linux) is imported directly by `internal/keychain` on Linux, to name the master key's Secret Service item and to tell `doctor` which program holds it.
+- Go 1.26 (`go.mod`), module `github.com/qbitdevz/qbit-vault`. Standard library first; allowed third-party: `golang.org/x/crypto` (chacha20poly1305, argon2, blake2b, and `ssh` with `ssh/agent` for the SSH key formats and the per-command agent), `golang.org/x/sys` (Windows ACLs) and `golang.org/x/term` (echo-off terminal input), `github.com/zalando/go-keyring`, an MCP SDK (`github.com/modelcontextprotocol/go-sdk`), `github.com/spf13/cobra`, and, for the interactive TUI (`internal/tui`, `odd/tasks/tui.md`; approved by the user), `github.com/charmbracelet/bubbletea` (event loop), `github.com/charmbracelet/lipgloss` (layout and colors) and `github.com/charmbracelet/bubbles` (text input; v1.0.0, imported by the TUI forms, which also brings `github.com/atotto/clipboard` transitively through `textinput`; the TUI never puts a value in a text input, so the clipboard is never handed one). Anything else needs a line in the PR explaining why. The MCP SDK (v1.8.0) compiles in, transitively: `github.com/google/jsonschema-go` (tool input schemas), `github.com/segmentio/asm` and `github.com/segmentio/encoding` (its JSON), `github.com/yosida95/uritemplate/v3`, `golang.org/x/oauth2` (its `auth` package, imported by `mcp` though qbit-vault uses no OAuth), `golang.org/x/sync` and `golang.org/x/time`. Bubble Tea and Lip Gloss (v1.3.10, v1.1.0) compile in, transitively: `github.com/charmbracelet/x/ansi`, `x/cellbuf`, `x/term` and `colorprofile` (ANSI parsing, width and color profile), `github.com/muesli/ansi` and `github.com/muesli/cancelreader`, `github.com/lucasb-eyer/go-colorful` (color math), `github.com/mattn/go-isatty`, `github.com/mattn/go-runewidth`, `github.com/mattn/go-localereader`, `github.com/rivo/uniseg` and `github.com/clipperhouse/displaywidth`, `stringish` and `uax29/v2` (text width), `github.com/aymanbagabas/go-osc52/v2` (clipboard escape), `github.com/erikgeiser/coninput` and `github.com/xo/terminfo` (Windows console input, terminfo), `golang.org/x/text`, and `golang.org/x/sync` (raised to v0.24.0). `github.com/muesli/termenv` (Lip Gloss's color engine) is imported directly by `internal/tui` to pin the color profile, so the same input renders the same bytes. `github.com/google/jsonschema-go` is also imported directly by `internal/mcp` (to add the wire contract's limits to the tool input schemas) and by `internal/conformance`, which only tests import. `github.com/godbus/dbus/v5` (go-keyring's D-Bus library, already compiled in through it on Linux) is imported directly by `internal/keychain` on Linux, to name the master key's Secret Service item and to tell `doctor` which program holds it.
 - TypeScript extension: peer-depends on `@earendil-works/pi-coding-agent`, `@earendil-works/pi-tui`, `typebox`; never bundles them. No hardcoded `~/.pi/agent` paths; use the paths Pi provides.
 - Versions are immutable. Never move, re-push or reuse a pushed tag, and never replace the assets of a published release: fix forward with a new version (`v0.1.0-beta.1` failed to publish, so the next tag is `v0.1.0-beta.2`). Every release keeps its manifests: `checksums.txt`, the provenance attestation and its own `CHANGELOG.md` section. Install, upgrade, `sync` and `uninstall` keep theirs too: the receipts in `state.json` and the config snapshots under `backups/` are never deleted or rewritten to make an upgrade pass (only `uninstall --purge`, which the user confirms by typing `purge`, removes the vault home).
 - The agent skill (`internal/hosts/skill/SKILL.md`) is part of the model-facing contract: a change to a tool, its description, a refusal or the recommended flow updates the skill in the same PR (a test fails when a tool or a handled refusal is missing from it). Each release ships its skill and `sync` installs it.

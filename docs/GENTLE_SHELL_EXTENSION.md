@@ -56,6 +56,16 @@ pi -e ./dist/index.js
 
 The tests (vitest, a mocked `ExtensionAPI` and a fake `qbit-vault` script) assert this with a `TESTSECRET_` fixture that matches a pattern: the value never appears in any notification, status, transformed text, session entry, message or argv.
 
+## SSH keys
+
+SSH keys (QBit Vault 1.15.0) need no code in the extension: a key is two ordinary vault entries, `NAME` and `NAME_PUB`, and the extension only runs the `qbit-vault` binary. In a Pi session:
+
+- The agent uses them through the MCP tools, as in any host: `secret_request` with `generate: "ssh-ed25519"` (you approve a dialog; it receives only the public key), `secret_exec` with `as: "ssh-agent"` (a per-command SSH agent, Linux and macOS) and `secret_manage` to propose removing a key.
+- `/vault list` shows `NAME` and `NAME_PUB` like any other entries; it does not mark them as SSH keys (`qbit-vault ssh-list` does).
+- The output and write guard redacts a stored private key like any stored value.
+- `ssh-keygen`, `ssh-import`, `ssh-export` and `ssh-rm` are user-only commands you run in your own terminal; the extension has no `/vault ssh-…` command for them.
+- A private key pasted into the chat matches the paste patterns (`-----BEGIN … PRIVATE KEY-----`), and the offer to store it keeps it as an ordinary secret, with no `NAME_PUB` entry. To bring a key you already have into the vault as an SSH key, run `qbit-vault ssh-import NAME --file PATH`.
+
 ## Not in v1
 
 - **Capture inside the terminal.** `/vault set` and the paste flow use QBit Vault's native dialog. An extension cannot answer an MCP tool call: Pi's `tool_call` event can only block a call or change its input, so a `secret_request` from the agent is answered by the MCP server's own dialog, not by the extension. A masked in-terminal input for the user's own commands is possible but was deferred by the owner.

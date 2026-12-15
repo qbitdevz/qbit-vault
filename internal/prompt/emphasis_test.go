@@ -129,7 +129,7 @@ func TestZenityAndOsascriptUseTheTextConvention(t *testing.T) {
 	if !contains(z, "--no-markup") || strings.Contains(text, "<b>") {
 		t.Errorf("zenity must stay --no-markup: %q", z)
 	}
-	for _, want := range []string{"Save a secret\n\n", ">> Secret:    \"GITHUB_TOKEN\"\n", ">> Saved in:  \"project shop-api\"\n", "   Who:       Claude Code"} {
+	for _, want := range []string{"Save a secret\n\n", ">> Secret:    \"GITHUB__TOKEN\"\n" /* doubled: an entry label reads "_" as a mnemonic */, ">> Saved in:  \"project shop-api\"\n", "   Who:       Claude Code"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("zenity text lacks %q:\n%q", want, text)
 		}

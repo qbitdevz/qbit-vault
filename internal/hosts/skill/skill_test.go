@@ -382,3 +382,20 @@ func TestSkillStatesTheLagAndTheUnreadJobCap(t *testing.T) {
 		}
 	}
 }
+
+// The skill says what an agent may do with SSH keys it cannot read, and what
+// to tell the user on a host where no dialog can be shown.
+func TestSkillCoversSSHListAndHostsWithNoDialog(t *testing.T) {
+	s := string(skill.Content)
+	for _, want := range []string{
+		"run `qbit-vault ssh-list`",
+		"## On a server with no dialog",
+		"do not ask the user to paste a value or a key in the chat",
+		"`docs/PROMPT_HELPER.md`",
+		"`qbit-vault session-id --host <name>`",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("skill does not say %q", want)
+		}
+	}
+}

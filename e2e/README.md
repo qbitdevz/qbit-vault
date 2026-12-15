@@ -11,8 +11,9 @@ Needs Docker (with Compose v2) and bash (Git Bash works on Windows). Run from an
 | Sync | `bash e2e/docker-test.sh` | One `qbit-vault-server` behind a recording TLS proxy and three clients: register, pair, recover, conflicts, revoke, rollback refusal. Then every byte the server stored and every recorded HTTP exchange is scanned for secrets (R-SYNC-02) |
 | Hosts | `bash e2e/hosts-test.sh` | `init`, `sync`, hooks, an MCP session and `uninstall` against fake Claude Code, Codex and Pi configs: the user's own entries survive, a second run changes nothing, leak scan |
 | Install from scratch | `bash e2e/install-test.sh` | A clean `golang:1.26` container, empty `HOME`, non-root user: `go install`, `init`, `set`, an MCP agent session, `audit --verify`, `doctor`, `uninstall`, `uninstall --purge`, then a leak scan |
+| Upgrade | `bash e2e/upgrade-test.sh` | Installs each published release (default `v1.0.0` to `v1.14.1`, six of them) with its own `install.sh`, builds a user (passphrase or keychain vault, secrets, grants, alias, host configs with other tools' entries), upgrades to this checkout in eight ways (`QBV_UPGRADE_MODES`) and asserts nothing stale or in conflict is left: same secrets, values, grants and audit chain; one entry per host on the new binary; files equal a fresh install; receipts and backups kept; a second `sync` is a no-op. Needs network. `QBV_UPGRADE_FROM`, `QBV_UPGRADE_JOBS` |
 
-Each script prints PASS or FAIL per check, ends with `N passed, M failed`, exits non-zero on any failure, and removes its own containers (and the install image) when it ends. Expect the first run to be slow: it builds images.
+Each script prints PASS or FAIL per check, ends with `N passed, M failed`, exits non-zero on any failure, and removes its own containers (and the install and upgrade images) when it ends. Expect the first run to be slow: it builds images.
 
 ## Layout
 
@@ -21,6 +22,7 @@ Each script prints PASS or FAIL per check, ends with `N passed, M failed`, exits
 | `Dockerfile`, `compose.yaml` | Sync battery images (`client`) and the `hosts` image target |
 | `hosts/` | `compose.yaml` and `scenario.sh` of the hosts battery |
 | `install/` | `Dockerfile` and `scenario.sh` of the install battery |
+| `upgrade/` | `Dockerfile`, `scenario.sh` (the assertions), `ptyrun.py` (runs a release binary on a pseudo-terminal and types each answer only after its prompt appears) and `mcpsmoke.py` (starts a registered MCP entry and lists its tools) of the upgrade battery |
 | `leakscan/` | Go tool that searches files for the `TESTSECRET_` fixtures in every modeled encoding |
 | `mcpclient/` | Small MCP client (official Go SDK) that drives `qbit-vault mcp` over stdio from a JSON script |
 | `proxy/` | TLS proxy that records every exchange and can replay an older response |
