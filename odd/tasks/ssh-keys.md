@@ -76,6 +76,8 @@ a temporary key file on disk; an agent should ask for an SSH key exactly as it a
 - T1. S5 (agent mode) + S6/S7 for `exec`/skill. Risk: item 2. Commit: pending.
 - T2. S1, S2, S3, S4 (import, list, export) + S6 for them, and S9 (ssh-rm, approved by the maintainer during the task). Risk: item 2. Commit: 0ceee76 (ssh-import), 46b6b47 (hook), 4494804 (ssh-list), 85004da (ssh-export), 4c09d83 (vault RemoveManyWithGrants), 716d3b3 (ssh-rm), 34c5828 (docs).
 - T3. S8 docs completion, full suite, PRs. Commit: pending.
+- T4. S10, S11 (agent asks to generate / remove an SSH key), S12 (tests), after T1 and T2. Risk: item 2. Commit: 08b1e4a (contract, schema, MCP), a41baa4 (CLI generate), 80fde40 (manage remove pair), 306b830 (Spanish dialogs), 2d30ecb (skill), 5ebab48 (docs); verifier follow-ups 04bee73 (T1) and 20525d9 (T2).
+- T3. S8 docs completion, full suite, PRs. Commit: docs follow-ups of T2 and T4 in 5ebab48 (and 20525d9 for CLI.md); full suite green in the worktree (L10); PRs pending.
 
 ## Log
 
@@ -129,3 +131,60 @@ a temporary key file on disk; an agent should ask for an SSH key exactly as it a
   Parent proposal: user-side add/delete/export; agent asks to generate (receives only the public key), asks to delete
   through secret_manage with a dialog, sees the public key, never exports the private key. User chose "Sí, todo".
 - L8. T2 built (writer, branch feat/ssh-import-export). Covers S1, S2, S3, S4, S6 (ssh-import, ssh-list, ssh-export, hook) and S9 (ssh-rm, `RemoveManyWithGrants`, maintainer-approved scope). Decisions beyond the spec text: (a) the layer, clash and replace-question logic of `ssh-keygen` moved to `internal/cli/sshkeys.go` (`sshLayer`, `sshCheckClash`, `sshConfirmReplace`, `sshStore`) and `ssh-keygen` calls it with no behavior change (its tests pass unchanged); (b) `ssh-import` order: read and classify the file (no question), layer, clash refusal, passphrase (three tries; an empty answer counts as wrong; an OpenSSH key that needs one shows its public half, so a small RSA or unsupported key is refused before the passphrase is asked), replace question, store, audit, push, then the remove-the-original question (so the key is in the vault and on the server before the file goes); a no/cancel keeps the file, no backend keeps it with a note, a non-regular file (link, directory) is never wiped (warning, `source_removed:false`, exit 0); (c) the default comment is `NAME@qbit-vault` (the file's own comment is not kept; x/crypto does not expose it); an encrypted PKCS#8 file is refused with a message that names `ssh-keygen -p -f PATH`; (d) type text is `ed25519`, `rsa-<bits>`, `ecdsa-nistp256` (description, audit, list); (e) `ssh-list`: `list` has no grant column, so `grant` is a bool computed like `describe` (any live grant of the record, `grants.ForRecord`), `--json` also carries `project` and `public_key` (the stored NAME_PUB line when it matches the key, else derived), comment is the stored OpenSSH key's comment; (f) `ssh-export --public` derives the line from the key (equal to NAME_PUB for keys made here), `--public --out PATH` also refuses an existing PATH without `--force`, `--out -` is stdout for `--public` only; the confirmation dialog comes after the passphrase and an empty passphrase is refused before it; (g) `ssh-rm` keeps no previous value, as `rm` does not (previous values exist only for a replace), the way back is the pre-change vault backup (`restore`); `RemoveManyWithGrants` prepares the grants edit before the vault write, so a failing edit changes nothing, and only a failure to save the grants after the vault write is a `GrantsStepError`; the dialog has a second text when NAME_PUB stays. New catalog keys `q.ssh_remove_source`, `q.ssh_export`, `q.ssh_rm`, `q.ssh_rm_alone` (EN/ES); the key passphrase dialog is plain text (not in the catalog). RED observed before each slice: `ssh-import` 19 tests failed with the unknown command; the hook `ssh-list` pass cases were denied (5 failures); `ssh-export` 9 and `ssh-rm` 7 tests failed with the unknown command; the vault tests did not compile (`RemoveManyWithGrants` undefined). Results: gofmt clean, `go vet ./...` and `GOOS=windows go vet ./...` clean, `go test ./... -count=1` all packages ok, `go test -tags e2eprompt ./internal/cli/ -run SSH -count=1` ok; interop tests run the installed `ssh-keygen` (import of its ed25519/RSA/ECDSA/PEM/PKCS8/passphrase keys, `ssh-keygen -y -P` on an exported key). Follow-ups outside the allowed surfaces: STORAGE.md audit events (`ssh-import`, `ssh-export`, `ssh-rm`), REMOTE_SYNC.md push-after-mutation list (`ssh-import`, `ssh-rm`), ARCHITECTURE.md command diagram, TESTING.md leak battery (the private key never in any output of import, list, export, rm), README, THREAT_MODEL (L47 note), SKILL.md (S7), and the Spanish text of the key passphrase dialog.
+- L10. T4 built (writer, branch feat/ssh-keys). Covers S10, S11 and the tests of S12, the Spanish dialogs, SKILL.md, the T3 docs
+  follow-ups of L8, and the two verifier follow-up sets (T1: 04bee73, T2: 20525d9).
+  S10 design: `RequestRequest.Generate` ("" or `ssh-ed25519`, only with a single `name`, and NAME_PUB must be a valid name, so
+  `name` is at most 60 characters: otherwise `invalid request: generate` or `invalid_name`); capability `ssh_generate: 1`
+  (`Info.SSHGenerate`, reported by the CLI backend on every OS, after `ssh_agent`, before `exec_jobs`); the response adds
+  `public_key` and `fingerprint` (schema: both or none, with patterns). The CLI path is `internal/cli/requestgen.go`, hooked in
+  `Request` after the first `resolveFields`: one dialog turn, the layer question of a new value, then `ChooseGrid` with the
+  same scopes as a capture (`agentScopes`, `once` preselected) and the question `<agent> asks to generate the SSH key NAME
+  (<layer>) for: <reason>`; on yes `generateSSHPair` + `PutPairWithGrants` (records from the new `sshPair.records`, shared with
+  `ssh-keygen`), the grant by the same prompt-token path as a capture, audit `ssh-keygen` with `by: agent`, `reason`, detail
+  `ed25519 SHA256:..` (then the usual `grant` and `prompt issued` records; no `capture` record), push after. Decisions on the
+  open points: (a) a capture of an existing name is not refused by `request`, it is a grant-only dialog (the response does not
+  say whether the value existed), so "NAME exists" mirrors that: nothing is generated, the request is asked as a grant for what
+  is stored, and the response has no `public_key` (the skill tells the agent so); (b) NAME free but NAME_PUB taken (record or
+  alias that cwd resolves) is the one real refusal: `internal`, name `NAME_PUB`, message `NAME_PUB already exists; choose another
+  name or ask the user to remove it`, hint `hintPublicNameTaken` (listed in CONTRACT.md § Refusals, now seventeen overrides),
+  before any dialog, checked again under the dialog turn (a NAME stored meanwhile is the retryable `changed while it was being
+  asked`); (c) decline/cancel/timeout are a capture's (`user_declined`, cooldown of NAME in both layers, audit `prompt` denied or
+  cancelled); (d) generate never replaces (no `--force` path for an agent).
+  S11: `Manage` remove of a record whose value parses as an SSH key (`isSSHKeyRecord`) looks up NAME_PUB in the same layer with
+  the description `SSH public key of NAME` (`sshPairNames`, now shared with `ssh-rm`) and removes both through
+  `RemoveManyWithGrants`; the dialog is `what.remove_ssh` (`... remove the SSH key NAME (<where>) and its public key NAME_PUB`,
+  EN/ES); a foreign NAME_PUB, a key without a pub and every plain record use the old text and `RemoveWithGrants`; the audit
+  record names the key asked and adds `detail: remove; with its public key NAME_PUB`.
+  S12: no new op returns key material; tests: `requestgen_test.go` (response, vault, audit, list, ssh-list, grants scanned for
+  the PEM body), `requestgen_mcp_test.go` (the real MCP server: generate, exec through the agent, list, check, declined remove,
+  repeated generate; every result, stderr and the audit scanned), `manage_sshkey_test.go`, `TestSchemaRequestGenerate`.
+  i18n: only the key passphrase dialog of T2 was not in the catalogue (`pass.sshkey.*`, `prompt.SSHKeyPassphrase`, the retry
+  notice is now `Wrong passphrase. Try again.`); the other T2 texts were already EN/ES, now pinned end to end
+  (`sshdialogs_i18n_test.go`, `TestSSHKeyPassphraseDialogFollowsTheLanguage`, `TestSSHDialogsAreTranslated`). The export
+  passphrase of `ssh-export` still uses the `export` dialog whose label says "protects this backup file" (the spec chose that
+  dialog).
+  RED observed: broker/mcp `undefined: SSHGenerate`, `Info.SSHGenerate`, and `unexpected additional properties ["generate"]` from
+  the MCP schema; cli `undefined: hintPublicNameTaken`, then with the hook disabled 4 `TestRequestGenerate*` tests failed; manage
+  `TestManageRemoveOfAnSSHKey*` 3 failed on the old dialog text; prompt `undefined: SSHKeyPassphrase`; the skill phrases are
+  absent from the old SKILL.md (checked with grep). Verifier follow-ups: `internal/runner` idle tests failed with `i/o timeout`
+  (no deadline), refusal tests with `name: null`, and from `/tmp/qbv-t2-verify-tests.go` tests 4 (the file was overwritten) and 5
+  (stale description) failed before the fixes; `TestSSHListGrantFollowsDirectoryAndSession` failed with the old "any live grant"
+  and `TestSSHImportSkipsECParameters` with `is not an SSH private key`.
+  Results (worktree /tmp/qbv-ssh): `gofmt -l .` empty; `go vet ./...`, `GOOS=windows go vet ./...`, `GOOS=darwin go vet ./...`
+  clean; `go test ./... -count=1` all ok; `go test -tags e2eprompt ./internal/cli/ -run 'SSH|Request|Manage' -count=1` ok;
+  `go test -race ./internal/runner/ -run 'Agent|SSH|Sweep'` ok. The Windows code (`sshwipe_windows.go`) is only vetted.
+  Verifier follow-ups T1 (04bee73): the not-a-key and socket-path refusals carry `name` (type stays `internal`: the contract has
+  no `invalid_request`, parent decision; the path one names the first key of the call); the socket is created with the umask's
+  mode and chmod 0600 afterwards, which is unreachable because the 0700 directory exists first (THREAT_MODEL L49, the process
+  umask is untouched); per-connection idle deadline `agentIdleTimeout` 60 s, reset on each request, also on the answer write;
+  L9's README line corrected; regression tests in `internal/runner/sshagent_verify_test.go` (fuzz 100 000 frames, signing
+  semantics, socket under abuse, large frame, stale socket sweep, idle deadline), race-clean.
+  Verifier follow-ups T2 (20525d9): `--force` description (`vault.RedescribeReplaced`: `SSH private key (<type>)`, or empty on
+  an SSH key stored by set, follows the new type, also for `ssh-keygen --force`; I read "(or its value is an SSH key)" as the
+  empty-description case so a custom description is always kept); the original file is wiped only with one name and when it can
+  be deleted (`sshwipe_unix.go`: `unix.Access` on the directory and the sticky rule; Windows: link count and a probe file),
+  checked before the first byte; ssh-list `grant` is `lookupRecord` with `grantCwdOf` and `--session`, the existing test now
+  passes `--session`; `EC PARAMETERS` skipped; `ssh_verify_test.go` from `/tmp/qbv-t2-verify-tests.go` plus tests for hard
+  links, ssh-list and EC parameters (also with the installed `openssl`). Residual to keep in the threat model: the zeroing of
+  the buffers inside `io.ReadAll`, the PEM decoder and x/crypto is best effort (a copy made by the runtime can stay in freed
+  memory), and the overwrite of the original file is best effort on COW/journaling file systems and SSDs (L50).
