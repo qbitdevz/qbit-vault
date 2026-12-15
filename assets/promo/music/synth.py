@@ -1,18 +1,24 @@
 #!/usr/bin/env python3
 """Synthesizes the background track of the promo videos: a soft ambient / electronic
-loop in A minor (Am - F - C - G, 96 BPM), 62 s, stereo, 44.1 kHz.
+loop in A minor (Am - F - C - G, 96 BPM), stereo, 44.1 kHz.
 
 Everything is generated here from sine waves and noise (Python standard library plus
 the `ffmpeg` binary for the pad), so there is no sample, no download and no
 third-party license: the track is original to this repository and is released under
 the same license as the repository (see README.md, "Music").
 
-    python3 synth.py OUT.wav
+    python3 synth.py OUT.wav TIMELINE.json
+
+TIMELINE.json is the one compose.py writes for the video (see `compose.py timeline`): its
+"music" entry holds the length of the track (never shorter than the video) and the cues
+(when the intro, the demos, the bullets and the outro start), so the pulse, the bell and
+the level automation follow the real scenes instead of fixed times.
 
 The mix is deliberately quiet and sparse (pad, bass, plucks, a very light pulse): it
 sits under the screen recordings and is normalized to about -16 LUFS by make.sh.
 """
 import array
+import json
 import math
 import random
 import subprocess
@@ -26,15 +32,13 @@ BPM = 96
 BEAT = 60.0 / BPM            # 0.625 s
 BAR = 4 * BEAT               # 2.5 s
 CHORD = 2 * BAR              # 5.0 s
-DURATION = 62.0
-N = int(SR * DURATION)
 
 # MIDI notes of each chord (pad), its root (bass) and the arpeggio pattern.
 CHORDS = [
     ([57, 60, 64, 67], 45),  # Am7
     ([53, 57, 60, 64], 41),  # Fmaj7
     ([55, 60, 64, 67], 48),  # C
-    ([55, 59, 62, 66], 43),  # G (add 6/9 colour)
+    ([55, 59, 62, 66], 43),  # Gmaj7 (G B D F#)
 ]
 ARP = [0, 2, 1, 3, 2, 1, 3, 2]  # which chord tone, per eighth note
 
@@ -120,9 +124,10 @@ def hat(rng):
 
 def add(dst, src, at, gain, pan=0.0):
     """Mix mono src into the interleaved stereo dst starting at second `at`."""
+    n_samples = len(dst) // 2
     start = int(at * SR)
     gl, gr = gain * (1 - max(0.0, pan)), gain * (1 + min(0.0, pan))
-    end = min(len(src), N - start)
+    end = min(len(src), n_samples - start)
     j = start * 2
     for i in range(end):
         v = src[i]
@@ -131,7 +136,19 @@ def add(dst, src, at, gain, pan=0.0):
         j += 2
 
 
-def main(out_path):
+def load_cues(path):
+    """(duration, cues) from the timeline file; refuses cues that are out of order."""
+    music = json.load(open(path))["music"]
+    c, dur = music["cues"], float(music["duration"])
+    order = [0.0, c["problem"], c["intro"], c["demo"], c["bullets"], c["bell"], dur - 2.0, dur]
+    if any(b <= a for a, b in zip(order, order[1:])):
+        sys.exit(f"synth.py: the cues of {path} are out of order: {order}")
+    return dur, c
+
+
+def main(out_path, timeline_path):
+    DURATION, cue = load_cues(timeline_path)
+    N = int(SR * DURATION)
     rng = random.Random(7)
     mix = [0.0] * (N * 2)
     with tempfile.TemporaryDirectory(prefix="qbv-promo-synth-") as tmp:
@@ -146,7 +163,7 @@ def main(out_path):
         # gain over the piece: quiet in the hook, fuller from the intro, full in the outro
         for i in range(0, min(len(buf), N * 2 - start * 2), 2):
             t = at + (i // 2) / SR
-            g = level(t, [(0, 0.55), (7, 0.8), (11, 0.75), (48, 0.85), (54.6, 1.0), (62, 1.0)])
+            g = level(t, [(0, 0.55), (cue["intro"], 0.8), (cue["demo"], 0.75), (cue["bullets"], 0.85), (cue["bell"], 1.0), (DURATION, 1.0)])
             mix[start * 2 + i] += buf[i] * g
             mix[start * 2 + i + 1] += buf[i + 1] * g
 
@@ -157,8 +174,8 @@ def main(out_path):
         for bar in range(2):
             for off in (0.0, 2.5 * BEAT):
                 t = k * CHORD + bar * BAR + off
-                if 3.0 <= t < DURATION - 1:
-                    add(mix, basses[root], t, 0.22 * level(t, [(3, 0.5), (11, 1.0), (59, 1.0), (62, 0.0)]))
+                if cue["problem"] <= t < DURATION - 1:
+                    add(mix, basses[root], t, 0.22 * level(t, [(cue["problem"], 0.5), (cue["demo"], 1.0), (DURATION - 3, 1.0), (DURATION, 0.0)]))
 
     # --- plucks: eighth-note arpeggio, from the intro on ------------------------------
     plucks = {}
@@ -166,26 +183,26 @@ def main(out_path):
         notes = CHORDS[k % 4][0]
         for step in range(16):
             t = k * CHORD + step * BEAT / 2
-            if t < 7.0 or t >= DURATION - 1.5:
+            if t < cue["intro"] or t >= DURATION - 1.5:
                 continue
             m = notes[ARP[step % 8]] + 12
             if m not in plucks:
                 plucks[m] = pluck(hz(m))
-            g = 0.075 * level(t, [(7, 0.5), (11, 1.0), (48.5, 1.25), (54.6, 1.1), (60, 0.5), (62, 0.0)])
+            g = 0.075 * level(t, [(cue["intro"], 0.5), (cue["demo"], 1.0), (cue["bullets"], 1.25), (cue["bell"], 1.1), (DURATION - 2, 0.5), (DURATION, 0.0)])
             add(mix, plucks[m], t, g, pan=0.35 * math.sin(t * 0.9))
 
     # --- a very light pulse under the demos: kick on every beat, hat on the off-beat ---
     kk, hh = kick(), hat(rng)
-    t = 11.0
-    while t < 54.6:
+    t = cue["demo"]
+    while t < cue["bell"]:
         add(mix, kk, t, 0.16)
         add(mix, hh, t + BEAT / 2, 0.026, pan=0.2)
         t += BEAT
 
     # --- soft bell on the last chord, so the video ends on a resolved sound -----------
     bell = pluck(hz(84), 3.0)
-    add(mix, bell, 54.6, 0.09, pan=-0.2)
-    add(mix, pluck(hz(88), 3.0), 55.2, 0.07, pan=0.2)
+    add(mix, bell, cue["bell"], 0.09, pan=-0.2)
+    add(mix, pluck(hz(88), 3.0), cue["bell"] + 0.6, 0.07, pan=0.2)
 
     # --- master fade (in 0.8 s, out 2.6 s), soft clip, 16 bit -------------------------
     peak = max(abs(v) for v in mix) or 1.0
@@ -206,6 +223,6 @@ def main(out_path):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
+    if len(sys.argv) != 3:
         sys.exit(__doc__)
-    main(sys.argv[1])
+    main(sys.argv[1], sys.argv[2])
