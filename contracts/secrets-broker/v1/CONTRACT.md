@@ -52,6 +52,7 @@ Request, several fields in one prompt:
 | `reason` | yes | 8–200 chars, shown verbatim to the user; MUST NOT be empty or generic (`"needed"` is refused with `reason_too_vague` by a minimal heuristic: < 3 words) |
 | `suggested_scope` | no | `once` \| `session` \| `project` \| `all_projects`; a hint only, the user chooses |
 | `suggested_layer` | no | `global` \| `project`; a hint only, the user chooses. `project` outside a repository → `no_project` |
+| `generate` | no | `"ssh-ed25519"` (the only value; capability row `ssh_generate`): the vault generates a new SSH key instead of capturing a value, see § Generating an SSH key. Only with `name` (not `fields`), and `name` + `_PUB` must also be a valid name (so `name` is at most 60 characters). Any other value, or `generate` with `fields`, is `internal` with the message `invalid request: generate`; a name whose `_PUB` is not a valid name is `invalid_name` |
 | `locale` | no | BCP 47 tag of the conversation language (`es-ES`), see § Dialog language |
 
 Behavior: the broker opens **one user-facing prompt** (host UI or native) for all fields. A field whose name resolves for `cwd` is shown as *already stored* and gets no box; every other field gets a box (masked for `secret`, visible for `text`). The prompt asks the layer once for the new values (when `cwd` is in a repository) and one scope for all fields, offering only scopes every field allows (a `sensitive` one limits all to `once`). It is all-or-nothing: a blank box, a cancel or a timeout stores nothing and grants nothing. On confirmation every new value is stored and every field's record is granted with the chosen scope. The model is not told which fields were already stored. A name in its cooldown makes the whole request `rate_limited` (naming it); a decline starts the cooldown for every name in the request. With sync enabled the broker pulls first (bounded, `REMOTE_SYNC.md` § 7.1), so a secret stored on another machine is found.
@@ -72,6 +73,30 @@ Response:
 ```
 
 A single-`name` request also carries `ref` and `layer` of that one field, so draft.1 callers keep working. `layer` is per field because a field already stored keeps its own layer. `expires_at` is `null` for `project` and `all_projects`. For `once`, each field's grant is consumed by the next `exec` in the same session that references that name.
+
+#### Generating an SSH key (`generate`)
+
+```json
+{ "op": "request", "name": "SSH_DEPLOY", "generate": "ssh-ed25519", "reason": "deploy the shop api to the staging server", "suggested_scope": "once" }
+```
+
+An agent that needs a new SSH key asks the vault to make it; it never receives the private key and never types one. The broker opens **one dialog** in the user's language, `<agent> asks to generate the SSH key NAME (<layer>) for: <reason>` (Spanish `<agente> pide generar la llave SSH NAME (<layer>) para: <reason>`), with the layer question first when `cwd` is in a repository (as for a new value) and then the same scope choices as a value request (once, always in this project, ..., and *Don't allow*). It is all-or-nothing and the user decides both things in the one dialog. On yes the vault generates an Ed25519 key pair in memory exactly like `qbit-vault ssh-keygen NAME`: `NAME` is the private key (kind `secret`, description `SSH private key (ed25519)`) and `NAME_PUB` its public key line (kind `text`, description `SSH public key of NAME`, comment `NAME@qbit-vault`), written in **one locked write**, and the grant the user chose is stored for `NAME`. The response is the one of a single-`name` request plus two fields:
+
+```json
+{ "ok": true,
+  "refs": [ { "name": "SSH_DEPLOY", "ref": "secret://SSH_DEPLOY", "layer": "global" } ],
+  "ref": "secret://SSH_DEPLOY", "layer": "global",
+  "grant": { "scope": "once", "expires_at": null },
+  "public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA… SSH_DEPLOY@qbit-vault",
+  "fingerprint": "SHA256:Zk3p…" }
+```
+
+`public_key` is the `authorized_keys` line to install on the server (or to give to GitHub as a deploy key) and `fingerprint` its `SHA256:` fingerprint. **No response, error, log or audit record of any op ever carries the private key**, and there is no op that returns or writes private key material, encrypted or not (`qbit-vault ssh-export --private` is user-only and has no MCP tool). Then the agent uses the key with `secret_exec` and `as: "ssh-agent"` (§ SSH agent). `NAME_PUB` is an ordinary `text` secret the agent can see in `list`.
+
+- **A name that exists.** When `name` already resolves from `cwd` (in any layer) nothing is generated: the request behaves exactly as a request for an existing name, a grant-only dialog for the stored record, and the response has no `public_key` and no `fingerprint` (the agent then uses `secret_exec`; `list` shows what is stored). The vault never replaces a key for an agent.
+- **`NAME_PUB` that exists** (as a record or an alias of `cwd`'s layers) while `name` does not: refused before any dialog as `internal` with the message `NAME_PUB already exists; choose another name or ask the user to remove it` (`name` of the refusal is `NAME_PUB`) and the hint `The public key name of this key is already used. Ask for a different name, or ask the user to rename or remove NAME_PUB.` Nothing is stored.
+- **Declined, cancelled or timed out**: `user_declined`, nothing stored, the cooldown of `NAME` of any other decline; a name in its cooldown is `rate_limited`; `suggested_layer: "project"` outside a repository is `no_project`; a paused project layer is refused as for any new value.
+- **Audit.** One `ssh-keygen` record with `by: "agent"` and the request's `reason`, naming `NAME` and `NAME_PUB`, with `detail` `ed25519 SHA256:<fingerprint>` (never the key), then the usual `prompt` record of the grant (`issued`, or `denied`).
 
 ### `list` — enumerate handles (model-callable)
 
@@ -317,7 +342,7 @@ Response:
   "layers": ["global","project"],
   "prompt_backends": ["pi-ui","osascript","powershell","zenity","kdialog","tty"],
   "field_kinds": ["secret","text"], "max_fields": 8,
-  "keychain": "secret-service", "streaming": true, "sync": false, "refusal_hints": 1, "dialog_locale": 1, "secret_check": 1, "value_revert": 1, "last_use": 1, "secret_files": 1, "all_projects_scope": 1, "next_step_not_error": 1, "ssh_agent": 1 }
+  "keychain": "secret-service", "streaming": true, "sync": false, "refusal_hints": 1, "dialog_locale": 1, "secret_check": 1, "value_revert": 1, "last_use": 1, "secret_files": 1, "all_projects_scope": 1, "next_step_not_error": 1, "ssh_agent": 1, "ssh_generate": 1 }
 ```
 
 `refusal_hints: 1` is a capability row (additive, same major): the broker puts a `hint` on every refusal (and a `rule` on `dump_command`), see § Refusals. A host that does not find the row must not depend on those fields. The `capabilities` version string is unchanged.
@@ -331,6 +356,8 @@ Response:
 `last_use: 1` is a capability row (additive, same major, issue #62): `list` may carry `last_used_at`, `last_exit_code` and `last_ok_at` (§ Last use). Clients that do not know the fields ignore them. The `capabilities` version string stays `1.1`.
 
 `secret_files: 1` is a capability row (additive, same major): `exec` and `exec_start` accept `as` in `secrets[]` (§ Secret files). A host that does not find the row must not send `as` (an older broker refuses the unknown field). The `capabilities` version string stays `1.1`.
+
+`ssh_generate: 1` is a capability row (additive, same major): `request` accepts `generate: "ssh-ed25519"` and answers `public_key` and `fingerprint` (§ Generating an SSH key). A host that does not find the row must not send `generate` (an older broker refuses the unknown field). The `capabilities` version string stays `1.1`.
 
 `ssh_agent: 1` is a capability row (additive, same major), reported only on Linux and macOS: `exec` and `exec_start` accept `as: "ssh-agent"` in `secrets[]` (§ SSH agent). A host that does not find the row must not send that value (an older broker, and any broker on Windows, refuses it). The `capabilities` version string stays `1.1`.
 
@@ -419,7 +446,7 @@ Hints by type (`dump_command` takes its hint from its `rule`, below):
 | `contract_mismatch` | Update qbit-vault; the user runs 'qbit-vault sync' and restarts the agent. |
 | `internal` | Report it; the user can run 'qbit-vault doctor'. |
 
-Sixteen cases replace the hint of their type with another fixed text:
+Seventeen cases replace the hint of their type with another fixed text:
 
 - `grant_required` when a grant exists but does not apply here (another directory, or an earlier value): `A grant exists but does not apply here; call secret_request to ask the user for a new one.`
 - `vault_locked` when `exec` or `list` could show no unlock dialog (the `message` is the 1.4.0 text that names `qbit-vault unlock`): `No unlock dialog could be shown; ask the user to run 'qbit-vault unlock' in their terminal, then retry.`
@@ -428,6 +455,7 @@ Sixteen cases replace the hint of their type with another fixed text:
 - `internal` for an invalid request field (`invalid request: <field>`): `Fix the request and call again.`
 - `internal` for an `as: "ssh-agent"` secret whose value is not an SSH private key (the `message` is `NAME is not an SSH private key`, the `name` is `NAME`): `The value stored under that name is not an SSH private key. Ask the user to run 'qbit-vault ssh-keygen NAME' or 'qbit-vault ssh-import NAME --file PATH'; never ask for the key in the chat.`
 - `internal` for a vault home too long for the agent socket (the `message` is `the vault home path is too long for an SSH agent socket`, the `name` is the first `ssh-agent` key of the call): `Ask the user to move the vault to a shorter path (--home or QBIT_VAULT_HOME), or use as: "file" with ssh -i.`
+- `internal` for a `generate` request whose `NAME_PUB` already exists (the `message` is `NAME_PUB already exists; choose another name or ask the user to remove it`, the `name` is `NAME_PUB`): `The public key name of this key is already used. Ask for a different name, or ask the user to rename or remove NAME_PUB.`
 - `internal` for a call cancelled before the user answered: `The call was cancelled before the user answered; call again only if the task still needs it.`
 - `scope_not_allowed` for a project grant outside a repository, and for `all_projects` outside a repository (the `message` is `project scope needs a git repository, and the current directory is not inside one: run it inside a repository, or use --scope session --session <host>:<id>`, or the same with `all_projects scope`): `Run it inside a repository, or ask for another scope.`
 - `scope_not_allowed` for a `grant` with scope `project` of a global secret, refused wherever it runs because a prompt token never binds a global secret to a repository (the `message` is `project scope of a global secret is only granted by running 'qbit-vault grant' inside the repository; use another scope here`): `A project grant of a global secret is only made by the user running 'qbit-vault grant' inside the repository; ask for a once or session grant instead.`
@@ -457,11 +485,11 @@ Every refusal answered to a request with a valid envelope, over the host or the 
 
 These descriptions are shipped verbatim to every host so models see the same contract.
 
-**`secret_request`** — "Ask the user for permission to use one or several named secrets (e.g. GITHUB_TOKEN, or DB_HOST, DB_USER and DB_PASSWORD together) in later commands. Ask for everything one task needs in a single call: up to 8 fields, each 'secret' (masked) or 'text' (visible, for non-secret values such as a hostname). The user will type or approve them outside the chat. You NEVER receive the values; you receive references and a grant. A name may be an alias of a stored secret (secret_list shows aliases). Give a concrete reason (what command, what for). Do not request secrets you do not need for the current task. If the user declines, do not ask again."
+**`secret_request`** — "Ask the user for permission to use one or several named secrets (e.g. GITHUB_TOKEN, or DB_HOST, DB_USER and DB_PASSWORD together) in later commands. Ask for everything one task needs in a single call: up to 8 fields, each 'secret' (masked) or 'text' (visible, for non-secret values such as a hostname). The user will type or approve them outside the chat. You NEVER receive the values; you receive references and a grant. A name may be an alias of a stored secret (secret_list shows aliases). Give a concrete reason (what command, what for). Do not request secrets you do not need for the current task. If the user declines, do not ask again. To get a new SSH key (for a server or a Git host) pass one name and generate: 'ssh-ed25519' instead of asking for a value: the vault creates the key pair, you receive only the public key and its fingerprint (never the private key), and the user installs the public key; then use the key with secret_exec as: 'ssh-agent'."
 
 **`secret_list`** — "List the secrets available from this directory (global ones and this project's), and the rules for what you can and cannot do with them. Values are never returned; a secret may list aliases, other names that work wherever its name does. Call this first when you need a credential."
 
-**`secret_manage`** — "Propose a change to a secret: remove it, edit its metadata, move it between global and this project, replace its value, or revert it to the previous value (only while secret_list shows previous_until for it). The user confirms or declines outside the chat; nothing changes without that. You never see values and you cannot grant access. The name may be an alias of a stored secret (secret_list shows aliases), except to remove it. Give a concrete reason."
+**`secret_manage`** — "Propose a change to a secret: remove it, edit its metadata, move it between global and this project, replace its value, or revert it to the previous value (only while secret_list shows previous_until for it). The user confirms or declines outside the chat; nothing changes without that. You never see values and you cannot grant access. The name may be an alias of a stored secret (secret_list shows aliases), except to remove it. Removing an SSH key also removes its public key (NAME_PUB). Give a concrete reason."
 
 **`secret_exec_start`** — "Start a shell command in the background with named secrets injected as environment variables for that process only, and return a job id as soon as it has started. Use this instead of secret_exec for anything that may take more than about 30 seconds (builds, test suites, deploys, migrations): a host may cancel a tool call that runs longer than its request timeout, 60 seconds in some, and that ends the command. It takes the same input as secret_exec (a name may be an alias of a stored secret, see secret_list) and is refused for the same reasons with the same hints; a once grant is spent when the job starts. Then call secret_exec_status with the job id and wait_ms to read the redacted output and the exit code. At most 4 jobs run at once, and every job ends when this server stops."
 
