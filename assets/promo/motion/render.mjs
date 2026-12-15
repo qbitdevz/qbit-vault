@@ -70,23 +70,28 @@ await evalJs('init()', true);
 await evalJs('document.fonts.ready.then(()=>true)', true);
 await evalJs('Promise.all([...document.images].map(i=>i.decode().catch(()=>0))).then(()=>true)', true);
 
+let ffStatus = 0;
 if (args.shot) { // one still frame, for checks
   await evalJs(`render(${Number(args.only)})`);
   const r = await send('Page.captureScreenshot', { format: 'png' });
   writeFileSync(args.shot, Buffer.from(r.data, 'base64'));
 } else {
   const ff = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(fps), '-c:v', 'png', '-i', '-', '-c:v', 'ffv1', '-pix_fmt', 'bgra', args.out], { stdio: ['pipe', 'inherit', 'inherit'] });
-  const done = new Promise((r) => ff.on('close', r));
+  // ffmpeg's exit status decides the render: a dead encoder (bad pipe, disk full) is an error.
+  const done = new Promise((r) => { ff.on('error', () => r(-1)); ff.on('close', (code, sig) => r(code ?? (sig ? -2 : -1))); });
+  ff.stdin.on('error', () => {}); // EPIPE when ffmpeg died: its exit code is reported below
   const n = Math.ceil(end * fps);
   for (let f = 0; f < n; f++) {
+    if (ff.exitCode !== null) break; // ffmpeg already ended: stop feeding it
     await evalJs(`render(${(f / fps).toFixed(4)})`);
     const r = await send('Page.captureScreenshot', { format: 'png', optimizeForSpeed: true });
-    if (!ff.stdin.write(Buffer.from(r.data, 'base64'))) await new Promise((r2) => ff.stdin.once('drain', r2));
+    if (!ff.stdin.write(Buffer.from(r.data, 'base64'))) await Promise.race([new Promise((r2) => ff.stdin.once('drain', r2)), done]);
     if (f % 150 === 0) process.stderr.write(`  ${lang}-${fmt}: frame ${f}/${n}\n`);
   }
   ff.stdin.end();
-  await done;
+  ffStatus = await done;
 }
 ws.close();
 chrome.kill();
+if (ffStatus !== 0) { console.error(`render.mjs: ffmpeg failed (exit ${ffStatus}) while writing ${args.out}`); process.exit(1); }
 process.exit(0);
