@@ -20,6 +20,15 @@
 #              the new one in ~/.local/bin and warns; its `sync` must repoint every
 #              registration to it and leave the old binary alone
 #   customhome the vault lives in a custom QBIT_VAULT_HOME for the whole run
+#   bare       the host directories exist but hold no config of the user's (a user
+#              who never configured them): qbit-vault creates every file, and
+#              uninstall must remove them again
+#   keychain   the master key is in the OS keychain (a D-Bus session with an
+#              unlocked gnome-keyring) instead of a passphrase
+#   nosync     the binary is swapped and `sync` is never run: nothing breaks,
+#              doctor says what to run, and `uninstall` with the new binary still
+#              removes what the old one wrote (the run ends there, after step 11
+#              and the leak scan)
 #
 # It installs FROM_VERSION from its GitHub release with that release's own
 # install.sh, builds a realistic user (passphrase vault, global and project
@@ -29,6 +38,10 @@
 # the user's data intact. Prints PASS or FAIL per check and "N passed, M failed";
 # exits non-zero on any failure. Values are TESTSECRET_ fixtures and never
 # printed: values are compared by SHA-256, computed inside an exec child.
+#
+# Prompts are answered the way a person does: ptyrun types an answer only after
+# the prompt it belongs to has appeared (the P_* patterns below), and fails with
+# the name of the missing prompt when it does not.
 set -uo pipefail
 
 FROM=${1:?usage: upgrade-scenario FROM_VERSION replace|installer|moved|shadowed|customhome|bare|keychain|nosync}
@@ -51,9 +64,12 @@ if [[ $MODE == moved ]]; then
 fi
 BARE=0
 [[ $MODE == bare ]] && BARE=1
+# `shadowed`: the directory of the old binary, first on PATH and read-only (stands for /usr/local/bin)
+SHADOW_NAME=rob
+SHADOW_DIR=$HOME/$SHADOW_NAME
 if [[ $MODE == shadowed ]]; then
-  BIN=$HOME/rob/qbit-vault
-  INSTALL_DIR=$HOME/rob
+  BIN=$SHADOW_DIR/qbit-vault
+  INSTALL_DIR=$SHADOW_DIR
 fi
 CUSTOM_HOME=0
 if [[ $MODE == customhome ]]; then
@@ -70,7 +86,7 @@ LOG=$WORK/captured.log
 : >"$LOG"
 export TERM=dumb PATH="$HOME/.local/bin:$HOME/go/bin:$PATH"
 # the old binary of the `shadowed` mode is first on PATH, as /usr/local/bin is
-[[ $MODE == shadowed ]] && export PATH="$HOME/rob:$PATH"
+[[ $MODE == shadowed ]] && export PATH="$SHADOW_DIR:$PATH"
 
 PASSES=0
 FAILS=0
@@ -84,11 +100,6 @@ fail() {
 note() { printf 'NOTE  %s\n' "$1"; }
 step() { printf '\n== %s\n' "$1"; }
 snippet() { printf '%s' "$1" | tr '\n' ' ' | cut -c1-500; }
-ok() { # ok DESC CMD...: pass when CMD exits 0
-  local d=$1
-  shift
-  if "$@" >/dev/null 2>&1; then pass "$d"; else fail "$d" "command failed: $*"; fi
-}
 eq() { if [[ "$2" == "$3" ]]; then pass "$1"; else fail "$1" "got [$(snippet "$2")], want [$(snippet "$3")]"; fi; }
 
 RC=0 OUT='' ERR=''
@@ -100,19 +111,56 @@ run() {
   ERR=$(cat "$WORK/e")
   cat "$WORK/o" "$WORK/e" >>"$LOG"
 }
-# pty ANSWER... -- CMD...: the command on a terminal (a user at a keyboard), answers typed in order.
+# The prompts a person waits for (regular expressions; the text is the same in every release since v1.0.0).
+P_PASS='Vault passphrase'              # init, rekey, unlock
+P_AGAIN='Type the .*passphrase again'   # init and export ask twice
+P_EXPORT='(Export passphrase|Passphrase of the export file)' # export, import --from-export
+P_YN='\[y/N\]'                          # grant, uninstall, revert: a yes/no question
+# inside DIR CMD...: CMD run in DIR, in this shell (a ( cd ... ) subshell would lose RC, OUT and ERR of pty and run).
+inside() {
+  local d=$1 rc
+  shift
+  pushd "$d" >/dev/null || return 1
+  "$@"
+  rc=$?
+  popd >/dev/null || true
+  return $rc
+}
+# pty [PROMPT ANSWER]... -- CMD...: the command on a terminal (a user at a keyboard); each ANSWER is typed
+# only after its PROMPT (a regex) has appeared, in order. A prompt that never shows fails the run and names it
+# (RC 125), an answer the command never asked for too: nothing is typed on silence.
 pty() {
   local a=()
-  while [[ $1 != -- ]]; do a+=(-a "$1"); shift; done
+  while [[ $1 != -- ]]; do a+=(-e "$1" "$2"); shift 2; done
   shift
   RC=0
-  ptyrun --timeout 90 "${a[@]}" -- "$@" >"$WORK/o" 2>"$WORK/e" || RC=$?
+  ptyrun --timeout 90 --prompt-timeout 30 ${a[@]+"${a[@]}"} -- "$@" >"$WORK/o" 2>"$WORK/e" || RC=$?
   OUT=$(cat "$WORK/o")
   ERR=$(cat "$WORK/e")
   cat "$WORK/o" "$WORK/e" >>"$LOG"
+  # ptyrun's own failures (a prompt that never showed, a timeout) name the prompt: say so where the run is read
+  if [[ $RC -eq 124 || $RC -eq 125 ]]; then printf '      %s\n' "$(snippet "$ERR")"; fi
 }
-# has_flag CMD FLAG / has_cmd CMD: what this version of qbit-vault supports.
-has_cmd() { "$BIN" "$1" --help 2>&1 </dev/null | grep -q "^Usage:" && ! "$BIN" "$1" --help 2>&1 </dev/null | grep -q "^  qbit-vault \[command\]"; }
+# has_cmd CMD / has_flag CMD FLAG / has_scope SCOPE: what this version of qbit-vault supports.
+# A command that does not exist makes cobra print the ROOT help for it (usage line
+# "qbit-vault [command]"), while a real one prints its own "Usage:" block.
+has_cmd() {
+  local help
+  help=$("$BIN" "$1" --help 2>&1 </dev/null) || true
+  grep -q "^Usage:" <<<"$help" && ! grep -q "^  qbit-vault \[command\]" <<<"$help"
+}
+# ptyrun's fail-loud exits are what keep a missing prompt from passing as
+# typed blind: check them once per run, before the scenario relies on them.
+ptyrun_selfcheck() {
+  local rc=0
+  ptyrun --timeout 10 --prompt-timeout 2 -e 'never-printed' x -- true >"$WORK/self" 2>&1 || rc=$?
+  eq "ptyrun fails (125) when an expected prompt never appears" "$rc" 125
+  [[ $rc -eq 125 ]] || note "ptyrun said: $(snippet "$(cat "$WORK/self")")"
+  rc=0
+  ptyrun --timeout 2 --prompt-timeout 30 -- sleep 30 >"$WORK/self" 2>&1 || rc=$?
+  eq "ptyrun fails (124) when the whole run takes too long" "$rc" 124
+  [[ $rc -eq 124 ]] || note "ptyrun said: $(snippet "$(cat "$WORK/self")")"
+}
 has_flag() { "$BIN" "$1" --help 2>&1 </dev/null | grep -qF -- "$2"; }
 has_scope() { "$BIN" grant --help 2>&1 </dev/null | grep -qF "$1"; }
 sha() { sha256sum "$1" | cut -d' ' -f1; }
@@ -123,7 +171,7 @@ fixhash() { printf '%s' "$(fixture "$1")" | sha256sum | cut -d' ' -f1; }
 setsecret() {
   local n=$1 layer=$2
   shift 2
-  (cd "$PROJ" && V=$(fixture "$n") pty y -- sh -c "printf %s \"\$V\" | \"$BIN\" set $n --$layer --stdin $*")
+  V=$(fixture "${SECRET_FIXTURE:-$n}") inside "$PROJ" pty -- sh -c "printf %s \"\$V\" | \"$BIN\" set $n --$layer --stdin $*"
   [[ $RC -eq 0 ]] || fail "setup: set $n --$layer" "exit $RC: $(snippet "$OUT")"
 }
 # grantsecret NAME LAYER SCOPE [SESSION]: the user confirms on the terminal.
@@ -131,7 +179,7 @@ grantsecret() {
   local n=$1 layer=$2 scope=$3 sess=${4:-}
   local s=()
   [[ -n $sess ]] && s=(--session "$sess")
-  (cd "$PROJ" && pty y -- "$BIN" "${s[@]}" grant "$n" --"$layer" --scope "$scope")
+  inside "$PROJ" pty "$P_YN" y -- "$BIN" ${s[@]+"${s[@]}"} grant "$n" --"$layer" --scope "$scope"
   [[ $RC -eq 0 ]] || fail "setup: grant $n $scope" "exit $RC: $(snippet "$OUT")"
 }
 # xhash SESSION NAME [ENVNAME]: SHA-256 of the value as an exec child sees it, from the project.
@@ -173,6 +221,8 @@ command -v qbit-vault >/dev/null && fail "no qbit-vault yet" "$(command -v qbit-
 
 # ---------------------------------------------------------------- step 1: the user's own configs
 
+ptyrun_selfcheck
+
 step "1. the user's own host configs, before qbit-vault: other tools' MCP servers, hooks, deny rules, skills"
 mkdir -p "$HOME/.claude" "$HOME/.codex" "$HOME/.pi/agent" "$INSTALL_DIR"
 if [[ $BARE -eq 0 ]]; then
@@ -203,13 +253,13 @@ if [[ $BARE -eq 1 ]]; then pass "host directories exist and hold no config yet (
 # ---------------------------------------------------------------- step 2: install the old release
 
 step "2. install $FROM from its GitHub release with that release's own install.sh"
-if ! curl -fsSL "$RELEASE_URL/$FROM/install.sh" -o "$WORK/install-old.sh" 2>>"$LOG"; then
+if ! curl -fsSL --max-time 120 --retry 2 "$RELEASE_URL/$FROM/install.sh" -o "$WORK/install-old.sh" 2>>"$LOG"; then
   fail "download the install.sh of $FROM" "curl failed"
   printf '\n%d passed, %d failed\n' "$PASSES" "$FAILS"
   exit 1
 fi
 RC=0
-QBIT_VAULT_VERSION=$FROM QBIT_VAULT_INSTALL_DIR=$INSTALL_DIR QBIT_VAULT_RELEASE_URL=$RELEASE_URL PATH=/opt/minisign:$PATH sh "$WORK/install-old.sh" >"$WORK/o" 2>"$WORK/e" || RC=$?
+QBIT_VAULT_VERSION=$FROM QBIT_VAULT_INSTALL_DIR=$INSTALL_DIR QBIT_VAULT_RELEASE_URL=$RELEASE_URL PATH=/opt/minisign:$PATH timeout 300 sh "$WORK/install-old.sh" >"$WORK/o" 2>"$WORK/e" || RC=$?
 cat "$WORK/o" "$WORK/e" >>"$LOG"
 [[ $RC -eq 0 ]] && pass "install.sh of $FROM exits 0 ($(tail -n 1 "$WORK/o" | cut -c1-80))" || fail "install.sh of $FROM exits 0" "$(snippet "$(cat "$WORK/e")")"
 run "$BIN" version
@@ -223,19 +273,34 @@ if [[ $MODE == keychain ]]; then
   pty -- "$BIN" init
   [[ $RC -eq 0 ]] && pass "init exits 0 (master key in the OS keychain)" || fail "init exits 0" "$(snippet "$OUT")"
 else
-  pty "$PASSPHRASE" "$PASSPHRASE" -- "$BIN" init --passphrase
+  pty "$P_PASS" "$PASSPHRASE" "$P_AGAIN" "$PASSPHRASE" -- "$BIN" init --passphrase
   [[ $RC -eq 0 ]] && pass "init --passphrase exits 0" || fail "init --passphrase exits 0" "$(snippet "$OUT")"
 fi
 for h in claude-code codex pi; do
   grep -q "^host $h: registered" <<<"$OUT" && pass "init registered $h: $(grep "^host $h:" <<<"$OUT" | cut -c1-70)" || fail "init registered $h" "$(snippet "$OUT")"
 done
-HAS_ALIAS=0 HAS_KIND=0 HAS_ALL=0 HAS_SSH=0 HAS_LAYERFLAG=0
+HAS_ALIAS=0 HAS_KIND=0 HAS_ALL=0 HAS_LAYERFLAG=0 HAS_REVERT=0
 has_cmd alias && HAS_ALIAS=1
 has_flag set --kind && HAS_KIND=1
 has_scope all_projects && HAS_ALL=1
-has_cmd ssh-import && HAS_SSH=1
 has_flag list --layer && HAS_LAYERFLAG=1
-note "capabilities of $FROM: alias=$HAS_ALIAS kind=$HAS_KIND all_projects=$HAS_ALL ssh-import=$HAS_SSH list--layer=$HAS_LAYERFLAG"
+has_cmd revert && HAS_REVERT=1
+note "capabilities of $FROM: alias=$HAS_ALIAS kind=$HAS_KIND all_projects=$HAS_ALL list--layer=$HAS_LAYERFLAG revert=$HAS_REVERT"
+# The detection above reads --help; if a help text ever changed it would silently skip the setup of a feature
+# (no alias, no all_projects grant, no revert) and the battery would pass without testing it. So each capability
+# is pinned to the release that introduced it: a release at or after it must report it, an earlier one must not.
+# (ssh-import is not detected: it is new in the tree under test, and step 9 always runs it on the new binary.)
+since() { [[ $(printf '%s\n' "$1" "$FROM" | sort -V | head -n1) == "$1" ]]; } # FROM is the release $1 or a later one
+expect_cap() { # expect_cap NAME DETECTED INTRODUCED_IN
+  local want=0
+  since "$3" && want=1
+  eq "capability $1 is detected in $FROM exactly when it exists there (introduced in $3)" "$2" "$want"
+}
+expect_cap "alias" "$HAS_ALIAS" v1.12.0
+expect_cap "set --kind" "$HAS_KIND" v1.13.0
+expect_cap "grant --scope all_projects" "$HAS_ALL" v1.11.0
+expect_cap "list --layer" "$HAS_LAYERFLAG" v1.0.0
+expect_cap "revert" "$HAS_REVERT" v1.5.0
 
 mkdir -p "$PROJ" && (cd "$PROJ" && git init -q . && git remote add origin git@github.com:acme/widgets.git && git config user.email t@example.com && git config user.name t && git commit -q --allow-empty -m init)
 [[ -d $PROJ/.git ]] && pass "a project in a git repository ($PROJ, origin acme/widgets)" || fail "project repo"
@@ -251,8 +316,15 @@ setsecret NPM_TOKEN global
 setsecret NPM_TOKEN project
 setsecret PROJ_API_KEY project --description "'widgets api'"
 if [[ $HAS_KIND -eq 1 ]]; then setsecret PROJ_DB_HOST project --kind text; else setsecret PROJ_DB_HOST project; fi
+# a second `set` keeps the first value as the previous one (versions that have it): the two values must differ,
+# or reverting could not be told from not reverting
+SECRET_FIXTURE=REPLACED_KEY_OLD setsecret REPLACED_KEY global
 setsecret REPLACED_KEY global
-setsecret REPLACED_KEY global # a second `set` keeps the first value as the previous one (versions that have it)
+[[ $(fixhash REPLACED_KEY_OLD) != "$(fixhash REPLACED_KEY)" ]] && pass "REPLACED_KEY was set twice with two different values" || fail "REPLACED_KEY was set twice with two different values"
+if [[ $HAS_REVERT -eq 1 ]]; then
+  PU=$(cd "$PROJ" && "$BIN" --json list --layer all 2>>"$LOG" </dev/null | jq -r '[.secrets[] | select(.name == "REPLACED_KEY") | .previous_until // ""] | first // ""')
+  [[ -n $PU ]] && pass "before: REPLACED_KEY carries the previous value ($FROM lists it recoverable until $PU)" || fail "before: REPLACED_KEY carries the previous value" "no previous_until in the list"
+fi
 grantsecret GITHUB_TOKEN global project
 grantsecret NPM_TOKEN global project
 grantsecret NPM_TOKEN project project
@@ -263,16 +335,16 @@ grantsecret DEPLOY_SESSION_KEY global session "$SESS"
 grantsecret ONE_SHOT_TOKEN global once "$SESS"
 [[ $HAS_ALL -eq 1 ]] && grantsecret ALLPROJ_TOKEN global all_projects
 if [[ $HAS_ALIAS -eq 1 ]]; then
-  (cd "$PROJ" && pty -- "$BIN" alias GITHUB_TOKEN GH_TOKEN --global)
+  inside "$PROJ" pty -- "$BIN" alias GITHUB_TOKEN GH_TOKEN --global
   [[ $RC -eq 0 ]] && pass "alias GH_TOKEN -> GITHUB_TOKEN" || fail "alias GH_TOKEN" "$(snippet "$OUT")"
 fi
 # the project secrets of this repository belong to it; a second repository gets its own layer
 mkdir -p "$HOME/proj2" && (cd "$HOME/proj2" && git init -q . && git remote add origin git@github.com:acme/other.git)
-(cd "$HOME/proj2" && V=$(fixture OTHER_PROJ_KEY) pty y -- sh -c "printf %s \"\$V\" | \"$BIN\" set OTHER_PROJ_KEY --project --stdin")
+V=$(fixture OTHER_PROJ_KEY) inside "$HOME/proj2" pty -- sh -c "printf %s \"\$V\" | \"$BIN\" set OTHER_PROJ_KEY --project --stdin"
 [[ $RC -eq 0 ]] && pass "a second repository has its own project secret" || fail "second repository secret" "$(snippet "$OUT")"
 
 # the master key is rotated once: older backups are sealed under a retired key, which keys/retired.enc keeps
-pty "$PASSPHRASE" -- "$BIN" rekey
+if [[ $MODE == keychain ]]; then pty -- "$BIN" rekey; else pty "$P_PASS" "$PASSPHRASE" -- "$BIN" rekey; fi # the OS keychain holds the key: no passphrase to ask
 [[ $RC -eq 0 ]] && pass "rekey rotated the master key (keys/retired.enc: $([[ -f $VAULT/keys/retired.enc ]] && echo present || echo absent))" || fail "rekey" "exit $RC: $(snippet "$OUT")"
 # the user's own dump-guard rule (docs/STORAGE.md: dumpguard.yaml extends the guard, nothing removes it)
 printf 'format: qbit-vault-dumpguard/1\npatterns:\n  - '"'"'^my-dump-tool(\\s|$)'"'"'\n' >"$VAULT/dumpguard.yaml"
@@ -293,7 +365,7 @@ eq "before: DEPLOY_SESSION_KEY value hash (session grant)" "$(xhash "$SESS" DEPL
 step "4. the before state: list, grants, host files, vault home inventory, audit, receipts"
 # a backup the user keeps: the encrypted export file the OLD version writes (docs/INSTALL.md § Backup without a server)
 EXPORT_PASS=TESTSECRET_export_passphrase_9d2e41
-pty "$EXPORT_PASS" "$EXPORT_PASS" -- "$BIN" export "$WORK/old.qvx"
+pty "$P_EXPORT" "$EXPORT_PASS" "$P_AGAIN" "$EXPORT_PASS" -- "$BIN" export "$WORK/old.qvx"
 [[ $RC -eq 0 && -s $WORK/old.qvx ]] && pass "before: export wrote an encrypted file ($(stat -c %s "$WORK/old.qvx") bytes)" || fail "before: export" "exit $RC: $(snippet "$OUT")"
 mkdir -p "$WORK/before"
 if [[ $HAS_LAYERFLAG -eq 1 ]]; then (cd "$PROJ" && "$BIN" --json list --layer all >"$WORK/before/list.json" 2>>"$LOG"); else (cd "$PROJ" && "$BIN" --json list >"$WORK/before/list.json" 2>>"$LOG"); fi
@@ -316,13 +388,69 @@ RECEIPT_PATHS=$(jq -r '[.hosts[].receipts[] | (.path, (.snapshot.backup // empty
 
 # ---------------------------------------------------------------- step 5: upgrade
 
-# between_swap_and_sync: the new binary runs over the old registrations. Nothing breaks, and doctor says what to run.
+# make_reference HOMEDIR BINARY: what a fresh `init` of BINARY writes in a clean home that starts from the host
+# configs the user had before qbit-vault (the pristine copy). Sets REF_HOME, REF_BIN, REF_VAULT, and REF_RC and
+# REF_OUT (the exit status and output of that init).
+make_reference() {
+  REF_HOME=$1 REF_BIN=$2
+  mkdir -p "$REF_HOME"
+  [[ -d $WORK/pristine ]] && cp -a "$WORK/pristine/." "$REF_HOME/"
+  mkdir -p "$REF_HOME/.claude" "$REF_HOME/.codex" "$REF_HOME/.pi/agent"
+  if [[ $BARE -eq 0 ]]; then
+    mkdir -p "$REF_HOME/.claude/skills/other-skill" "$REF_HOME/.agents/skills/other-skill"
+    cp -p "$WORK/other-skill.md" "$REF_HOME/.claude/skills/other-skill/SKILL.md"
+    cp -p "$WORK/other-skill.md" "$REF_HOME/.agents/skills/other-skill/SKILL.md"
+  fi
+  REF_VAULT=$REF_HOME/.qbit-vault
+  [[ $CUSTOM_HOME -eq 1 ]] && REF_VAULT=$REF_HOME/vaults/main && mkdir -p "$REF_HOME/vaults"
+  local initflag=--passphrase answers=("$P_PASS" "$PASSPHRASE" "$P_AGAIN" "$PASSPHRASE")
+  if [[ $MODE == keychain ]]; then initflag='' answers=(); fi
+  pushd "$REF_HOME" >/dev/null || return 1
+  local homeenv=()
+  [[ $CUSTOM_HOME -eq 1 ]] && homeenv=("QBIT_VAULT_HOME=$REF_VAULT")
+  pty ${answers[@]+"${answers[@]}"} -- env "HOME=$REF_HOME" ${homeenv[@]+"${homeenv[@]}"} "$REF_BIN" init $initflag
+  popd >/dev/null || true
+  REF_RC=$RC REF_OUT=$OUT
+}
+# norm and jnorm: a file of the reference with its paths read as the real home's and the real binary's
+# (jnorm: JSON, keys and arrays sorted, so only content is compared)
+norm() { sed -e "s#$REF_HOME#$HOME_REAL#g" -e "s#$REF_BIN#$BIN#g" "$1"; }
+jnorm() { norm "$1" | jq -S 'walk(if type == "array" then sort_by(tojson) else . end)'; }
+# registrations_differ: true when the host files under HOME are not what the reference (REF_*) wrote:
+# any JSON config, the Codex config, or a skill that is not byte-equal to the embedded one.
+registrations_differ() {
+  local f
+  for f in .claude.json .claude/settings.json .codex/hooks.json .pi/agent/mcp.json; do
+    cmp -s <(jnorm "$REF_HOME/$f") <(jq -S 'walk(if type == "array" then sort_by(tojson) else . end)' "$HOME/$f") || return 0
+  done
+  cmp -s <(norm "$REF_HOME/.codex/config.toml") "$HOME/.codex/config.toml" || return 0
+  for f in .claude/skills/qbit-vault/SKILL.md .agents/skills/qbit-vault/SKILL.md; do
+    cmp -s "$HOME/$f" /opt/embedded-skill.md || return 0
+  done
+  return 1
+}
+
+# between_swap_and_sync: the new binary runs over the old registrations. Nothing breaks, and doctor says what to run
+# when (and only when) a registration is not what the new version would write: that depends on the release being
+# upgraded from, not on how this tree differs from it, so the expectation comes from a fresh init of the new binary.
 between_swap_and_sync() {
+  make_reference "$WORK/ref-pre" /opt/current/qbit-vault
+  [[ $REF_RC -eq 0 ]] || fail "setup: a fresh init of the new binary, the reference for the drift" "exit $REF_RC: $(snippet "$REF_OUT")"
   run "$BIN" doctor
-  if [[ $RC -eq 1 ]] && grep -q "run 'qbit-vault sync'" <<<"$OUT"; then
-    pass "before sync, doctor exits 1 and says: run 'qbit-vault sync' ($(grep -c "run 'qbit-vault sync'" <<<"$OUT") drifted checks)"
+  if registrations_differ; then
+    note "the registrations of $FROM differ from a fresh $TO init's: doctor must report the drift"
+    if [[ $RC -eq 1 ]] && grep -q "run 'qbit-vault sync'" <<<"$OUT"; then
+      pass "before sync, doctor exits 1 and says: run 'qbit-vault sync' ($(grep -c "run 'qbit-vault sync'" <<<"$OUT") drifted checks)"
+    else
+      fail "before sync, doctor reports the drift and the fix" "exit $RC: $(snippet "$OUT")"
+    fi
   else
-    fail "before sync, doctor reports the drift and the fix" "exit $RC: $(snippet "$OUT")"
+    note "the registrations of $FROM equal a fresh $TO init's: doctor must report nothing to do"
+    if [[ $RC -eq 0 && $(tail -n 1 <<<"$OUT") == healthy ]]; then
+      pass "before sync, the registrations need no change and doctor exits 0 (healthy)"
+    else
+      fail "before sync, doctor is healthy when no registration differs" "exit $RC: $(snippet "$OUT")"
+    fi
   fi
   eq "before sync, doctor reports no check that is neither ok nor drift" "$(grep -E '^(warn|fail)' <<<"$OUT" | grep -vc "run 'qbit-vault sync'")" 0
   local c
@@ -336,7 +464,7 @@ between_swap_and_sync() {
 
 uninstall_and_check() {
 step "11. uninstall after the upgrade restores what the user had and leaves nothing of qbit-vault"
-pty y -- "$BIN" uninstall
+pty "$P_YN" y -- "$BIN" uninstall
 [[ $RC -eq 0 ]] && pass "uninstall exits 0" || fail "uninstall exits 0" "exit $RC: $(snippet "$OUT")"
 LEFTQ=$(grep -rlE 'qbit-vault' "$HOME/.claude.json" "$HOME/.claude/settings.json" "$HOME/.codex" "$HOME/.pi" "$HOME/.agents" "$HOME/.claude/skills" 2>/dev/null || true)
 [[ -z $LEFTQ ]] && pass "no file of any host mentions qbit-vault any more" || fail "no file of any host mentions qbit-vault" "$LEFTQ"
@@ -450,7 +578,7 @@ eq "doctor --json: every check ok" "$(jq -r '[.checks[] | select(.status != "ok"
 run "$BIN" --json list
 if [[ $RC -ne 0 ]]; then
   note "the passphrase cache of $FROM is not read by $TO: unlocking once ($(jq -r '.error.code // .refusal.type' <<<"$OUT" 2>/dev/null))"
-  pty "$PASSPHRASE" -- "$BIN" unlock
+  pty "$P_PASS" "$PASSPHRASE" -- "$BIN" unlock
   [[ $RC -eq 0 ]] && pass "unlock with the same passphrase works" || fail "unlock with the same passphrase" "$(snippet "$OUT")"
 else
   pass "the unlock cache of $FROM is still honoured (no passphrase asked)"
@@ -579,22 +707,9 @@ eq "state.json: same vault_id and device_id" "$(jq -c '[.vault_id, .device_id]' 
 [[ $(sha "$VAULT/key.enc") == $(grep ' key.enc$' "$WORK/before/files.sha" | cut -d' ' -f1) ]] && pass "key.enc is byte-identical (the master key was not re-wrapped)" || fail "key.enc unchanged"
 # the home of a fresh install of the current version, for the comparison
 export FRESH_HOME=/home/qbv/ref
-mkdir -p "$FRESH_HOME"
-cp -a "$WORK/pristine/." "$FRESH_HOME/"
-mkdir -p "$FRESH_HOME/.claude" "$FRESH_HOME/.codex" "$FRESH_HOME/.pi/agent"
-if [[ $BARE -eq 0 ]]; then
-mkdir -p "$FRESH_HOME/.claude/skills/other-skill" "$FRESH_HOME/.agents/skills/other-skill"
-cp -p "$WORK/other-skill.md" "$FRESH_HOME/.claude/skills/other-skill/SKILL.md"
-cp -p "$WORK/other-skill.md" "$FRESH_HOME/.agents/skills/other-skill/SKILL.md"
-fi
-FRESH_VAULT=$FRESH_HOME/.qbit-vault
-[[ $CUSTOM_HOME -eq 1 ]] && FRESH_VAULT=$FRESH_HOME/vaults/main && mkdir -p "$FRESH_HOME/vaults"
-INITFLAG=--passphrase
-[[ $MODE == keychain ]] && INITFLAG=
-(cd "$FRESH_HOME" && ptyrun --timeout 60 -a "$PASSPHRASE" -a "$PASSPHRASE" -- env "HOME=$FRESH_HOME" ${QBIT_VAULT_HOME:+"QBIT_VAULT_HOME=$FRESH_VAULT"} "$BIN" init $INITFLAG >"$WORK/fresh-init.out" 2>&1)
-[[ $? -eq 0 ]] && pass "a fresh $TO init in a clean home (the reference)" || fail "a fresh $TO init" "$(snippet "$(cat "$WORK/fresh-init.out")")"
-norm() { sed "s#$FRESH_HOME#$HOME_REAL#g" "$1"; }
-jnorm() { sed "s#$FRESH_HOME#$HOME_REAL#g" "$1" | jq -S 'walk(if type == "array" then sort_by(tojson) else . end)'; }
+make_reference "$FRESH_HOME" "$BIN"
+FRESH_VAULT=$REF_VAULT
+[[ $REF_RC -eq 0 ]] && pass "a fresh $TO init in a clean home (the reference)" || fail "a fresh $TO init" "exit $REF_RC: $(snippet "$REF_OUT")"
 for f in .claude.json .claude/settings.json .codex/hooks.json .pi/agent/mcp.json; do
   if diff <(jnorm "$FRESH_HOME/$f") <(jq -S 'walk(if type == "array" then sort_by(tojson) else . end)' "$HOME/$f") >"$WORK/d.txt" 2>&1; then pass "$f equals a fresh $TO install's (same content, order aside)"; else fail "$f equals a fresh $TO install's" "$(snippet "$(head -n 30 "$WORK/d.txt")")"; fi
 done
@@ -623,7 +738,7 @@ EXTRA=$(comm -23 "$WORK/inv-up.txt" "$WORK/inv-fresh.txt" | grep -v -e '^\./usag
 MISSING=$(comm -13 "$WORK/inv-up.txt" "$WORK/inv-fresh.txt" | grep -v -e '^\./usage' -e '^\./grants.enc$' -e '^\./dumpguard.yaml$' -e '^\./keys/retired.enc$' || true)
 [[ -z $EXTRA ]] && pass "vault home: no file a fresh $TO install does not have" || fail "vault home: files a fresh $TO install does not have" "$(snippet "$EXTRA")"
 note "vault home: in a fresh install only (created on first use, not left over): $(snippet "${MISSING:-none}")"
-inventory "$HOME" | grep -v -e '^\./\.qbit-vault/' -e '^\./vaults/' -e '^\./proj' -e '^\./\.local/' -e '^\./go/' -e '^\./rob/' -e '^\./\.cache/' >"$WORK/inv-home-up.txt"
+inventory "$HOME" | grep -v -e '^\./\.qbit-vault/' -e '^\./vaults/' -e '^\./proj' -e '^\./\.local/' -e '^\./go/' -e "^\./$SHADOW_NAME/" -e '^\./\.cache/' >"$WORK/inv-home-up.txt"
 inventory "$FRESH_HOME" | grep -v -e '^\./\.qbit-vault/' -e '^\./vaults/' -e '^\./\.local/' >"$WORK/inv-home-fresh.txt"
 HX=$(diff "$WORK/inv-home-up.txt" "$WORK/inv-home-fresh.txt" || true)
 [[ -z $HX ]] && pass "HOME outside the vault: the same files as a fresh install (hosts, skills, configs)" || fail "HOME outside the vault: same files as a fresh install" "$(snippet "$HX")"
@@ -665,21 +780,48 @@ eq "the real vault was not touched by the restore of the copy" "$(jq -r '.secret
 # ---------------------------------------------------------------- step 9: features of the new version on the old vault
 
 step "9. the new version's features on the old vault: ssh agent, TUI, list of everything"
+# The vault prunes its own snapshots (backups/<ts>/vault.enc + state.json, files only) to the newest 20; the snapshots of
+# host configs (backups/<ts>/<mirrored absolute path>/..., a directory tree) are never pruned: a receipt needs them.
+# The files of $FROM's backups are listed by sha256 in before/backups.sha; the vault ones are two levels deep.
+grep -E '^[0-9a-f]+  backups/[^/]+/[^/]+$' "$WORK/before/backups.sha" >"$WORK/before/backups-vault.sha" || true
+grep -vE '^[0-9a-f]+  backups/[^/]+/[^/]+$' "$WORK/before/backups.sha" >"$WORK/before/backups-host.sha" || true
+vault_snapshots() { local n=0 d; for d in "$VAULT"/backups/*/; do [[ -z $(find "$d" -mindepth 1 -type d -print -quit) ]] && n=$((n + 1)); done; echo "$n"; }
+SNAPS_BEFORE=$(vault_snapshots)
 for i in $(seq 1 25); do setsecret "STRESS_KEY_$i" global; done
 MISS=""
 while IFS= read -r p; do [[ -z $p ]] && continue; [[ -e $p ]] || MISS+="$p "; done <<<"$RECEIPT_PATHS"
-[[ -z $MISS ]] && pass "25 more vault saves (backups are pruned to 20): the host snapshots of $FROM's receipts are still all there" || fail "host snapshots survive the pruning of vault backups" "$MISS"
-eq "...and the vault keeps at most 20 snapshots of its own" "$([[ $(find "$VAULT/backups" -mindepth 1 -maxdepth 1 -type d -exec sh -c 'for d; do [ -z "$(find "$d" -mindepth 1 -type d | head -n1)" ] && echo x; done' sh {} + | wc -l) -le 20 ]] && echo ok || echo more)" ok
+[[ -z $MISS ]] && pass "25 more vault saves: the host snapshots of $FROM's receipts are still all there" || fail "host snapshots survive the pruning of vault backups" "$MISS"
+eq "25 more vault saves prune the vault's own snapshots to exactly 20 (it had $SNAPS_BEFORE)" "$(vault_snapshots)" 20
+STILL=$(cd "$VAULT" && awk '{print $2}' "$WORK/before/backups-vault.sha" | while read -r f; do [[ -e $f ]] && echo "$f"; done)
+eq "...and the $(wc -l <"$WORK/before/backups-vault.sha") files of $FROM's vault snapshots were the ones pruned (the oldest go first)" "$STILL" ""
+BM=$(cd "$VAULT" && sha256sum -c "$WORK/before/backups-host.sha" 2>&1 | grep -v ': OK$' || true)
+[[ -z $BM ]] && pass "...and the $(wc -l <"$WORK/before/backups-host.sha") host config snapshot files of $FROM are still there, byte for byte" || fail "host config snapshots of $FROM kept byte for byte" "$(snippet "$BM")"
+BM=$(cd "$VAULT" && sha256sum -c --ignore-missing "$WORK/before/backups.sha" 2>&1 | grep -v ': OK$' || true)
+[[ -z $BM ]] && pass "...and no file of $FROM's backups that is still there was changed" || fail "no remaining backup of $FROM was changed" "$(snippet "$BM")"
+# previous value (STORAGE.md § Previous value): the value $FROM replaced is still the previous one, and revert
+# returns exactly it (a different value from the current one), then undoes itself; each revert ends the grants
+if [[ $HAS_REVERT -eq 1 ]]; then
+  PU=$(cd "$PROJ" && "$BIN" --json list --layer all 2>>"$LOG" </dev/null | jq -r '[.secrets[] | select(.name == "REPLACED_KEY") | .previous_until // ""] | first // ""')
+  [[ -n $PU ]] && pass "REPLACED_KEY still carries its previous value after the upgrade (recoverable until $PU)" || fail "REPLACED_KEY still carries its previous value" "no previous_until in the list"
+  inside "$PROJ" pty "$P_YN" y -- "$BIN" revert REPLACED_KEY --global
+  [[ $RC -eq 0 ]] && pass "revert REPLACED_KEY exits 0" || fail "revert REPLACED_KEY" "exit $RC: $(snippet "$OUT") $(snippet "$ERR")"
+  eq "revert ended the grants of REPLACED_KEY (as any replacement does)" "$(xhash "$SESS" REPLACED_KEY)" "REFUSED:grant_required"
+  grantsecret REPLACED_KEY global project
+  eq "revert returned the value $FROM had replaced (not the current one)" "$(xhash "$SESS" REPLACED_KEY)" "$(fixhash REPLACED_KEY_OLD)"
+  inside "$PROJ" pty "$P_YN" y -- "$BIN" revert REPLACED_KEY --global
+  grantsecret REPLACED_KEY global project
+  eq "a second revert undoes the first: the current value is back" "$(xhash "$SESS" REPLACED_KEY)" "$(fixhash REPLACED_KEY)"
+fi
 ssh-keygen -q -t ed25519 -N '' -C upgrade-test -f "$WORK/id_upg" >/dev/null 2>&1
 PUB=$(cut -d' ' -f1,2 "$WORK/id_upg.pub")
-(cd "$PROJ" && pty -- "$BIN" ssh-import UPG_SSH_KEY --file "$WORK/id_upg" --global --yes)
+inside "$PROJ" pty -- "$BIN" ssh-import UPG_SSH_KEY --file "$WORK/id_upg" --global --yes
 [[ $RC -eq 0 ]] && pass "ssh-import of a key made after the upgrade" || fail "ssh-import" "exit $RC: $(snippet "$OUT")"
 grantsecret UPG_SSH_KEY global session "$SESS"
 RC=0
 J=$(cd "$PROJ" && "$BIN" --json exec --session "$SESS" --ssh-agent UPG_SSH_KEY -- ssh-add -L 2>>"$LOG" </dev/null) || RC=$?
 if [[ $(jq -r '.ok' <<<"$J" 2>/dev/null) == true ]] && [[ $(jq -r '.stdout' <<<"$J" | cut -d' ' -f1,2) == "$PUB" ]]; then pass "exec --ssh-agent lends the key: ssh-add -L shows its public key"; else fail "exec --ssh-agent" "rc=$RC $(snippet "$J")"; fi
 RC=0
-timeout 60 ptyrun --timeout 40 --quiet 3 -a q -- env TERM=xterm "$BIN" >"$WORK/tui.out" 2>&1 || RC=$?
+timeout 60 ptyrun --timeout 40 --settle 3 -e '(?i)vault' q -- env TERM=xterm "$BIN" >"$WORK/tui.out" 2>&1 || RC=$?
 [[ $RC -eq 0 ]] && pass "the TUI starts on the upgraded vault and quits with q (exit 0)" || fail "the TUI starts and quits" "exit $RC: $(snippet "$(head -c 400 "$WORK/tui.out")")"
 grep -qiE 'qbit|vault' "$WORK/tui.out" && pass "the TUI drew its screen" || fail "the TUI drew its screen" "$(snippet "$(head -c 300 "$WORK/tui.out")")"
 run "$BIN" --json list
@@ -707,13 +849,13 @@ RC=0
 
 step "10b. what the old version left for the user to keep: its export file and its encrypted backups"
 FV() { env "HOME=$FRESH_HOME" "QBIT_VAULT_HOME=$FRESH_VAULT" "$@"; }
-(cd "$PROJ" && pty "$EXPORT_PASS" y -- env "HOME=$FRESH_HOME" "QBIT_VAULT_HOME=$FRESH_VAULT" "$BIN" import --from-export "$WORK/old.qvx" --yes)
+inside "$PROJ" pty "$P_EXPORT" "$EXPORT_PASS" -- env "HOME=$FRESH_HOME" "QBIT_VAULT_HOME=$FRESH_VAULT" "$BIN" import --from-export "$WORK/old.qvx" --yes
 [[ $RC -eq 0 ]] && pass "import --from-export of the file $FROM wrote loads into a fresh vault of $TO" || fail "import --from-export of the old file" "exit $RC: $(snippet "$OUT")"
 (cd "$PROJ" && FV "$BIN" --json list --layer all >"$WORK/imported.json" 2>>"$LOG")
 eq "the import brought every secret back to its own layer" "$(jq -c '[.secrets[] | [.layer, .name]] | sort' "$WORK/imported.json")" "$(jq -c '[.secrets[] | [.layer, .name]] | sort' "$WORK/before/list.json")"
 for pair in "GITHUB_TOKEN global" "PROJ_API_KEY project"; do
   set -- $pair
-  (cd "$PROJ" && pty y -- env "HOME=$FRESH_HOME" "QBIT_VAULT_HOME=$FRESH_VAULT" "$BIN" --session "$SESS" grant "$1" --"$2" --scope session)
+  inside "$PROJ" pty "$P_YN" y -- env "HOME=$FRESH_HOME" "QBIT_VAULT_HOME=$FRESH_VAULT" "$BIN" --session "$SESS" grant "$1" --"$2" --scope session
   J=$(cd "$PROJ" && FV "$BIN" --json exec --session "$SESS" --secret "$1" -- sh "$WORK/hash.sh" "$1" 2>>"$LOG" </dev/null)
   eq "imported $1 has the value that was stored under $FROM" "$(jq -r '.stdout // "no"' <<<"$J" | tr -d '\n')" "$(fixhash "$1")"
 done
