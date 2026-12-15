@@ -8,21 +8,21 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/qbitdevz/qbit-vault/internal/exitcode"
+	"github.com/qbitdevz/qbit-vault/internal/vault"
 )
 
 // ssh-list (odd/tasks/ssh-keys.md S3): the stored SSH keys, never a value.
 
 type slKey struct {
-	Name        string          `json:"name"`
-	Layer       string          `json:"layer"`
-	Project     *projectRef     `json:"project"`
-	Type        string          `json:"type"`
-	Fingerprint string          `json:"fingerprint"`
-	Comment     string          `json:"comment"`
-	PublicName  *string         `json:"public_name"`
-	PublicKey   string          `json:"public_key"`
-	Grant       bool            `json:"grant"`
-	Extra       json.RawMessage `json:"-"`
+	Name        string      `json:"name"`
+	Layer       string      `json:"layer"`
+	Project     *projectRef `json:"project"`
+	Type        string      `json:"type"`
+	Fingerprint string      `json:"fingerprint"`
+	Comment     string      `json:"comment"`
+	PublicName  *string     `json:"public_name"`
+	PublicKey   string      `json:"public_key"`
+	Grant       bool        `json:"grant"`
 }
 
 func slRun(t *testing.T, w *world, args ...string) []slKey {
@@ -77,15 +77,23 @@ func TestSSHListShowsKeysAndNeverValues(t *testing.T) {
 		t.Fatalf("zeta = %+v", keys[1])
 	}
 
-	// The human table: a header and one row per key, columns padded, the comment last.
+	// The human table: a header and one row per key, the comment last. (The
+	// padding itself is pinned literally in TestSSHListTableLayout.)
 	human := w.mustRun("", "--session", sessA, "ssh-list")
-	rows := [][]string{
+	lines := strings.Split(strings.TrimSuffix(human, "\n"), "\n")
+	wantRows := [][]string{ // the first six columns, then the comment
 		{"NAME", "LAYER", "TYPE", "FINGERPRINT", "PUBLIC", "GRANT", "COMMENT"},
 		{skName, "global", "ed25519", keys[0].Fingerprint, skPub, "no", skName + "@qbit-vault"},
 		{"SSH_ZETA_KEY", "global", "ed25519", keys[1].Fingerprint, "SSH_ZETA_KEY_PUB", "no", "zeta box"},
 	}
-	if want := slTable(rows); human != want {
-		t.Fatalf("table = %q\nwant    %q", human, want)
+	if len(lines) != len(wantRows) {
+		t.Fatalf("table = %q", human)
+	}
+	for i, line := range lines {
+		comment := wantRows[i][6]
+		if !strings.HasSuffix(line, "  "+comment) || strings.Join(strings.Fields(strings.TrimSuffix(line, comment)), " ") != strings.Join(wantRows[i][:6], " ") {
+			t.Errorf("row %d = %q, want the columns %q, then the comment %q", i, line, wantRows[i][:6], comment)
+		}
 	}
 
 	// Nothing of any value reaches an output.
@@ -102,27 +110,25 @@ func TestSSHListShowsKeysAndNeverValues(t *testing.T) {
 	}
 }
 
-// slTable lays out rows as ssh-list does: every column but the last padded to
-// its widest cell, two spaces between, no trailing spaces.
-func slTable(rows [][]string) string {
-	w := make([]int, len(rows[0]))
-	for _, r := range rows {
-		for i, c := range r {
-			w[i] = max(w[i], len(c))
-		}
+// The layout of the table, literally: every column but the last padded to its
+// widest cell, two spaces between columns, the comment last and never padded,
+// no trailing spaces; "-" for a missing public name or comment.
+func TestSSHListTableLayout(t *testing.T) {
+	pub := "DEPLOY_KEY_PUB"
+	keys := []sshListed{
+		{out: sshListEntry{Name: "DEPLOY_KEY", Type: "ed25519", Fingerprint: "SHA256:aaaa", PublicName: &pub, Comment: "deploy box", Grant: true}, layer: vault.Global()},
+		{out: sshListEntry{Name: "A_KEY", Type: "rsa-3072", Fingerprint: "SHA256:b"}, layer: vault.Layer{Project: true, Root: "/r/shop", Label: "shop"}},
 	}
-	var b strings.Builder
-	for _, r := range rows {
-		var cells []string
-		for i, c := range r {
-			if i < len(r)-1 {
-				c += strings.Repeat(" ", w[i]-len(c))
-			}
-			cells = append(cells, c)
-		}
-		b.WriteString(strings.TrimRight(strings.Join(cells, "  "), " ") + "\n")
+	want := "" +
+		"NAME        LAYER         TYPE      FINGERPRINT  PUBLIC          GRANT  COMMENT\n" +
+		"DEPLOY_KEY  global        ed25519   SHA256:aaaa  DEPLOY_KEY_PUB  yes    deploy box\n" +
+		"A_KEY       project shop  rsa-3072  SHA256:b     -               no     -\n"
+	if got := sshListTable(keys); got != want {
+		t.Fatalf("table:\n%s\nwant:\n%s", got, want)
 	}
-	return b.String()
+	if got := sshListTable(nil); got != "no SSH keys\n" {
+		t.Fatalf("empty table = %q", got)
+	}
 }
 
 func TestSSHListEmpty(t *testing.T) {
@@ -298,5 +304,37 @@ func TestSSHListHasHelp(t *testing.T) {
 		if !strings.Contains(out, s) {
 			t.Fatalf("help lacks %q:\n%s", s, out)
 		}
+	}
+}
+
+// A once grant shows as a grant for its own session, never for another, and
+// listing never spends it: the next exec still gets it, and after that exec it
+// is gone from the listing.
+func TestSSHListNeverConsumesOrMisshowsAOnceGrant(t *testing.T) {
+	w := newWorld(t)
+	asTerminal(t, true)
+	w.mustRun("", "ssh-keygen", skName)
+	w.grantTo(sessA, skName, "once")
+	granted := func(session string) bool {
+		out := w.mustRun("", "--json", "--session", session, "ssh-list")
+		var body struct{ Keys []slKey }
+		if err := json.Unmarshal([]byte(out), &body); err != nil || len(body.Keys) != 1 {
+			t.Fatalf("ssh-list = %q (err=%v)", out, err)
+		}
+		return body.Keys[0].Grant
+	}
+	for i := 0; i < 3; i++ {
+		if !granted(sessA) {
+			t.Fatalf("listing %d: the once grant of session A is not shown", i)
+		}
+		if granted(sessB) {
+			t.Fatalf("listing %d: the once grant of session A is shown for session B", i)
+		}
+	}
+	if code, out, errs := w.run("", execArgs(sessA, []string{skName}, "true")...); code != exitcode.OK {
+		t.Fatalf("the once grant was spent by listing: code=%d out=%q err=%q", code, out, errs)
+	}
+	if granted(sessA) {
+		t.Fatal("a spent once grant is still shown")
 	}
 }
