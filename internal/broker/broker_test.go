@@ -514,8 +514,8 @@ func TestExecSecretsAsSSHAgent(t *testing.T) {
 	}
 }
 
-// capabilities reports ssh_agent only for a backend that offers the agent
-// (Linux and macOS), after next_step_not_error and before exec_jobs.
+// sshFake is a backend whose Info says whether it offers the SSH agent and
+// exec jobs.
 type sshFake struct {
 	fake
 	ssh, jobs bool
@@ -527,6 +527,8 @@ func (f *sshFake) Info() Info {
 	return i
 }
 
+// capabilities reports ssh_agent only for a backend that offers the agent
+// (Linux and macOS), after next_step_not_error and before exec_jobs.
 func TestCapabilitiesSSHAgent(t *testing.T) {
 	base := `{"ok":true,"contract":"qbit-vault.secrets-broker/v1","capabilities":"1.1","ops":["request","list","exec","manage","check","grant","revoke","capabilities"],"layers":["global","project"],"prompt_backends":["zenity","tty"],"field_kinds":["secret","text"],"max_fields":8,"keychain":"secret-service","streaming":true,"sync":false,"refusal_hints":1,"dialog_locale":1,"secret_check":1,"value_revert":1,"last_use":1,"secret_files":1,"all_projects_scope":1,"next_step_not_error":1`
 	for name, tc := range map[string]struct {
