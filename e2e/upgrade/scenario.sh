@@ -271,6 +271,14 @@ mkdir -p "$HOME/proj2" && (cd "$HOME/proj2" && git init -q . && git remote add o
 (cd "$HOME/proj2" && V=$(fixture OTHER_PROJ_KEY) pty y -- sh -c "printf %s \"\$V\" | \"$BIN\" set OTHER_PROJ_KEY --project --stdin")
 [[ $RC -eq 0 ]] && pass "a second repository has its own project secret" || fail "second repository secret" "$(snippet "$OUT")"
 
+# the master key is rotated once: older backups are sealed under a retired key, which keys/retired.enc keeps
+pty "$PASSPHRASE" -- "$BIN" rekey
+[[ $RC -eq 0 ]] && pass "rekey rotated the master key (keys/retired.enc: $([[ -f $VAULT/keys/retired.enc ]] && echo present || echo absent))" || fail "rekey" "exit $RC: $(snippet "$OUT")"
+# the user's own dump-guard rule (docs/STORAGE.md: dumpguard.yaml extends the guard, nothing removes it)
+printf 'format: qbit-vault-dumpguard/1\npatterns:\n  - '"'"'^my-dump-tool(\\s|$)'"'"'\n' >"$VAULT/dumpguard.yaml"
+chmod 600 "$VAULT/dumpguard.yaml"
+customrule() { local j; j=$(cd "$PROJ" && "$BIN" --json exec --session "$SESS" --secret NPM_TOKEN -- my-dump-tool --all 2>>"$LOG" </dev/null); jq -r '.refusal.type // .error.code // "ran"' <<<"$j"; }
+eq "before: the user's own dumpguard.yaml rule refuses its command" "$(customrule)" dump_command
 # sanity of the setup itself, on the OLD binary: the values are what was stored
 for n in GITHUB_TOKEN NPM_TOKEN PROJ_API_KEY PROJ_DB_HOST REPLACED_KEY; do
   h=$(xhash "$SESS" "$n")
@@ -283,6 +291,10 @@ eq "before: DEPLOY_SESSION_KEY value hash (session grant)" "$(xhash "$SESS" DEPL
 # ---------------------------------------------------------------- step 4: the before state
 
 step "4. the before state: list, grants, host files, vault home inventory, audit, receipts"
+# a backup the user keeps: the encrypted export file the OLD version writes (docs/INSTALL.md § Backup without a server)
+EXPORT_PASS=TESTSECRET_export_passphrase_9d2e41
+pty "$EXPORT_PASS" "$EXPORT_PASS" -- "$BIN" export "$WORK/old.qvx"
+[[ $RC -eq 0 && -s $WORK/old.qvx ]] && pass "before: export wrote an encrypted file ($(stat -c %s "$WORK/old.qvx") bytes)" || fail "before: export" "exit $RC: $(snippet "$OUT")"
 mkdir -p "$WORK/before"
 if [[ $HAS_LAYERFLAG -eq 1 ]]; then (cd "$PROJ" && "$BIN" --json list --layer all >"$WORK/before/list.json" 2>>"$LOG"); else (cd "$PROJ" && "$BIN" --json list >"$WORK/before/list.json" 2>>"$LOG"); fi
 (cd "$PROJ" && "$BIN" --json grants >"$WORK/before/grants.json" 2>>"$LOG")
@@ -292,7 +304,7 @@ inventory "$VAULT" >"$WORK/before/inventory.txt"
 cp -p "$VAULT/state.json" "$WORK/before/state.json"
 cp -p "$VAULT/audit.jsonl" "$WORK/before/audit.jsonl"
 (cd "$VAULT" && find backups -type f -exec sha256sum {} + | sort -k2) >"$WORK/before/backups.sha"
-(cd "$VAULT" && sha256sum key.enc vault.enc grants.enc 2>/dev/null) >"$WORK/before/files.sha"
+(cd "$VAULT" && sha256sum key.enc vault.enc grants.enc keys/retired.enc 2>/dev/null) >"$WORK/before/files.sha"
 BEFORE_SECRETS=$(jq -r '.secrets | length' "$WORK/before/list.json")
 BEFORE_GRANTS=$(jq -r '.grants | length' "$WORK/before/grants.json")
 [[ $BEFORE_SECRETS -ge 10 ]] && pass "before: $BEFORE_SECRETS secrets listed, $BEFORE_GRANTS grants, $(wc -l <"$VAULT/audit.jsonl") audit records, $(wc -l <"$WORK/before/backups.sha") backup files" || fail "before: the setup stored the secrets" "$(snippet "$(cat "$WORK/before/list.json")")"
@@ -465,6 +477,10 @@ NEWGRANTS=$(jq -n --slurpfile a "$WORK/after-grants.json" --slurpfile b "$WORK/b
 eq "grants: every grant of $FROM is still there with the same scope, session and expiry" "$NEWGRANTS" "[]"
 eq "grants: no grant appeared that the user never gave" "$(jq -r '.grants | length' "$WORK/after-grants.json")" "$BEFORE_GRANTS"
 
+# nothing above wrote the vault: the swap, sync, doctor, list, grants and audit --verify are read-only for the encrypted files
+BM=$(cd "$VAULT" && sha256sum -c "$WORK/before/files.sha" 2>&1 | grep -v ': OK$' || true)
+[[ -z $BM ]] && pass "vault.enc, key.enc, grants.enc and keys/retired.enc are byte-identical after the swap, sync and the read-only commands" || fail "the encrypted files are untouched by the upgrade and by read-only commands" "$(snippet "$BM")"
+
 for n in GITHUB_TOKEN NPM_TOKEN PROJ_API_KEY PROJ_DB_HOST REPLACED_KEY; do
   eq "after: $n value hash equals what was stored, under its project grant" "$(xhash "$SESS" "$n")" "$(fixhash "$n")"
 done
@@ -482,6 +498,7 @@ eq "after: NO_GRANT_TOKEN value hash after a new grant" "$(xhash "$OTHER_SESS" N
 grantsecret SENSITIVE_TOKEN global once "$OTHER_SESS"
 eq "after: SENSITIVE_TOKEN value hash after a once grant" "$(xhash "$OTHER_SESS" SENSITIVE_TOKEN)" "$(fixhash SENSITIVE_TOKEN)"
 
+eq "after: the user's own dumpguard.yaml rule still refuses its command (the guard was extended, not replaced)" "$(customrule)" dump_command
 run "$BIN" audit --verify
 [[ $RC -eq 0 ]] && pass "audit --verify exits 0 (the chain of $FROM continues in $TO)" || fail "audit --verify" "exit $RC: $(snippet "$OUT") $(snippet "$ERR")"
 B=$(wc -l <"$WORK/before/audit.jsonl")
@@ -596,10 +613,14 @@ done)
 # which a fresh receipt keeps in snapshot and a re-applied one in original) is what a fresh install records
 shape() { jq -S '[.hosts | to_entries[] | .key as $h | .value | {host: $h, registered: (.registered | sort), steps: (.receipts | to_entries | map({step: .key, created: .value.created, original_existed: (if .value.original.path != "" then .value.original.existed else .value.snapshot.existed end)}))}]' "$1"; }
 if diff -U9 <(shape "$FRESH_VAULT/state.json") <(shape "$VAULT/state.json") >"$WORK/d.txt" 2>&1; then pass "state.json: hosts, steps, what each receipt says qbit-vault created and what the file was before equal a fresh $TO install's"; else fail "state.json receipt shapes equal a fresh install's" "$(snippet "$(head -n 40 "$WORK/d.txt")")"; fi
+# no field of state.json that a fresh install does not write (a stale field of an old format); counters of use excepted
+fieldpaths() { jq -r '[paths | map(select(type == "string")) | join(".")] | map(gsub("receipts\\.[a-z]+\\."; "receipts.STEP.") | gsub("hosts\\.[a-z-]+\\."; "hosts.HOST.")) | unique[]' "$1"; }
+EXTRAF=$(comm -23 <(fieldpaths "$VAULT/state.json") <(fieldpaths "$FRESH_VAULT/state.json") | grep -v -e '^grants_writes$' -e '^usage_writes$' -e 'original\.backup$' -e '^roots' -e '^remote' | tr '\n' ' ')
+[[ -z $EXTRAF ]] && pass "state.json: no field a fresh $TO install does not write" || fail "state.json: fields a fresh install does not write" "$EXTRAF"
 inventory "$VAULT" | grep -v '^\./backups/' >"$WORK/inv-up.txt"
 inventory "$FRESH_VAULT" | grep -v '^\./backups/' >"$WORK/inv-fresh.txt"
-EXTRA=$(comm -23 "$WORK/inv-up.txt" "$WORK/inv-fresh.txt" | grep -v -e '^\./usage' -e '^\./grants.enc$' || true)
-MISSING=$(comm -13 "$WORK/inv-up.txt" "$WORK/inv-fresh.txt" | grep -v -e '^\./usage' -e '^\./grants.enc$' || true)
+EXTRA=$(comm -23 "$WORK/inv-up.txt" "$WORK/inv-fresh.txt" | grep -v -e '^\./usage' -e '^\./grants.enc$' -e '^\./dumpguard.yaml$' -e '^\./keys/retired.enc$' || true)
+MISSING=$(comm -13 "$WORK/inv-up.txt" "$WORK/inv-fresh.txt" | grep -v -e '^\./usage' -e '^\./grants.enc$' -e '^\./dumpguard.yaml$' -e '^\./keys/retired.enc$' || true)
 [[ -z $EXTRA ]] && pass "vault home: no file a fresh $TO install does not have" || fail "vault home: files a fresh $TO install does not have" "$(snippet "$EXTRA")"
 note "vault home: in a fresh install only (created on first use, not left over): $(snippet "${MISSING:-none}")"
 inventory "$HOME" | grep -v -e '^\./\.qbit-vault/' -e '^\./vaults/' -e '^\./proj' -e '^\./\.local/' -e '^\./go/' -e '^\./rob/' -e '^\./\.cache/' >"$WORK/inv-home-up.txt"
@@ -619,6 +640,27 @@ fi
 LEFT=$(ls -A "$VAULT/run" 2>/dev/null | head -n 5 || true)
 [[ -z $LEFT ]] && pass "run/: no leftover exec or agent directory" || fail "run/: leftovers" "$LEFT"
 eq "permissions: vault home is owner-only" "$(stat -c %a "$VAULT")" 700
+
+# the encrypted backups the old version took are still usable: restore the oldest one in a copy of the vault (before more saves rotate it out: the vault keeps 20)
+REAL_N=$("$BIN" --json list --layer all 2>>"$LOG" </dev/null | jq -r '.secrets | length')
+cp -a "$VAULT" "$WORK/vcopy"
+run "$BIN" --home "$WORK/vcopy" --json restore --list
+OLDEST=$(jq -r '[.backups[]? | .id] | last // empty' <<<"$OUT")
+if [[ -n $OLDEST ]]; then pass "restore --list shows $(jq -r '.backups | length' <<<"$OUT") backups, the oldest is $OLDEST"; else fail "restore --list shows the backups" "$(snippet "$OUT")"; fi
+run "$BIN" --home "$WORK/vcopy" --json restore --from "$OLDEST" --yes
+[[ $RC -eq 0 ]] && pass "restore --from $OLDEST (a backup of $FROM) exits 0 on the copy" || fail "restore of an old backup" "exit $RC: $(snippet "$OUT") $(snippet "$ERR")"
+run "$BIN" --home "$WORK/vcopy" --json list --layer all
+[[ $RC -eq 0 && $(jq -r '.ok' <<<"$OUT") == true ]] && pass "the restored copy opens and lists ($(jq -r '.secrets | length' <<<"$OUT") secrets)" || fail "the restored copy opens" "exit $RC: $(snippet "$OUT")"
+# the newest backup of the old version holds nearly everything: restore it in a second copy
+cp -a "$VAULT" "$WORK/vcopy2"
+run "$BIN" --home "$WORK/vcopy2" --json restore --list
+NEWEST=$(jq -r '[.backups[]? | .id] | first // empty' <<<"$OUT")
+run "$BIN" --home "$WORK/vcopy2" --json restore --from "$NEWEST" --yes
+[[ $RC -eq 0 ]] && pass "restore --from $NEWEST (the newest backup of $FROM) exits 0 on a second copy" || fail "restore of the newest old backup" "exit $RC: $(snippet "$OUT") $(snippet "$ERR")"
+run "$BIN" --home "$WORK/vcopy2" --json list --layer all
+[[ $(jq -r '.secrets | length' <<<"$OUT") -ge 10 ]] && pass "it lists $(jq -r '.secrets | length' <<<"$OUT") secrets, as the old vault had when that backup was taken" || fail "the newest old backup holds the secrets" "$(snippet "$OUT")"
+run "$BIN" --home "$VAULT" --json list --layer all
+eq "the real vault was not touched by the restore of the copy" "$(jq -r '.secrets | length' <<<"$OUT")" "$REAL_N"
 
 # ---------------------------------------------------------------- step 9: features of the new version on the old vault
 
@@ -660,6 +702,21 @@ eq "second sync wrote no audit record" "$(wc -l <"$VAULT/audit.jsonl")" "$AUDIT1
 RC=0
 (cd "$PROJ" && "$BIN" --json exec --session "$SESS" --secret NPM_TOKEN -- true >/dev/null 2>&1 </dev/null) || RC=$?
 [[ $RC -eq 0 ]] && pass "exec works after the second sync" || fail "exec works after the second sync"
+
+# ---------------------------------------------------------------- step 10b: old files, new binary
+
+step "10b. what the old version left for the user to keep: its export file and its encrypted backups"
+FV() { env "HOME=$FRESH_HOME" "QBIT_VAULT_HOME=$FRESH_VAULT" "$@"; }
+(cd "$PROJ" && pty "$EXPORT_PASS" y -- env "HOME=$FRESH_HOME" "QBIT_VAULT_HOME=$FRESH_VAULT" "$BIN" import --from-export "$WORK/old.qvx" --yes)
+[[ $RC -eq 0 ]] && pass "import --from-export of the file $FROM wrote loads into a fresh vault of $TO" || fail "import --from-export of the old file" "exit $RC: $(snippet "$OUT")"
+(cd "$PROJ" && FV "$BIN" --json list --layer all >"$WORK/imported.json" 2>>"$LOG")
+eq "the import brought every secret back to its own layer" "$(jq -c '[.secrets[] | [.layer, .name]] | sort' "$WORK/imported.json")" "$(jq -c '[.secrets[] | [.layer, .name]] | sort' "$WORK/before/list.json")"
+for pair in "GITHUB_TOKEN global" "PROJ_API_KEY project"; do
+  set -- $pair
+  (cd "$PROJ" && pty y -- env "HOME=$FRESH_HOME" "QBIT_VAULT_HOME=$FRESH_VAULT" "$BIN" --session "$SESS" grant "$1" --"$2" --scope session)
+  J=$(cd "$PROJ" && FV "$BIN" --json exec --session "$SESS" --secret "$1" -- sh "$WORK/hash.sh" "$1" 2>>"$LOG" </dev/null)
+  eq "imported $1 has the value that was stored under $FROM" "$(jq -r '.stdout // "no"' <<<"$J" | tr -d '\n')" "$(fixhash "$1")"
+done
 
 # ---------------------------------------------------------------- step 11: uninstall leaves nothing of ours
 
