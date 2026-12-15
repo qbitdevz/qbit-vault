@@ -10,7 +10,6 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/crypto/ssh"
 
-	"github.com/qbitdevz/qbit-vault/internal/grants"
 	"github.com/qbitdevz/qbit-vault/internal/vault"
 )
 
@@ -28,10 +27,22 @@ type sshListEntry struct {
 	Comment     string      `json:"comment"`
 	PublicName  *string     `json:"public_name"`
 	PublicKey   string      `json:"public_key"`
-	// Grant says whether a live grant of the record exists (as describe's
-	// grants line); it does not say it covers the caller's session.
+	// Grant says whether a grant applies here: the one exec would accept for
+	// this record from the current directory and --session (as secret_list's
+	// grant for the agent), not merely whether a live grant exists.
 	Grant bool `json:"grant"`
 }
+
+// sshListed is one key to list: what is shown, its layer, and the entry it
+// came from (for the grant lookup; wiped with the others by the caller).
+type sshListed struct {
+	out   sshListEntry
+	layer vault.Layer
+	entry vault.Entry
+}
+
+// layerNameKey is the index of a record in a map built over several layers.
+func layerNameKey(l vault.Layer, name string) string { return l.Key() + "\x00" + name }
 
 type sshListBody struct {
 	OK   bool           `json:"ok"`
@@ -56,11 +67,11 @@ func newSSHList(g *globals) *cobra.Command {
 				return err
 			}
 			cur, perr := vault.ProjectLayer(cwd)
-			if perr != nil && !errors.Is(perr, vault.ErrNoProject) {
-				return mapErr(perr, "")
-			}
-			if layer == "project" && perr != nil {
-				return mapErr(perr, "")
+			switch {
+			case perr != nil && !errors.Is(perr, vault.ErrNoProject):
+				return mapErr(perr, "") // the repository could not be read
+			case perr != nil && layer == "project":
+				return mapErr(perr, "") // --layer project outside a repository
 			}
 			s, err := g.openSession()
 			if err != nil {
@@ -84,20 +95,15 @@ func newSSHList(g *globals) *cobra.Command {
 			// NAME_PUB of a key lives in the layer of the key.
 			pubs := map[string]vault.Entry{}
 			for _, e := range all {
-				pubs[e.Layer.Key()+"\x00"+e.Name] = e
+				pubs[layerNameKey(e.Layer, e.Name)] = e
 			}
-			var keys []sshListEntry
-			var shown []vault.Entry
+			var listed []sshListed
 			for _, e := range entries {
-				switch layer {
-				case "global":
-					if e.Layer.Project {
-						continue
-					}
-				case "project":
-					if !sameLayer(e.Layer, cur) {
-						continue
-					}
+				switch {
+				case layer == "global" && e.Layer.Project:
+					continue
+				case layer == "project" && !sameLayer(e.Layer, cur):
+					continue
 				}
 				text := e.Record.Value.Reveal()
 				info, raw, ok := parseSSHKey(text)
@@ -111,56 +117,54 @@ func newSSHList(g *globals) *cobra.Command {
 					Type: info.typ, Fingerprint: info.fingerprint, Comment: info.comment,
 					PublicKey: sshPublicLine(info.pub, info.comment),
 				}
-				if p, ok := pubs[e.Layer.Key()+"\x00"+e.Name+sshPubSuffix]; ok {
+				if p, ok := pubs[layerNameKey(e.Layer, e.Name+sshPubSuffix)]; ok {
 					name := p.Name
 					k.PublicName = &name
 					if line, ok := storedPublicLine(p, info.pub); ok {
 						k.PublicKey = line
 					}
 				}
-				keys = append(keys, k)
-				shown = append(shown, e)
+				listed = append(listed, sshListed{out: k, layer: e.Layer, entry: e})
 			}
-			if len(keys) > 0 {
+			if len(listed) > 0 {
 				store, _, err := g.activeGrants(cmd.ErrOrStderr(), s)
 				if err != nil {
 					return err
 				}
-				for i, e := range shown {
-					keys[i].Grant = len(grants.ForRecord(store, e.Name, e.Layer.Key(), shown[i].Record.ID, clock())) > 0
+				// A grant that applies from here, for this session, as secret_list
+				// says it for the agent (the predicate exec uses, never consumed).
+				here, err := grantCwdOf(s.v, cwd)
+				if err != nil {
+					return mapErr(err, "")
+				}
+				now := clock()
+				for i := range listed {
+					gr, _ := lookupRecord(store, listed[i].entry, g.Session, here, now)
+					listed[i].out.Grant = gr != nil
 				}
 			}
-			order := make([]int, len(keys))
-			for i := range order {
-				order[i] = i
-			}
-			sort.SliceStable(order, func(a, b int) bool {
-				x, y := shown[order[a]], shown[order[b]]
-				if x.Layer.Project != y.Layer.Project {
-					return !x.Layer.Project
+			sort.SliceStable(listed, func(a, b int) bool {
+				x, y := listed[a], listed[b]
+				if x.layer.Project != y.layer.Project {
+					return !x.layer.Project // global first
 				}
-				if x.Layer.Label != y.Layer.Label {
-					return x.Layer.Label < y.Layer.Label
+				if x.layer.Label != y.layer.Label {
+					return x.layer.Label < y.layer.Label
 				}
-				if x.Layer.Root != y.Layer.Root {
-					return x.Layer.Root < y.Layer.Root
+				if x.layer.Root != y.layer.Root {
+					return x.layer.Root < y.layer.Root
 				}
-				return x.Name < y.Name
+				return x.out.Name < y.out.Name
 			})
-			sorted := make([]sshListEntry, 0, len(keys))
-			sortedLayers := make([]vault.Layer, 0, len(keys))
-			for _, i := range order {
-				sorted = append(sorted, keys[i])
-				sortedLayers = append(sortedLayers, shown[i].Layer)
-			}
 			out := cmd.OutOrStdout()
 			if g.JSON {
-				if sorted == nil {
-					sorted = []sshListEntry{}
+				keys := make([]sshListEntry, len(listed)) // [] and not null when there are none
+				for i, l := range listed {
+					keys[i] = l.out
 				}
-				return writeJSON(out, sshListBody{OK: true, Keys: sorted})
+				return writeJSON(out, sshListBody{OK: true, Keys: keys})
 			}
-			_, err = io.WriteString(out, sshListTable(sorted, sortedLayers))
+			_, err = io.WriteString(out, sshListTable(listed))
 			return err
 		},
 	}
@@ -180,9 +184,14 @@ func storedPublicLine(p vault.Entry, pub ssh.PublicKey) (string, bool) {
 	return oneLine(string(bytes.TrimSpace(raw))), true
 }
 
+// sshListColumns is how many columns the table has: NAME, LAYER, TYPE,
+// FINGERPRINT, PUBLIC, GRANT and COMMENT. The last, the comment, is not padded.
+const sshListColumns = 7
+
 // sshListTable renders the keys: every column but the last padded to its
-// widest cell, the comment last. Nothing found is a line saying so.
-func sshListTable(keys []sshListEntry, layers []vault.Layer) string {
+// widest cell, two spaces between, no trailing spaces, the comment last.
+// Nothing found is a line saying so.
+func sshListTable(keys []sshListed) string {
 	if len(keys) == 0 {
 		return "no SSH keys\n"
 	}
@@ -192,8 +201,9 @@ func sshListTable(keys []sshListEntry, layers []vault.Layer) string {
 		}
 		return s
 	}
-	rows := [][7]string{{"NAME", "LAYER", "TYPE", "FINGERPRINT", "PUBLIC", "GRANT", "COMMENT"}}
-	for i, k := range keys {
+	rows := [][sshListColumns]string{{"NAME", "LAYER", "TYPE", "FINGERPRINT", "PUBLIC", "GRANT", "COMMENT"}}
+	for _, l := range keys {
+		k := l.out
 		pub, grant := "-", "no"
 		if k.PublicName != nil {
 			pub = *k.PublicName
@@ -201,21 +211,21 @@ func sshListTable(keys []sshListEntry, layers []vault.Layer) string {
 		if k.Grant {
 			grant = "yes"
 		}
-		rows = append(rows, [7]string{k.Name, oneLine(layerText(layers[i])), k.Type, k.Fingerprint, pub, grant, dash(k.Comment)})
+		rows = append(rows, [sshListColumns]string{k.Name, oneLine(layerText(l.layer)), k.Type, k.Fingerprint, pub, grant, dash(k.Comment)})
 	}
-	var w [6]int
+	var width [sshListColumns - 1]int // the last column is not padded
 	for _, r := range rows {
-		for i := range w {
-			w[i] = max(w[i], len(r[i]))
+		for i := range width {
+			width[i] = max(width[i], len(r[i]))
 		}
 	}
 	var b strings.Builder
 	for _, r := range rows {
-		cells := make([]string, 0, 7)
-		for i := range w {
-			cells = append(cells, r[i]+strings.Repeat(" ", w[i]-len(r[i])))
+		cells := make([]string, 0, sshListColumns)
+		for i := range width {
+			cells = append(cells, r[i]+strings.Repeat(" ", width[i]-len(r[i])))
 		}
-		cells = append(cells, r[6])
+		cells = append(cells, r[sshListColumns-1])
 		b.WriteString(strings.TrimRight(strings.Join(cells, "  "), " ") + "\n")
 	}
 	return b.String()

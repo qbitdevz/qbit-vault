@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 	"golang.org/x/crypto/ssh"
@@ -31,9 +33,11 @@ const (
 	// sshPassTries is how many passphrases are tried before refusing.
 	sshPassTries  = 3
 	msgWrongPass  = "wrong passphrase"
-	msgWrongRetry = "wrong passphrase; try again"
 	sshMinRSABits = 2048
 	msgReencode   = "could not re-encode the SSH key"
+	// detailSourceRemoved is the detail of the audit record that says the
+	// original file was wiped and removed (after the import's own record).
+	detailSourceRemoved = "source removed"
 )
 
 type sshImportBody struct {
@@ -55,6 +59,34 @@ type sshSource struct {
 	data      []byte
 	key       any // the parsed key, nil while it waits for a passphrase
 	encrypted bool
+	id        fileID // the file as it was read, for the wipe
+}
+
+// fileID is what ssh-import saw of the original file: which file it was
+// (device and inode, through os.SameFile), its size and time, and a hash of the
+// bytes read. The wipe happens after the dialogs, possibly minutes later; it
+// only touches the path if that is still this file with these bytes.
+type fileID struct {
+	fi    os.FileInfo
+	size  int64
+	mtime time.Time
+	sum   [sha256.Size]byte
+}
+
+// newFileID is the identity of the open file fi whose whole content is data.
+func newFileID(fi os.FileInfo, data []byte) fileID {
+	return fileID{fi: fi, size: fi.Size(), mtime: fi.ModTime(), sum: sha256.Sum256(data)}
+}
+
+// legacyPEM reports whether the source is a legacy encrypted PEM (a
+// Proc-Type header), as opposed to the OpenSSH format.
+func (s *sshSource) legacyPEM() bool {
+	block, _ := pem.Decode(s.data)
+	if block == nil {
+		return false
+	}
+	defer clear(block.Bytes)
+	return block.Type != "OPENSSH PRIVATE KEY"
 }
 
 func (s *sshSource) wipe() {
@@ -64,6 +96,10 @@ func (s *sshSource) wipe() {
 	}
 }
 
+// openSource opens the file to import; tests replace it to swap the file
+// between the look and the open.
+var openSource = openNoBlock
+
 func notAKey(path string) error { return usageError{path + " is not an SSH private key"} }
 
 // readSSHSource reads the file and tells what it is without asking anything:
@@ -71,32 +107,61 @@ func notAKey(path string) error { return usageError{path + " is not an SSH priva
 // public half already shows a key the vault will not take.
 func readSSHSource(file string) (*sshSource, error) {
 	path := oneLine(file)
-	fi, err := os.Stat(file)
+	// Look before opening: opening a FIFO with no writer, or some devices,
+	// blocks for ever. A link to a regular file is followed, as always.
+	pre, err := os.Stat(file)
+	if err != nil {
+		return nil, usageError{"cannot read " + path}
+	}
+	if !pre.Mode().IsRegular() {
+		return nil, usageError{path + " is not a regular file"}
+	}
+	// The open does not wait either, in case a FIFO took the path after the look.
+	f, err := openSource(file)
+	if err != nil {
+		return nil, usageError{"cannot read " + path}
+	}
+	defer f.Close()
+	// The handle that is read is the one that is described: the identity of
+	// the file is taken from it, not from a second look at the path, and it
+	// must be the file that was looked at.
+	fi, err := f.Stat()
 	if err != nil {
 		return nil, usageError{"cannot read " + path}
 	}
 	if !fi.Mode().IsRegular() {
 		return nil, usageError{path + " is not a regular file"}
 	}
-	f, err := os.Open(file)
-	if err != nil {
+	if !os.SameFile(pre, fi) {
 		return nil, usageError{"cannot read " + path}
 	}
-	defer f.Close()
 	data, err := io.ReadAll(io.LimitReader(f, sshImportMax+1))
 	if err != nil {
 		clear(data)
 		return nil, usageError{"cannot read " + path}
 	}
-	src := &sshSource{path: path, data: data}
+	src := &sshSource{path: path, data: data, id: newFileID(fi, data)}
 	if len(data) > sshImportMax {
 		src.wipe()
 		return nil, notAKey(path)
 	}
-	block, _ := pem.Decode(data)
+	// `openssl ecparam -genkey` writes an EC PARAMETERS block (public curve
+	// parameters) before the key: skip it and read the next block. The key block
+	// is then all the source holds; the original bytes are wiped.
+	block, rest := pem.Decode(data)
+	skipped := false
+	for block != nil && block.Type == "EC PARAMETERS" {
+		skipped = true
+		block, rest = pem.Decode(rest)
+	}
 	if block == nil {
 		src.wipe()
 		return nil, notAKey(path)
+	}
+	if skipped {
+		keyOnly := pem.EncodeToMemory(block)
+		clear(data)
+		src.data, data = keyOnly, keyOnly
 	}
 	clear(block.Bytes)
 	if block.Type == "ENCRYPTED PRIVATE KEY" {
@@ -117,8 +182,14 @@ func readSSHSource(file string) (*sshSource, error) {
 			}
 		}
 	case err != nil:
-		src.wipe()
-		return nil, notAKey(path)
+		// An EC key with the curve written as a full domain (macOS ssh-keygen
+		// -m PKCS8) is refused by the standard parser: read it here.
+		ec, derr := parseECWithDomain(data)
+		if derr != nil {
+			src.wipe()
+			return nil, notAKey(path)
+		}
+		src.key = ec
 	default:
 		src.key = key
 	}
@@ -147,10 +218,10 @@ func (g *globals) openWithPassphrase(src *sshSource) error {
 	if err != nil {
 		return promptFail(err, "")
 	}
-	req := prompt.PassphraseRequest{Heading: "SSH key passphrase", Label: "Passphrase of the SSH key " + src.path}
+	req := prompt.SSHKeyPassphrase(src.path)
 	for try := 0; try < sshPassTries; try++ {
 		if try > 0 {
-			req.Reason = msgWrongRetry
+			req.Reason = g.loc().T("pass.sshkey.retry")
 		}
 		pass, err := ask.Passphrase(req)
 		if err != nil {
@@ -164,13 +235,19 @@ func (g *globals) openWithPassphrase(src *sshSource) error {
 		key, perr := ssh.ParseRawPrivateKeyWithPassphrase(src.data, pb)
 		clear(pb)
 		pass.Wipe()
-		switch {
-		case perr == nil:
+		if perr == nil {
 			src.key = key
 			return nil
-		case errors.Is(perr, x509.IncorrectPasswordError):
-		default:
-			return usageError{"cannot open " + src.path + ": unsupported or damaged key"}
+		}
+		// A wrong passphrase is x509.IncorrectPasswordError (for an OpenSSH
+		// key, the check bytes differ). A legacy PEM (Proc-Type: ENCRYPTED)
+		// decrypted with a wrong passphrase has valid padding once in about
+		// 256 tries and then fails to parse with another error, so there any
+		// failure is a wrong try. For an OpenSSH key every other failure is the
+		// key's own (an option it cannot read, an unknown cipher): asking again
+		// cannot fix it.
+		if !errors.Is(perr, x509.IncorrectPasswordError) && !src.legacyPEM() {
+			return usageError{src.path + " holds an unsupported or damaged key"}
 		}
 	}
 	return usageError{msgWrongPass}
@@ -291,7 +368,10 @@ overwrites it with zeros and deletes it; --yes answers yes.`,
 				return fmt.Errorf("imported SSH key %s (%s), but ending the permissions of the old key failed; they are inert and cannot apply to the new key", name, layerText(layer))
 			}
 			// The key is in the vault (and pushed): now the original.
-			removed := g.offerRemoval(stderr, file, src.path, yes)
+			removed := g.offerRemoval(stderr, file, src, yes)
+			if removed {
+				g.record(stderr, audit.Record{Event: audit.EventSSHImport, Names: []string{name, pubName}, Layer: auditLayer(layer), Detail: detailSourceRemoved})
+			}
 			if g.JSON {
 				return writeJSON(cmd.OutOrStdout(), sshImportBody{OK: true, Name: name, PublicName: pubName, Layer: layerName(layer), PublicKey: pubLine, Fingerprint: fp, SourceRemoved: removed, Remote: remoteState})
 			}
@@ -333,24 +413,33 @@ func encodeSSHKey(name string, key any, pub ssh.PublicKey, comment string) (secr
 // offerRemoval asks whether to remove the original file and does it when the
 // answer is yes. It reports whether the file is gone. A no, a cancel and a
 // missing dialog leave it (the last with a note); a file that cannot be wiped
-// is a warning: the key is already in the vault.
-func (g *globals) offerRemoval(stderr io.Writer, file, shown string, yes bool) bool {
+// (other hard links, a directory that does not let it go, or a path that no
+// longer holds the file that was imported) is a warning: the key is already in
+// the vault.
+func (g *globals) offerRemoval(stderr io.Writer, file string, src *sshSource, yes bool) bool {
 	if !yes {
 		ask, err := g.backend()
 		var ok bool
 		if err == nil {
-			ok, err = ask.Confirm(g.loc().T("q.ssh_remove_source", shown))
+			ok, err = ask.Confirm(g.loc().T("q.ssh_remove_source", src.path))
 		}
 		switch {
 		case errors.Is(err, prompt.ErrUnavailable):
-			fmt.Fprintf(stderr, "note: %s was kept; pass --yes to remove it after importing\n", shown)
+			fmt.Fprintf(stderr, "note: %s was kept; pass --yes to remove it after importing\n", src.path)
 			return false
 		case err != nil || !ok:
 			return false
 		}
 	}
-	if err := wipeFile(file); err != nil {
-		fmt.Fprintf(stderr, "warning: %s was not removed: %s\n", shown, err)
+	if err := wipeFile(file, src.id); err != nil {
+		switch {
+		case errors.Is(err, errHardLinked):
+			fmt.Fprintf(stderr, "warning: %s has other hard links; it was not removed\n", src.path)
+		case errors.Is(err, errChanged):
+			fmt.Fprintf(stderr, "warning: %s changed since it was read; it was not removed\n", src.path)
+		default:
+			fmt.Fprintf(stderr, "warning: %s was not removed: %s\n", src.path, err)
+		}
 		return false
 	}
 	return true
@@ -359,10 +448,33 @@ func (g *globals) offerRemoval(stderr io.Writer, file, shown string, yes bool) b
 // errNotRegular is the reason wipeFile refuses a directory, a link, a device.
 var errNotRegular = errors.New("it is not a regular file")
 
+// errHardLinked is the reason wipeFile refuses a file with another name:
+// zeroing it would zero the other names too.
+var errHardLinked = errors.New("it has other hard links")
+
+// errNoUnlink is the reason wipeFile refuses a file it could overwrite but not
+// delete.
+var errNoUnlink = errors.New("its directory is not writable")
+
+// errChanged is the reason wipeFile refuses a path that no longer holds the
+// file that was read: another file, or the same one with other content, size
+// or time. Zeroing it would destroy something the import never saw.
+var errChanged = errors.New("it changed since it was read")
+
+// sameFile reports whether fi, a view of path, is still the file id describes.
+func (id fileID) sameFile(fi os.FileInfo) bool {
+	return id.fi != nil && os.SameFile(id.fi, fi) && fi.Size() == id.size && fi.ModTime().Equal(id.mtime)
+}
+
 // wipeFile overwrites the regular file at path with zeros, syncs it and
-// removes it. It never follows or wipes anything that is not a regular file.
-// The reasons carry no path and no content.
-func wipeFile(path string) error {
+// removes it, but only if path still is the file id describes (same file, size
+// and time, and the same bytes). It never follows or wipes anything that is
+// not a regular file, that has another hard link, or that this user cannot
+// delete: all of that is checked before a byte is written, so a refused file
+// is left intact. Hard links are looked at again on the open handle, and the
+// path is checked once more before the removal. The reasons carry no path and
+// no content.
+func wipeFile(path string, id fileID) error {
 	fi, err := os.Lstat(path)
 	if err != nil {
 		return errors.New("it cannot be read")
@@ -370,7 +482,16 @@ func wipeFile(path string) error {
 	if !fi.Mode().IsRegular() {
 		return errNotRegular
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if !id.sameFile(fi) {
+		return errChanged
+	}
+	if otherLinks(path, fi) {
+		return errHardLinked
+	}
+	if !canUnlink(path, fi) {
+		return errNoUnlink
+	}
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
 	if err != nil {
 		return errors.New("it cannot be overwritten")
 	}
@@ -380,12 +501,31 @@ func wipeFile(path string) error {
 			_ = f.Close()
 		}
 	}()
-	// The open file must be the one that was checked.
-	if fi2, err := f.Stat(); err != nil || !fi2.Mode().IsRegular() || !os.SameFile(fi, fi2) {
-		return errNotRegular
+	// The open file must be the one that was checked, and a name made for it
+	// since the first look is seen now.
+	fi2, err := f.Stat()
+	if err != nil || !fi2.Mode().IsRegular() || !id.sameFile(fi2) {
+		return errChanged
+	}
+	if otherLinks(path, fi2) {
+		return errHardLinked
+	}
+	// The bytes are the ones that were imported (the file is at most
+	// sshImportMax; a bigger one never got this far).
+	data, err := io.ReadAll(io.LimitReader(f, id.size+1))
+	same := err == nil && int64(len(data)) == id.size && sha256.Sum256(data) == id.sum
+	clear(data)
+	if err != nil {
+		return errors.New("it cannot be read")
+	}
+	if !same {
+		return errChanged
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return errors.New("it cannot be overwritten")
 	}
 	zeros := make([]byte, 64<<10)
-	for left := fi.Size(); left > 0; {
+	for left := id.size; left > 0; {
 		n := int64(len(zeros))
 		if left < n {
 			n = left
@@ -401,6 +541,12 @@ func wipeFile(path string) error {
 	closed = true
 	if err := f.Close(); err != nil {
 		return errors.New("it cannot be overwritten")
+	}
+	// A last look: do not remove a different file that took the path while the
+	// old one was being zeroed. (A swap between this check and the removal is
+	// not closed: the removal is by path.)
+	if fi3, err := os.Lstat(path); err != nil || !os.SameFile(id.fi, fi3) {
+		return errChanged
 	}
 	if err := os.Remove(path); err != nil {
 		return errors.New("it cannot be deleted")

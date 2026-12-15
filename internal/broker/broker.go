@@ -68,6 +68,10 @@ const (
 	// the key is lent through a per-command SSH agent (CONTRACT.md § SSH
 	// agent). Reported only by a backend that offers it.
 	SSHAgent = 1
+	// SSHGenerate is the capability row for `generate` in `request`: the vault
+	// makes an SSH key pair for the agent, which gets only the public key
+	// (CONTRACT.md § request). Reported only by a backend that offers it.
+	SSHGenerate = 1
 	// MaxSSHAgentKeys is the most secrets of one exec that may be
 	// `as: ssh-agent`.
 	MaxSSHAgentKeys = 8
@@ -114,7 +118,7 @@ var (
 	// are not in `ops`, which lists what every transport serves.
 	jobOps    = []string{"exec_start", "exec_status", "exec_stop"}
 	jobIDRE   = regexp.MustCompile(`^[0-9a-f]{32}$`)
-	opFields  = map[string][]string{"exec_start": {"command", "secrets", "timeout_ms", "shell", "locale"}, "exec_status": {"job", "wait_ms"}, "exec_stop": {"job"}, "request": {"name", "fields", "reason", "suggested_scope", "suggested_layer", "locale"}, "list": {"locale"}, "check": {"names", "locale"}, "exec": {"command", "secrets", "timeout_ms", "shell", "locale"}, "manage": {"action", "name", "layer", "reason", "to", "changes", "locale"}, "grant": {"name", "layer", "scope", "ttl_ms", "prompt_token"}, "revoke": {"name", "all", "session_only"}, "capabilities": nil}
+	opFields  = map[string][]string{"exec_start": {"command", "secrets", "timeout_ms", "shell", "locale"}, "exec_status": {"job", "wait_ms"}, "exec_stop": {"job"}, "request": {"name", "fields", "generate", "reason", "suggested_scope", "suggested_layer", "locale"}, "list": {"locale"}, "check": {"names", "locale"}, "exec": {"command", "secrets", "timeout_ms", "shell", "locale"}, "manage": {"action", "name", "layer", "reason", "to", "changes", "locale"}, "grant": {"name", "layer", "scope", "ttl_ms", "prompt_token"}, "revoke": {"name", "all", "session_only"}, "capabilities": nil}
 	envFields = []string{"contract", "op", "v", "session", "cwd", "host"}
 	sessionRE = regexp.MustCompile(`^[a-z0-9-]+:[A-Za-z0-9._-]{4,128}$`)
 	nameRE    = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
@@ -358,6 +362,7 @@ func capabilities(info Info) any {
 		AllProjects    int      `json:"all_projects_scope"`
 		NextStep       int      `json:"next_step_not_error"`
 		SSHAgent       int      `json:"ssh_agent,omitempty"`
+		SSHGenerate    int      `json:"ssh_generate,omitempty"`
 		ExecJobs       int      `json:"exec_jobs,omitempty"`
 	}
 	pb := info.PromptBackends
@@ -368,6 +373,9 @@ func capabilities(info Info) any {
 		PromptBackends: pb, FieldKinds: FieldKinds, MaxFields: MaxFields, Keychain: info.Keychain, Streaming: info.Streaming, RefusalHints: RefusalHints, DialogLocale: DialogLocale, SecretCheck: SecretCheck, ValueRevert: ValueRevert, LastUse: LastUse, SecretFiles: SecretFiles, AllProjects: AllProjectsScope, NextStep: NextStepNotError}
 	if info.SSHAgent {
 		c.SSHAgent = SSHAgent
+	}
+	if info.SSHGenerate {
+		c.SSHGenerate = SSHGenerate
 	}
 	if info.ExecJobs {
 		c.ExecJobs = ExecJobs
@@ -556,6 +564,17 @@ func requestRequest(m fields) (RequestRequest, error) {
 	if _, ok := m["suggested_layer"]; ok {
 		if str(m, "suggested_layer", &r.SuggestedLayer) != nil || !in(r.SuggestedLayer, layers) {
 			return r, invalid("suggested_layer")
+		}
+	}
+	if _, ok := m["generate"]; ok {
+		// Only for one name, and only the algorithm the vault makes; NAME_PUB
+		// must be a valid name too.
+		err := str(m, "generate", &r.Generate)
+		if err != nil || r.Generate != GenerateSSHEd25519 || !r.Single {
+			return r, invalid("generate")
+		}
+		if !nameRE.MatchString(r.Fields[0].Name + "_PUB") {
+			return r, refusal.New(refusal.InvalidName, "")
 		}
 	}
 	return r, nil

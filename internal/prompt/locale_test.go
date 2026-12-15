@@ -346,3 +346,37 @@ func TestPermissionAndRemovalMarkersCoverTheQuestions(t *testing.T) {
 		}
 	}
 }
+
+// The passphrase of an SSH key file that ssh-import opens (odd/tasks/ssh-keys.md
+// S2) is a dialog of qbit-vault's own, in the dialog language: the heading, the
+// label with the file, and the notice of a wrong try.
+func TestSSHKeyPassphraseDialogFollowsTheLanguage(t *testing.T) {
+	req := SSHKeyPassphrase("/home/u/keys/deploy")
+	if req.Label != "Passphrase of the SSH key /home/u/keys/deploy" || req.Heading != "SSH key passphrase" || req.Confirm {
+		t.Fatalf("request = %+v", req)
+	}
+	en := passphraseDialog(i18n.En, req, false)
+	if en.heading != "SSH key passphrase" || en.text != "Passphrase of the SSH key /home/u/keys/deploy:" || en.okLabel != "Continue" {
+		t.Errorf("English: %q %q", en.heading, en.text)
+	}
+	es := passphraseDialog(i18n.Es, req, false)
+	if es.heading != "Frase de contraseña de la llave SSH" || es.text != "Frase de contraseña de la llave SSH /home/u/keys/deploy:" || es.okLabel != "Continuar" {
+		t.Errorf("Spanish: %q %q", es.heading, es.text)
+	}
+	// A retry notice the caller gives is shown as given.
+	req.Reason = i18n.Es.T("pass.sshkey.retry")
+	if d := passphraseDialog(i18n.Es, req, false); !strings.HasPrefix(d.text, "Frase de contraseña incorrecta. Inténtalo de nuevo.\n\n") {
+		t.Errorf("retry: %q", d.text)
+	}
+	if i18n.En.T("pass.sshkey.retry") != "Wrong passphrase. Try again." {
+		t.Errorf("English retry: %q", i18n.En.T("pass.sshkey.retry"))
+	}
+	// The terminal asks the same words.
+	b, term := backendOf("TESTSECRET_p")
+	if _, err := b.Passphrase(SSHKeyPassphrase("/k")); err != nil {
+		t.Fatal(err)
+	}
+	if got := term.out.String(); got != "Passphrase of the SSH key /k: " {
+		t.Errorf("terminal = %q", got)
+	}
+}

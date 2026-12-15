@@ -129,6 +129,11 @@ Each secret lives in one of two **layers**: **global** (every folder: a personal
 | Take back every permission you gave | `qbit-vault revoke --all` |
 | Move a secret between global and this project | `qbit-vault mv NAME --to global` (or `--to project`) |
 | Create an SSH key that never touches the disk | `qbit-vault ssh-keygen SSH_HOST_KEY` stores the private key in the vault and its public key as `SSH_HOST_KEY_PUB`; use it with `qbit-vault exec --ssh-agent SSH_HOST_KEY -- ssh user@host` (Linux and macOS: the key is lent through a per-command SSH agent and never written to a file; on Windows `--secret-file KEY=SSH_HOST_KEY` and `ssh -i "$KEY"`) |
+| Bring an SSH key you already have into the vault | `qbit-vault ssh-import SSH_HOST_KEY --file ~/path/to/key` reads an OpenSSH, PEM or PKCS#8 private key (Ed25519, RSA of 2048 bits or more, ECDSA), asks its passphrase in a dialog when it has one, stores it without the passphrase (the vault encrypts it) with its public key, and then offers to remove the original file (it is overwritten and deleted when the file system allows it; see the threat model) |
+| See your SSH keys | `qbit-vault ssh-list` (names, layer, type, fingerprint, public key, grant; never a key). An agent can run it too |
+| Export an SSH key | `qbit-vault ssh-export SSH_HOST_KEY --public` prints the public key; `qbit-vault ssh-export SSH_HOST_KEY --private --out FILE` writes the private key **encrypted with a passphrase you type** (never plain, never to the terminal) |
+| Remove an SSH key | `qbit-vault ssh-rm SSH_HOST_KEY` removes the key, its public key and their permissions after a confirmation |
+| Let an agent get an SSH key | the agent asks (`secret_request` with `generate: "ssh-ed25519"`); you approve in a dialog, the vault makes the key and the agent receives **only the public key** to install on the server; it can later ask to remove the key (`secret_manage`) and you confirm. The agent never sees, exports or imports a private key |
 | Open a passphrase-protected vault | `qbit-vault unlock` |
 | Upgrade | `qbit-vault update`, or `u` in the TUI Update section when the header says `update available` (or run the install command again) |
 | Uninstall | `qbit-vault uninstall` (keeps the vault) or `qbit-vault uninstall --purge` (deletes it) |

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 
 	"github.com/spf13/cobra"
 
@@ -81,22 +82,14 @@ previous value, as for rm; servers that trust the key will stop accepting it.`,
 			}
 
 			// NAME_PUB goes with the key only when it is the one made for it.
-			names := []string{name}
-			keptPub := false
-			all, err := s.v.ListAll()
+			_, ownPub, keptPub, err := sshPairNames(s, e.Layer, name)
 			if err != nil {
 				return mapErr(err, "")
 			}
-			for _, o := range all {
-				if o.Name == pubName && sameLayer(o.Layer, e.Layer) {
-					if o.Record.Description == "SSH public key of "+name {
-						names = append(names, pubName)
-					} else {
-						keptPub = true
-					}
-				}
+			names := []string{name}
+			if ownPub {
+				names = append(names, pubName)
 			}
-			wipeEntries(all)
 
 			if !yes {
 				ask, err := g.backend()
@@ -112,7 +105,10 @@ previous value, as for rm; servers that trust the key will stop accepting it.`,
 					return err
 				}
 			}
-			res, err := s.v.RemoveManyWithGrants(e.Layer, names, newGrantsEditor())
+			// NAME_PUB was the key's own when it was looked at, before the
+			// dialog; the write looks again under the lock and keeps it if it
+			// changed or went meanwhile.
+			res, err := s.v.RemoveManyWithGrants(e.Layer, names, newGrantsEditor(), vault.RemoveOnlyIf(pubName, isOwnPublicRecord(name)))
 			var step vault.GrantsStepError
 			stepFailed := errors.As(err, &step)
 			if err != nil && !stepFailed {
@@ -120,16 +116,17 @@ previous value, as for rm; servers that trust the key will stop accepting it.`,
 			}
 			stderr := cmd.ErrOrStderr()
 			g.noteGrantsReset(stderr, res.Reset)
-			g.record(stderr, audit.Record{Event: audit.EventSSHRm, Names: names, Layer: auditLayer(e.Layer)})
+			g.record(stderr, audit.Record{Event: audit.EventSSHRm, Names: res.Removed, Layer: auditLayer(e.Layer)})
 			remoteState := g.pushAfterCmd(cmd, s)
 			if stepFailed {
 				// No cause: it may name a path.
 				return fmt.Errorf("removed SSH key %s (%s), but ending its permissions failed; they are inert and cannot apply to a new key", name, layerText(e.Layer))
 			}
 			var removedPub *string
-			if len(names) == 2 {
+			if slices.Contains(res.Removed, pubName) {
 				removedPub = &pubName
 			}
+			keptPub = keptPub || slices.Contains(res.Kept, pubName)
 			if g.JSON {
 				return writeJSON(cmd.OutOrStdout(), sshRmBody{OK: true, Name: name, PublicName: removedPub, Layer: layerName(e.Layer), Remote: remoteState})
 			}

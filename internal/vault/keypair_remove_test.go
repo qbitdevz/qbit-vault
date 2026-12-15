@@ -159,3 +159,103 @@ func TestRemoveManyDropsAnEmptiedProjectLayerAndRejectsBadInput(t *testing.T) {
 		t.Fatal("a project layer without a root was accepted")
 	}
 }
+
+// RemoveOnlyIf makes a name optional: it goes only if it is still there and the
+// predicate, asked under the lock with a copy of the record, says so. This is
+// how ssh-rm and secret_manage keep a NAME_PUB that changed after the question.
+func TestRemoveManyOnlyIf(t *testing.T) {
+	desc := func(v *Vault, name, d string) {
+		t.Helper()
+		r := rec("ssh-ed25519 AAA")
+		r.Description = d
+		mustPut(t, v, Global(), name, r)
+	}
+	pubOwn := func(r Record) bool { return r.Description == "SSH public key of K_KEY" }
+	names := []string{"K_KEY", "K_KEY_PUB"}
+
+	t.Run("it matches and goes", func(t *testing.T) {
+		v, _ := removeManyVault(t)
+		desc(v, "K_KEY_PUB", "SSH public key of K_KEY")
+		res, err := v.RemoveManyWithGrants(Global(), names, &fakeEditor{}, RemoveOnlyIf("K_KEY_PUB", pubOwn))
+		if err != nil || strings.Join(res.Removed, ",") != "K_KEY,K_KEY_PUB" || len(res.Kept) != 0 || res.Changed != 3 {
+			t.Fatalf("res=%+v err=%v", res, err)
+		}
+		if _, _, err := v.Resolve("K_KEY_PUB", t.TempDir()); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("K_KEY_PUB is still there: %v", err)
+		}
+	})
+
+	t.Run("it changed meanwhile and stays with its grants", func(t *testing.T) {
+		v, home := removeManyVault(t)
+		desc(v, "K_KEY_PUB", "the user's own note")
+		before := len(backupsOf(t, home))
+		res, err := v.RemoveManyWithGrants(Global(), names, &fakeEditor{}, RemoveOnlyIf("K_KEY_PUB", pubOwn))
+		if err != nil || strings.Join(res.Removed, ",") != "K_KEY" || strings.Join(res.Kept, ",") != "K_KEY_PUB" {
+			t.Fatalf("res=%+v err=%v", res, err)
+		}
+		if len(backupsOf(t, home)) != before+1 {
+			t.Fatal("not a single vault write")
+		}
+		r, _, err := v.Resolve("K_KEY_PUB", t.TempDir())
+		if err != nil || r.Description != "the user's own note" {
+			t.Fatalf("K_KEY_PUB: %v", err)
+		}
+		body, _ := getGrants(t, v)
+		kept := false
+		for _, g := range parseFake(t, body) {
+			kept = kept || (g.Name == "K_KEY_PUB" && g.Layer == "global")
+			if g.Name == "K_KEY" && g.Layer == "global" {
+				t.Fatal("the removed key's grant is still there")
+			}
+		}
+		if !kept {
+			t.Fatal("the grant of the record that stays was dropped")
+		}
+	})
+
+	t.Run("it is gone and that is not an error", func(t *testing.T) {
+		v, _ := removeManyVault(t)
+		if _, err := v.RemoveManyWithGrants(Global(), []string{"K_KEY_PUB"}, nil); err != nil {
+			t.Fatal(err)
+		}
+		res, err := v.RemoveManyWithGrants(Global(), names, &fakeEditor{}, RemoveOnlyIf("K_KEY_PUB", pubOwn))
+		if err != nil || strings.Join(res.Removed, ",") != "K_KEY" || len(res.Kept) != 0 {
+			t.Fatalf("res=%+v err=%v", res, err)
+		}
+	})
+
+	t.Run("a required name still has to exist, and nothing changes", func(t *testing.T) {
+		v, home := removeManyVault(t)
+		desc(v, "K_KEY_PUB", "SSH public key of K_KEY")
+		live, _ := os.ReadFile(filepath.Join(home, vaultFile))
+		_, err := v.RemoveManyWithGrants(Global(), []string{"NOPE_KEY", "K_KEY_PUB"}, &fakeEditor{}, RemoveOnlyIf("K_KEY_PUB", pubOwn))
+		if !errors.Is(err, ErrNotFound) || !strings.Contains(err.Error(), "NOPE_KEY") {
+			t.Fatalf("err = %v", err)
+		}
+		if now, _ := os.ReadFile(filepath.Join(home, vaultFile)); string(now) != string(live) {
+			t.Fatal("a refused removal changed the vault")
+		}
+		// Nothing but optional names that are all absent is not a removal either.
+		_, err = v.RemoveManyWithGrants(Global(), []string{"ABSENT_PUB"}, nil, RemoveOnlyIf("ABSENT_PUB", pubOwn))
+		if !errors.Is(err, ErrNotFound) {
+			t.Fatalf("only optional names, all absent: %v", err)
+		}
+	})
+
+	t.Run("the predicate gets a copy it may wipe", func(t *testing.T) {
+		v, _ := removeManyVault(t)
+		desc(v, "K_KEY_PUB", "SSH public key of K_KEY")
+		var saw string
+		_, err := v.RemoveManyWithGrants(Global(), names, nil, RemoveOnlyIf("K_KEY_PUB", func(r Record) bool {
+			saw = string(r.Value.Reveal())
+			r.Value.Wipe()
+			return false // it stays
+		}))
+		if err != nil || saw != "ssh-ed25519 AAA" {
+			t.Fatalf("err=%v, the predicate saw %q", err, saw)
+		}
+		if r, _, err := v.Resolve("K_KEY_PUB", t.TempDir()); err != nil || !sameValue(r, "ssh-ed25519 AAA") {
+			t.Fatalf("wiping the copy changed the stored value: %v", err)
+		}
+	})
+}

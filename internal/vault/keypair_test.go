@@ -104,3 +104,49 @@ func TestPutPairRejectsBadInput(t *testing.T) {
 		t.Fatal("a project layer without a root was accepted")
 	}
 }
+
+// RedescribeReplaced lets the caller replace the kept description of a record
+// it replaces (ssh-import --force over a key of another type): the function
+// sees the name and the old record, and returns the description to store; it
+// is not called for a record that is new, and without the option a replace
+// keeps the old description as before.
+func TestPutPairRedescribeReplaced(t *testing.T) {
+	v, _ := newVault(t)
+	first := pairOf("TESTSECRET_k1", "ssh-ed25519 AAA1")
+	first[0].Record.Description, first[1].Record.Description = "SSH private key (ed25519)", "SSH public key of K_KEY"
+	if _, err := v.PutPairWithGrants(Global(), first, false, nil, RedescribeReplaced(func(string, Record) (string, bool) {
+		t.Error("called for a new record")
+		return "", false
+	})); err != nil {
+		t.Fatal(err)
+	}
+	var seen []string
+	next := pairOf("TESTSECRET_k2", "ssh-ed25519 AAA2")
+	next[0].Record.Description = "SSH private key (rsa-3072)"
+	if _, err := v.PutPairWithGrants(Global(), next, true, nil, RedescribeReplaced(func(name string, old Record) (string, bool) {
+		seen = append(seen, name+"="+old.Description)
+		if name == "K_KEY" {
+			return "SSH private key (rsa-3072)", true
+		}
+		return "", false
+	})); err != nil {
+		t.Fatal(err)
+	}
+	if len(seen) != 2 || seen[0] != "K_KEY=SSH private key (ed25519)" || seen[1] != "K_KEY_PUB=SSH public key of K_KEY" {
+		t.Fatalf("seen = %v", seen)
+	}
+	k, _, _ := v.Resolve("K_KEY", t.TempDir())
+	p, _, _ := v.Resolve("K_KEY_PUB", t.TempDir())
+	if k.Description != "SSH private key (rsa-3072)" || p.Description != "SSH public key of K_KEY" {
+		t.Fatalf("descriptions %q, %q", k.Description, p.Description)
+	}
+	// Without the option the old one is kept.
+	third := pairOf("TESTSECRET_k3", "ssh-ed25519 AAA3")
+	third[0].Record.Description = "ignored"
+	if _, err := v.PutPairWithGrants(Global(), third, true, nil); err != nil {
+		t.Fatal(err)
+	}
+	if k, _, _ = v.Resolve("K_KEY", t.TempDir()); k.Description != "SSH private key (rsa-3072)" {
+		t.Fatalf("kept description = %q", k.Description)
+	}
+}
