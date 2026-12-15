@@ -146,7 +146,7 @@ fixhash() { printf '%s' "$(fixture "$1")" | sha256sum | cut -d' ' -f1; }
 setsecret() {
   local n=$1 layer=$2
   shift 2
-  V=$(fixture "$n") inside "$PROJ" pty -- sh -c "printf %s \"\$V\" | \"$BIN\" set $n --$layer --stdin $*"
+  V=$(fixture "${SECRET_FIXTURE:-$n}") inside "$PROJ" pty -- sh -c "printf %s \"\$V\" | \"$BIN\" set $n --$layer --stdin $*"
   [[ $RC -eq 0 ]] || fail "setup: set $n --$layer" "exit $RC: $(snippet "$OUT")"
 }
 # grantsecret NAME LAYER SCOPE [SESSION]: the user confirms on the terminal.
@@ -252,13 +252,28 @@ fi
 for h in claude-code codex pi; do
   grep -q "^host $h: registered" <<<"$OUT" && pass "init registered $h: $(grep "^host $h:" <<<"$OUT" | cut -c1-70)" || fail "init registered $h" "$(snippet "$OUT")"
 done
-HAS_ALIAS=0 HAS_KIND=0 HAS_ALL=0 HAS_SSH=0 HAS_LAYERFLAG=0
+HAS_ALIAS=0 HAS_KIND=0 HAS_ALL=0 HAS_LAYERFLAG=0 HAS_REVERT=0
 has_cmd alias && HAS_ALIAS=1
 has_flag set --kind && HAS_KIND=1
 has_scope all_projects && HAS_ALL=1
-has_cmd ssh-import && HAS_SSH=1
 has_flag list --layer && HAS_LAYERFLAG=1
-note "capabilities of $FROM: alias=$HAS_ALIAS kind=$HAS_KIND all_projects=$HAS_ALL ssh-import=$HAS_SSH list--layer=$HAS_LAYERFLAG"
+has_cmd revert && HAS_REVERT=1
+note "capabilities of $FROM: alias=$HAS_ALIAS kind=$HAS_KIND all_projects=$HAS_ALL list--layer=$HAS_LAYERFLAG revert=$HAS_REVERT"
+# The detection above reads --help; if a help text ever changed it would silently skip the setup of a feature
+# (no alias, no all_projects grant, no revert) and the battery would pass without testing it. So each capability
+# is pinned to the release that introduced it: a release at or after it must report it, an earlier one must not.
+# (ssh-import is not detected: it is new in the tree under test, and step 9 always runs it on the new binary.)
+since() { [[ $(printf '%s\n' "$1" "$FROM" | sort -V | head -n1) == "$1" ]]; } # FROM is the release $1 or a later one
+expect_cap() { # expect_cap NAME DETECTED INTRODUCED_IN
+  local want=0
+  since "$3" && want=1
+  eq "capability $1 is detected in $FROM exactly when it exists there (introduced in $3)" "$2" "$want"
+}
+expect_cap "alias" "$HAS_ALIAS" v1.12.0
+expect_cap "set --kind" "$HAS_KIND" v1.13.0
+expect_cap "grant --scope all_projects" "$HAS_ALL" v1.11.0
+expect_cap "list --layer" "$HAS_LAYERFLAG" v1.0.0
+expect_cap "revert" "$HAS_REVERT" v1.5.0
 
 mkdir -p "$PROJ" && (cd "$PROJ" && git init -q . && git remote add origin git@github.com:acme/widgets.git && git config user.email t@example.com && git config user.name t && git commit -q --allow-empty -m init)
 [[ -d $PROJ/.git ]] && pass "a project in a git repository ($PROJ, origin acme/widgets)" || fail "project repo"
@@ -274,8 +289,15 @@ setsecret NPM_TOKEN global
 setsecret NPM_TOKEN project
 setsecret PROJ_API_KEY project --description "'widgets api'"
 if [[ $HAS_KIND -eq 1 ]]; then setsecret PROJ_DB_HOST project --kind text; else setsecret PROJ_DB_HOST project; fi
+# a second `set` keeps the first value as the previous one (versions that have it): the two values must differ,
+# or reverting could not be told from not reverting
+SECRET_FIXTURE=REPLACED_KEY_OLD setsecret REPLACED_KEY global
 setsecret REPLACED_KEY global
-setsecret REPLACED_KEY global # a second `set` keeps the first value as the previous one (versions that have it)
+[[ $(fixhash REPLACED_KEY_OLD) != "$(fixhash REPLACED_KEY)" ]] && pass "REPLACED_KEY was set twice with two different values" || fail "REPLACED_KEY was set twice with two different values"
+if [[ $HAS_REVERT -eq 1 ]]; then
+  PU=$(cd "$PROJ" && "$BIN" --json list --layer all 2>>"$LOG" </dev/null | jq -r '[.secrets[] | select(.name == "REPLACED_KEY") | .previous_until // ""] | first // ""')
+  [[ -n $PU ]] && pass "before: REPLACED_KEY carries the previous value ($FROM lists it recoverable until $PU)" || fail "before: REPLACED_KEY carries the previous value" "no previous_until in the list"
+fi
 grantsecret GITHUB_TOKEN global project
 grantsecret NPM_TOKEN global project
 grantsecret NPM_TOKEN project project
@@ -339,13 +361,67 @@ RECEIPT_PATHS=$(jq -r '[.hosts[].receipts[] | (.path, (.snapshot.backup // empty
 
 # ---------------------------------------------------------------- step 5: upgrade
 
-# between_swap_and_sync: the new binary runs over the old registrations. Nothing breaks, and doctor says what to run.
+# make_reference HOMEDIR BINARY: what a fresh `init` of BINARY writes in a clean home that starts from the host
+# configs the user had before qbit-vault (the pristine copy). Sets REF_HOME, REF_BIN, REF_VAULT, and REF_RC and
+# REF_OUT (the exit status and output of that init).
+make_reference() {
+  REF_HOME=$1 REF_BIN=$2
+  mkdir -p "$REF_HOME"
+  [[ -d $WORK/pristine ]] && cp -a "$WORK/pristine/." "$REF_HOME/"
+  mkdir -p "$REF_HOME/.claude" "$REF_HOME/.codex" "$REF_HOME/.pi/agent"
+  if [[ $BARE -eq 0 ]]; then
+    mkdir -p "$REF_HOME/.claude/skills/other-skill" "$REF_HOME/.agents/skills/other-skill"
+    cp -p "$WORK/other-skill.md" "$REF_HOME/.claude/skills/other-skill/SKILL.md"
+    cp -p "$WORK/other-skill.md" "$REF_HOME/.agents/skills/other-skill/SKILL.md"
+  fi
+  REF_VAULT=$REF_HOME/.qbit-vault
+  [[ $CUSTOM_HOME -eq 1 ]] && REF_VAULT=$REF_HOME/vaults/main && mkdir -p "$REF_HOME/vaults"
+  local initflag=--passphrase answers=("$P_PASS" "$PASSPHRASE" "$P_AGAIN" "$PASSPHRASE")
+  if [[ $MODE == keychain ]]; then initflag='' answers=(); fi
+  pushd "$REF_HOME" >/dev/null || return 1
+  pty ${answers[@]+"${answers[@]}"} -- env "HOME=$REF_HOME" ${QBIT_VAULT_HOME:+"QBIT_VAULT_HOME=$REF_VAULT"} "$REF_BIN" init $initflag
+  popd >/dev/null || true
+  REF_RC=$RC REF_OUT=$OUT
+}
+# norm and jnorm: a file of the reference with its paths read as the real home's and the real binary's
+# (jnorm: JSON, keys and arrays sorted, so only content is compared)
+norm() { sed -e "s#$REF_HOME#$HOME_REAL#g" -e "s#$REF_BIN#$BIN#g" "$1"; }
+jnorm() { norm "$1" | jq -S 'walk(if type == "array" then sort_by(tojson) else . end)'; }
+# registrations_differ: true when the host files under HOME are not what the reference (REF_*) wrote:
+# any JSON config, the Codex config, or a skill that is not byte-equal to the embedded one.
+registrations_differ() {
+  local f
+  for f in .claude.json .claude/settings.json .codex/hooks.json .pi/agent/mcp.json; do
+    cmp -s <(jnorm "$REF_HOME/$f") <(jq -S 'walk(if type == "array" then sort_by(tojson) else . end)' "$HOME/$f") || return 0
+  done
+  cmp -s <(norm "$REF_HOME/.codex/config.toml") "$HOME/.codex/config.toml" || return 0
+  for f in .claude/skills/qbit-vault/SKILL.md .agents/skills/qbit-vault/SKILL.md; do
+    cmp -s "$HOME/$f" /opt/embedded-skill.md || return 0
+  done
+  return 1
+}
+
+# between_swap_and_sync: the new binary runs over the old registrations. Nothing breaks, and doctor says what to run
+# when (and only when) a registration is not what the new version would write: that depends on the release being
+# upgraded from, not on how this tree differs from it, so the expectation comes from a fresh init of the new binary.
 between_swap_and_sync() {
+  make_reference "$WORK/ref-pre" /opt/current/qbit-vault
+  [[ $REF_RC -eq 0 ]] || fail "setup: a fresh init of the new binary, the reference for the drift" "exit $REF_RC: $(snippet "$REF_OUT")"
   run "$BIN" doctor
-  if [[ $RC -eq 1 ]] && grep -q "run 'qbit-vault sync'" <<<"$OUT"; then
-    pass "before sync, doctor exits 1 and says: run 'qbit-vault sync' ($(grep -c "run 'qbit-vault sync'" <<<"$OUT") drifted checks)"
+  if registrations_differ; then
+    note "the registrations of $FROM differ from a fresh $TO init's: doctor must report the drift"
+    if [[ $RC -eq 1 ]] && grep -q "run 'qbit-vault sync'" <<<"$OUT"; then
+      pass "before sync, doctor exits 1 and says: run 'qbit-vault sync' ($(grep -c "run 'qbit-vault sync'" <<<"$OUT") drifted checks)"
+    else
+      fail "before sync, doctor reports the drift and the fix" "exit $RC: $(snippet "$OUT")"
+    fi
   else
-    fail "before sync, doctor reports the drift and the fix" "exit $RC: $(snippet "$OUT")"
+    note "the registrations of $FROM equal a fresh $TO init's: doctor must report nothing to do"
+    if [[ $RC -eq 0 && $(tail -n 1 <<<"$OUT") == healthy ]]; then
+      pass "before sync, the registrations need no change and doctor exits 0 (healthy)"
+    else
+      fail "before sync, doctor is healthy when no registration differs" "exit $RC: $(snippet "$OUT")"
+    fi
   fi
   eq "before sync, doctor reports no check that is neither ok nor drift" "$(grep -E '^(warn|fail)' <<<"$OUT" | grep -vc "run 'qbit-vault sync'")" 0
   local c
@@ -602,23 +678,9 @@ eq "state.json: same vault_id and device_id" "$(jq -c '[.vault_id, .device_id]' 
 [[ $(sha "$VAULT/key.enc") == $(grep ' key.enc$' "$WORK/before/files.sha" | cut -d' ' -f1) ]] && pass "key.enc is byte-identical (the master key was not re-wrapped)" || fail "key.enc unchanged"
 # the home of a fresh install of the current version, for the comparison
 export FRESH_HOME=/home/qbv/ref
-mkdir -p "$FRESH_HOME"
-cp -a "$WORK/pristine/." "$FRESH_HOME/"
-mkdir -p "$FRESH_HOME/.claude" "$FRESH_HOME/.codex" "$FRESH_HOME/.pi/agent"
-if [[ $BARE -eq 0 ]]; then
-mkdir -p "$FRESH_HOME/.claude/skills/other-skill" "$FRESH_HOME/.agents/skills/other-skill"
-cp -p "$WORK/other-skill.md" "$FRESH_HOME/.claude/skills/other-skill/SKILL.md"
-cp -p "$WORK/other-skill.md" "$FRESH_HOME/.agents/skills/other-skill/SKILL.md"
-fi
-FRESH_VAULT=$FRESH_HOME/.qbit-vault
-[[ $CUSTOM_HOME -eq 1 ]] && FRESH_VAULT=$FRESH_HOME/vaults/main && mkdir -p "$FRESH_HOME/vaults"
-INITFLAG=--passphrase
-FRESH_ANSWERS=(-e "$P_PASS" "$PASSPHRASE" -e "$P_AGAIN" "$PASSPHRASE")
-if [[ $MODE == keychain ]]; then INITFLAG='' FRESH_ANSWERS=(); fi
-(cd "$FRESH_HOME" && ptyrun --timeout 60 ${FRESH_ANSWERS[@]+"${FRESH_ANSWERS[@]}"} -- env "HOME=$FRESH_HOME" ${QBIT_VAULT_HOME:+"QBIT_VAULT_HOME=$FRESH_VAULT"} "$BIN" init $INITFLAG >"$WORK/fresh-init.out" 2>&1)
-[[ $? -eq 0 ]] && pass "a fresh $TO init in a clean home (the reference)" || fail "a fresh $TO init" "$(snippet "$(cat "$WORK/fresh-init.out")")"
-norm() { sed "s#$FRESH_HOME#$HOME_REAL#g" "$1"; }
-jnorm() { sed "s#$FRESH_HOME#$HOME_REAL#g" "$1" | jq -S 'walk(if type == "array" then sort_by(tojson) else . end)'; }
+make_reference "$FRESH_HOME" "$BIN"
+FRESH_VAULT=$REF_VAULT
+[[ $REF_RC -eq 0 ]] && pass "a fresh $TO init in a clean home (the reference)" || fail "a fresh $TO init" "exit $REF_RC: $(snippet "$REF_OUT")"
 for f in .claude.json .claude/settings.json .codex/hooks.json .pi/agent/mcp.json; do
   if diff <(jnorm "$FRESH_HOME/$f") <(jq -S 'walk(if type == "array" then sort_by(tojson) else . end)' "$HOME/$f") >"$WORK/d.txt" 2>&1; then pass "$f equals a fresh $TO install's (same content, order aside)"; else fail "$f equals a fresh $TO install's" "$(snippet "$(head -n 30 "$WORK/d.txt")")"; fi
 done
@@ -689,11 +751,38 @@ eq "the real vault was not touched by the restore of the copy" "$(jq -r '.secret
 # ---------------------------------------------------------------- step 9: features of the new version on the old vault
 
 step "9. the new version's features on the old vault: ssh agent, TUI, list of everything"
+# The vault prunes its own snapshots (backups/<ts>/vault.enc + state.json, files only) to the newest 20; the snapshots of
+# host configs (backups/<ts>/<mirrored absolute path>/..., a directory tree) are never pruned: a receipt needs them.
+# The files of $FROM's backups are listed by sha256 in before/backups.sha; the vault ones are two levels deep.
+grep -E '^[0-9a-f]+  backups/[^/]+/[^/]+$' "$WORK/before/backups.sha" >"$WORK/before/backups-vault.sha" || true
+grep -vE '^[0-9a-f]+  backups/[^/]+/[^/]+$' "$WORK/before/backups.sha" >"$WORK/before/backups-host.sha" || true
+vault_snapshots() { local n=0 d; for d in "$VAULT"/backups/*/; do [[ -z $(find "$d" -mindepth 1 -type d -print -quit) ]] && n=$((n + 1)); done; echo "$n"; }
+SNAPS_BEFORE=$(vault_snapshots)
 for i in $(seq 1 25); do setsecret "STRESS_KEY_$i" global; done
 MISS=""
 while IFS= read -r p; do [[ -z $p ]] && continue; [[ -e $p ]] || MISS+="$p "; done <<<"$RECEIPT_PATHS"
-[[ -z $MISS ]] && pass "25 more vault saves (backups are pruned to 20): the host snapshots of $FROM's receipts are still all there" || fail "host snapshots survive the pruning of vault backups" "$MISS"
-eq "...and the vault keeps at most 20 snapshots of its own" "$([[ $(find "$VAULT/backups" -mindepth 1 -maxdepth 1 -type d -exec sh -c 'for d; do [ -z "$(find "$d" -mindepth 1 -type d | head -n1)" ] && echo x; done' sh {} + | wc -l) -le 20 ]] && echo ok || echo more)" ok
+[[ -z $MISS ]] && pass "25 more vault saves: the host snapshots of $FROM's receipts are still all there" || fail "host snapshots survive the pruning of vault backups" "$MISS"
+eq "25 more vault saves prune the vault's own snapshots to exactly 20 (it had $SNAPS_BEFORE)" "$(vault_snapshots)" 20
+STILL=$(cd "$VAULT" && awk '{print $2}' "$WORK/before/backups-vault.sha" | while read -r f; do [[ -e $f ]] && echo "$f"; done)
+eq "...and the $(wc -l <"$WORK/before/backups-vault.sha") files of $FROM's vault snapshots were the ones pruned (the oldest go first)" "$STILL" ""
+BM=$(cd "$VAULT" && sha256sum -c "$WORK/before/backups-host.sha" 2>&1 | grep -v ': OK$' || true)
+[[ -z $BM ]] && pass "...and the $(wc -l <"$WORK/before/backups-host.sha") host config snapshot files of $FROM are still there, byte for byte" || fail "host config snapshots of $FROM kept byte for byte" "$(snippet "$BM")"
+BM=$(cd "$VAULT" && sha256sum -c --ignore-missing "$WORK/before/backups.sha" 2>&1 | grep -v ': OK$' || true)
+[[ -z $BM ]] && pass "...and no file of $FROM's backups that is still there was changed" || fail "no remaining backup of $FROM was changed" "$(snippet "$BM")"
+# previous value (STORAGE.md § Previous value): the value $FROM replaced is still the previous one, and revert
+# returns exactly it (a different value from the current one), then undoes itself; each revert ends the grants
+if [[ $HAS_REVERT -eq 1 ]]; then
+  PU=$(cd "$PROJ" && "$BIN" --json list --layer all 2>>"$LOG" </dev/null | jq -r '[.secrets[] | select(.name == "REPLACED_KEY") | .previous_until // ""] | first // ""')
+  [[ -n $PU ]] && pass "REPLACED_KEY still carries its previous value after the upgrade (recoverable until $PU)" || fail "REPLACED_KEY still carries its previous value" "no previous_until in the list"
+  inside "$PROJ" pty "$P_YN" y -- "$BIN" revert REPLACED_KEY --global
+  [[ $RC -eq 0 ]] && pass "revert REPLACED_KEY exits 0" || fail "revert REPLACED_KEY" "exit $RC: $(snippet "$OUT") $(snippet "$ERR")"
+  eq "revert ended the grants of REPLACED_KEY (as any replacement does)" "$(xhash "$SESS" REPLACED_KEY)" "REFUSED:grant_required"
+  grantsecret REPLACED_KEY global project
+  eq "revert returned the value $FROM had replaced (not the current one)" "$(xhash "$SESS" REPLACED_KEY)" "$(fixhash REPLACED_KEY_OLD)"
+  inside "$PROJ" pty "$P_YN" y -- "$BIN" revert REPLACED_KEY --global
+  grantsecret REPLACED_KEY global project
+  eq "a second revert undoes the first: the current value is back" "$(xhash "$SESS" REPLACED_KEY)" "$(fixhash REPLACED_KEY)"
+fi
 ssh-keygen -q -t ed25519 -N '' -C upgrade-test -f "$WORK/id_upg" >/dev/null 2>&1
 PUB=$(cut -d' ' -f1,2 "$WORK/id_upg.pub")
 inside "$PROJ" pty -- "$BIN" ssh-import UPG_SSH_KEY --file "$WORK/id_upg" --global --yes
