@@ -75,6 +75,7 @@ a temporary key file on disk; an agent should ask for an SSH key exactly as it a
 - T3. S8 docs completion (CLI.md, CONTRACT.md, STORAGE.md, THREAT_MODEL, PRD, AGENT_INTEGRATIONS, TESTING, README, CHANGELOG), full suite. Commit: the docs commits of T1, T2 and T4 above; full suite green (L10, L12). PRs: opened by the parent, not by a task.
 - T5. Review follow-ups A to Q (L12), after T1 to T4. Risk: item 2. Commit: 0f890c8 (runner agent), 701a0ac (agent check, CONTRACT order), 4d02f45 (ssh-import wipe), 70ecddc (ssh-rm, manage, vault RemoveOnlyIf), 00e8c92 (ssh-export, ssh-list), 7d664cf (force description, wipe guards), 060fbf8 (generate), 6622ea5 (docs), and the commit that adds this line and L12 and TESTING.md.
 - T6. Last follow-ups R to X (L13), after T5. Risk: item 2. Commit: 4834ba1 (ssh-import FIFO and damaged key), ecaa709 (runner: close on give-up, monotonic idle), f4dec92 (tests of the T5 verification, Place seam, canUnlink), f221b17 (generate: own refusal, rollback audit, guard), and the commit that adds this line and L13, TESTING.md and CHANGELOG.
+- T7. Advisories Y, Z of the T6 reviews (L14), inline. Commit: the one that adds this line.
 
 (The shas are those of the linear branch `feat/ssh-keys-linear`; the earlier branches `feat/ssh-agent`, `feat/ssh-import-export` and `feat/ssh-keys` hold the same changes under other ids.)
 
@@ -279,3 +280,10 @@ a temporary key file on disk; an agent should ask for an SSH key exactly as it a
   `GOOS=windows go vet ./...`, `GOOS=darwin go vet ./...` clean; `go test ./... -count=1` all ok; the `e2eprompt` run ok; `go test -race
   ./internal/runner/ -run 'Agent|SSH|Sweep' -count=3` and `go test -race ./internal/cli/ -run 'SSH|Generate|Manage' -count=1` ok. Not run:
   Windows and macOS hosts (vetted only; the Windows `openNoBlock` is a plain open).
+- L14. T7 (parent, inline), the last two review advisories of T6. Y: `readSSHSource` opens through the `openSource` seam;
+  `TestReadSSHSourceRefusesAFileSwappedBeforeTheOpen` swaps another regular file in between the look and the open and
+  expects `cannot read PATH` with no content in the error (RED: with the `os.SameFile` check removed the swapped file was
+  read; GREEN with it). Z: already covered: `TestAgentEvictsTheLongestIdleWhenFull` asserts which connection is evicted
+  (the longest idle, and only that one) and `TestAgentCapTurnsAwayTheThirtyThirdConnection` the turn-away while all are
+  fresh; the goroutine test's comment now says what it checks and points to them.
+

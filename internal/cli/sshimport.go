@@ -96,6 +96,10 @@ func (s *sshSource) wipe() {
 	}
 }
 
+// openSource opens the file to import; tests replace it to swap the file
+// between the look and the open.
+var openSource = openNoBlock
+
 func notAKey(path string) error { return usageError{path + " is not an SSH private key"} }
 
 // readSSHSource reads the file and tells what it is without asking anything:
@@ -113,7 +117,7 @@ func readSSHSource(file string) (*sshSource, error) {
 		return nil, usageError{path + " is not a regular file"}
 	}
 	// The open does not wait either, in case a FIFO took the path after the look.
-	f, err := openNoBlock(file)
+	f, err := openSource(file)
 	if err != nil {
 		return nil, usageError{"cannot read " + path}
 	}

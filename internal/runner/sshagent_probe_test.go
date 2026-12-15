@@ -33,7 +33,13 @@ func TestAgentNoGoroutineLeakAcrossEvictions(t *testing.T) {
 			}
 			conns = append(conns, c)
 			if i >= maxAgentConns {
-				// Idle for longer than agentEvictIdle: this one evicts.
+				// The agent admits at accept time: the first dial over the
+				// cap may be turned away, and a later one evicts a held
+				// connection that has been idle for longer than
+				// agentEvictIdle. Which connection goes, and the turn-away,
+				// are pinned by TestAgentEvictsTheLongestIdleWhenFull and
+				// TestAgentCapTurnsAwayTheThirtyThirdConnection; this test
+				// only checks the cap and the goroutines.
 				time.Sleep(6 * time.Millisecond)
 				listOver(c)
 			}
