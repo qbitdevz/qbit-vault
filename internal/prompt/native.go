@@ -570,7 +570,14 @@ func execRunner(ctx context.Context, c command) (result, error) {
 		err = afterStart()
 	}
 	if err != nil {
-		_ = cmd.Process.Kill()
+		// Kill it the way the context does: the whole process group on
+		// POSIX, the job (or the process when there is none) on Windows, so
+		// a child forked in these first moments does not survive either.
+		if cmd.Cancel != nil {
+			_ = cmd.Cancel()
+		} else {
+			_ = cmd.Process.Kill()
+		}
 		_ = cmd.Wait()
 		if ctx.Err() != nil {
 			return result{}, ctx.Err()
