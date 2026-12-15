@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -77,6 +78,17 @@ func newFileID(fi os.FileInfo, data []byte) fileID {
 	return fileID{fi: fi, size: fi.Size(), mtime: fi.ModTime(), sum: sha256.Sum256(data)}
 }
 
+// legacyPEM reports whether the source is a legacy encrypted PEM (a
+// Proc-Type header), as opposed to the OpenSSH format.
+func (s *sshSource) legacyPEM() bool {
+	block, _ := pem.Decode(s.data)
+	if block == nil {
+		return false
+	}
+	defer clear(block.Bytes)
+	return block.Type != "OPENSSH PRIVATE KEY"
+}
+
 func (s *sshSource) wipe() {
 	clear(s.data)
 	if s.key != nil {
@@ -91,19 +103,33 @@ func notAKey(path string) error { return usageError{path + " is not an SSH priva
 // public half already shows a key the vault will not take.
 func readSSHSource(file string) (*sshSource, error) {
 	path := oneLine(file)
-	f, err := os.Open(file)
+	// Look before opening: opening a FIFO with no writer, or some devices,
+	// blocks for ever. A link to a regular file is followed, as always.
+	pre, err := os.Stat(file)
+	if err != nil {
+		return nil, usageError{"cannot read " + path}
+	}
+	if !pre.Mode().IsRegular() {
+		return nil, usageError{path + " is not a regular file"}
+	}
+	// The open does not wait either, in case a FIFO took the path after the look.
+	f, err := openNoBlock(file)
 	if err != nil {
 		return nil, usageError{"cannot read " + path}
 	}
 	defer f.Close()
 	// The handle that is read is the one that is described: the identity of
-	// the file is taken from it, not from a second look at the path.
+	// the file is taken from it, not from a second look at the path, and it
+	// must be the file that was looked at.
 	fi, err := f.Stat()
 	if err != nil {
 		return nil, usageError{"cannot read " + path}
 	}
 	if !fi.Mode().IsRegular() {
 		return nil, usageError{path + " is not a regular file"}
+	}
+	if !os.SameFile(pre, fi) {
+		return nil, usageError{"cannot read " + path}
 	}
 	data, err := io.ReadAll(io.LimitReader(f, sshImportMax+1))
 	if err != nil {
@@ -203,10 +229,16 @@ func (g *globals) openWithPassphrase(src *sshSource) error {
 			src.key = key
 			return nil
 		}
-		// Any failure to open an encrypted key counts as a wrong passphrase,
-		// not only x509.IncorrectPasswordError: a legacy PEM decrypted with a
-		// wrong passphrase has valid padding once in about 256 tries and then
-		// fails to parse with another error.
+		// A wrong passphrase is x509.IncorrectPasswordError (for an OpenSSH
+		// key, the check bytes differ). A legacy PEM (Proc-Type: ENCRYPTED)
+		// decrypted with a wrong passphrase has valid padding once in about
+		// 256 tries and then fails to parse with another error, so there any
+		// failure is a wrong try. For an OpenSSH key every other failure is the
+		// key's own (an option it cannot read, an unknown cipher): asking again
+		// cannot fix it.
+		if !errors.Is(perr, x509.IncorrectPasswordError) && !src.legacyPEM() {
+			return usageError{src.path + " holds an unsupported or damaged key"}
+		}
 	}
 	return usageError{msgWrongPass}
 }

@@ -45,3 +45,11 @@ func canUnlink(path string, fi os.FileInfo) bool {
 func stickyAllowsUnlink(sticky bool, euid, fileUID, dirUID uint32) bool {
 	return !sticky || euid == 0 || fileUID == euid || dirUID == euid
 }
+
+// openNoBlock opens path for reading without waiting for a peer: a FIFO that
+// took the place of a regular file after it was looked at opens at once (and is
+// then refused by the caller's look at the handle) instead of blocking until a
+// writer shows up.
+func openNoBlock(path string) (*os.File, error) {
+	return os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+}
