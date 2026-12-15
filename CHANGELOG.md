@@ -4,6 +4,10 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [1.15.0] - 2026-12-15
+
+SSH keys live in the vault and your agents use them without ever seeing them: `qbit-vault exec --ssh-agent NAME` (and `as: "ssh-agent"` for agents) lends a stored key to one command through a per-command SSH agent that only lists and signs, so the key never touches the disk. You manage keys in the global layer or per project with `ssh-import`, `ssh-list`, `ssh-export` (the private key always encrypted with a passphrase) and `ssh-rm`, every question in the usual dialogs, in English or Spanish. An agent can ask for a new key (`secret_request` with `generate`) or for one to be removed, and you decide in a dialog; it only ever receives the public key.
+
 ### Added
 
 - `exec --ssh-agent NAME` (repeatable, at most 8) and `as: "ssh-agent"` in `secret_exec` / `secret_exec_start` (capability row `ssh_agent: 1`, Linux and macOS): lend a stored SSH private key to one command through a per-command SSH agent. qbit-vault listens on `<home>/run/<random>/agent` (directory 0700, socket 0600), sets `SSH_AUTH_SOCK` for that child only and answers only *list* and *sign* from memory, so `ssh user@host`, `git` and `scp` work with no `-i` and no key file; add, remove, lock, unlock and extensions are refused. The socket is closed and removed when the command ends (exit, timeout, cancel, job stop).
