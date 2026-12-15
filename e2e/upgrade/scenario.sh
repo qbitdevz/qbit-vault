@@ -20,6 +20,15 @@
 #              the new one in ~/.local/bin and warns; its `sync` must repoint every
 #              registration to it and leave the old binary alone
 #   customhome the vault lives in a custom QBIT_VAULT_HOME for the whole run
+#   bare       the host directories exist but hold no config of the user's (a user
+#              who never configured them): qbit-vault creates every file, and
+#              uninstall must remove them again
+#   keychain   the master key is in the OS keychain (a D-Bus session with an
+#              unlocked gnome-keyring) instead of a passphrase
+#   nosync     the binary is swapped and `sync` is never run: nothing breaks,
+#              doctor says what to run, and `uninstall` with the new binary still
+#              removes what the old one wrote (the run ends there, after step 11
+#              and the leak scan)
 #
 # It installs FROM_VERSION from its GitHub release with that release's own
 # install.sh, builds a realistic user (passphrase vault, global and project
@@ -55,9 +64,12 @@ if [[ $MODE == moved ]]; then
 fi
 BARE=0
 [[ $MODE == bare ]] && BARE=1
+# `shadowed`: the directory of the old binary, first on PATH and read-only (stands for /usr/local/bin)
+SHADOW_NAME=rob
+SHADOW_DIR=$HOME/$SHADOW_NAME
 if [[ $MODE == shadowed ]]; then
-  BIN=$HOME/rob/qbit-vault
-  INSTALL_DIR=$HOME/rob
+  BIN=$SHADOW_DIR/qbit-vault
+  INSTALL_DIR=$SHADOW_DIR
 fi
 CUSTOM_HOME=0
 if [[ $MODE == customhome ]]; then
@@ -74,7 +86,7 @@ LOG=$WORK/captured.log
 : >"$LOG"
 export TERM=dumb PATH="$HOME/.local/bin:$HOME/go/bin:$PATH"
 # the old binary of the `shadowed` mode is first on PATH, as /usr/local/bin is
-[[ $MODE == shadowed ]] && export PATH="$HOME/rob:$PATH"
+[[ $MODE == shadowed ]] && export PATH="$SHADOW_DIR:$PATH"
 
 PASSES=0
 FAILS=0
@@ -88,11 +100,6 @@ fail() {
 note() { printf 'NOTE  %s\n' "$1"; }
 step() { printf '\n== %s\n' "$1"; }
 snippet() { printf '%s' "$1" | tr '\n' ' ' | cut -c1-500; }
-ok() { # ok DESC CMD...: pass when CMD exits 0
-  local d=$1
-  shift
-  if "$@" >/dev/null 2>&1; then pass "$d"; else fail "$d" "command failed: $*"; fi
-}
 eq() { if [[ "$2" == "$3" ]]; then pass "$1"; else fail "$1" "got [$(snippet "$2")], want [$(snippet "$3")]"; fi; }
 
 RC=0 OUT='' ERR=''
@@ -134,8 +141,14 @@ pty() {
   # ptyrun's own failures (a prompt that never showed, a timeout) name the prompt: say so where the run is read
   if [[ $RC -eq 124 || $RC -eq 125 ]]; then printf '      %s\n' "$(snippet "$ERR")"; fi
 }
-# has_flag CMD FLAG / has_cmd CMD: what this version of qbit-vault supports.
-has_cmd() { "$BIN" "$1" --help 2>&1 </dev/null | grep -q "^Usage:" && ! "$BIN" "$1" --help 2>&1 </dev/null | grep -q "^  qbit-vault \[command\]"; }
+# has_cmd CMD / has_flag CMD FLAG / has_scope SCOPE: what this version of qbit-vault supports.
+# A command that does not exist makes cobra print the ROOT help for it (usage line
+# "qbit-vault [command]"), while a real one prints its own "Usage:" block.
+has_cmd() {
+  local help
+  help=$("$BIN" "$1" --help 2>&1 </dev/null) || true
+  grep -q "^Usage:" <<<"$help" && ! grep -q "^  qbit-vault \[command\]" <<<"$help"
+}
 has_flag() { "$BIN" "$1" --help 2>&1 </dev/null | grep -qF -- "$2"; }
 has_scope() { "$BIN" grant --help 2>&1 </dev/null | grep -qF "$1"; }
 sha() { sha256sum "$1" | cut -d' ' -f1; }
@@ -709,7 +722,7 @@ EXTRA=$(comm -23 "$WORK/inv-up.txt" "$WORK/inv-fresh.txt" | grep -v -e '^\./usag
 MISSING=$(comm -13 "$WORK/inv-up.txt" "$WORK/inv-fresh.txt" | grep -v -e '^\./usage' -e '^\./grants.enc$' -e '^\./dumpguard.yaml$' -e '^\./keys/retired.enc$' || true)
 [[ -z $EXTRA ]] && pass "vault home: no file a fresh $TO install does not have" || fail "vault home: files a fresh $TO install does not have" "$(snippet "$EXTRA")"
 note "vault home: in a fresh install only (created on first use, not left over): $(snippet "${MISSING:-none}")"
-inventory "$HOME" | grep -v -e '^\./\.qbit-vault/' -e '^\./vaults/' -e '^\./proj' -e '^\./\.local/' -e '^\./go/' -e '^\./rob/' -e '^\./\.cache/' >"$WORK/inv-home-up.txt"
+inventory "$HOME" | grep -v -e '^\./\.qbit-vault/' -e '^\./vaults/' -e '^\./proj' -e '^\./\.local/' -e '^\./go/' -e "^\./$SHADOW_NAME/" -e '^\./\.cache/' >"$WORK/inv-home-up.txt"
 inventory "$FRESH_HOME" | grep -v -e '^\./\.qbit-vault/' -e '^\./vaults/' -e '^\./\.local/' >"$WORK/inv-home-fresh.txt"
 HX=$(diff "$WORK/inv-home-up.txt" "$WORK/inv-home-fresh.txt" || true)
 [[ -z $HX ]] && pass "HOME outside the vault: the same files as a fresh install (hosts, skills, configs)" || fail "HOME outside the vault: same files as a fresh install" "$(snippet "$HX")"

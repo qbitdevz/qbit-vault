@@ -22,7 +22,7 @@ Each script prints PASS or FAIL per check, ends with `N passed, M failed`, exits
 | `Dockerfile`, `compose.yaml` | Sync battery images (`client`) and the `hosts` image target |
 | `hosts/` | `compose.yaml` and `scenario.sh` of the hosts battery |
 | `install/` | `Dockerfile` and `scenario.sh` of the install battery |
-| `upgrade/` | `Dockerfile`, `scenario.sh` (the assertions), `ptyrun.py` (runs a release binary on a pseudo-terminal and types the answers) and `mcpsmoke.py` (starts a registered MCP entry and lists its tools) of the upgrade battery |
+| `upgrade/` | `Dockerfile`, `scenario.sh` (the assertions), `ptyrun.py` (runs a release binary on a pseudo-terminal and types each answer only after its prompt appears) and `mcpsmoke.py` (starts a registered MCP entry and lists its tools) of the upgrade battery |
 | `leakscan/` | Go tool that searches files for the `TESTSECRET_` fixtures in every modeled encoding |
 | `mcpclient/` | Small MCP client (official Go SDK) that drives `qbit-vault mcp` over stdio from a JSON script |
 | `proxy/` | TLS proxy that records every exchange and can replay an older response |
