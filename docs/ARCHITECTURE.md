@@ -10,6 +10,8 @@
 │                                  ├── set / rm / mv / edit / rename / alias    │
 │                                  │   unalias / reclassify / ssh-keygen /      │
 │                                  │   list / describe / import / export /      │
+│                                  │   ssh-import / ssh-list / ssh-export /     │
+│                                  │   ssh-rm                                   │
 │                                  │   relink / restore / rekey                 │
 │                                  │   lock / unlock / audit                    │
 │                                  ├── grant / revoke / grants                  │
@@ -147,6 +149,22 @@ user declines → refusal user_declined + cooldown
 ```
 
 Like grants, applying a `manage` action requires a prompt token that only the broker's own prompt backend issues, so a `manage` arriving without one (for example replayed over MCP) cannot apply anything.
+
+### Flow I — the agent asks the vault for an SSH key, uses it and proposes to remove it
+
+```
+model ──secret_request(name: SSH_DEPLOY, generate: "ssh-ed25519", reason)──▶ broker (no grant, no key yet)
+broker ──one dialog: "Pi asks to generate the SSH key SSH_DEPLOY (<layer>) for: …" + layer + scope choices──▶ user
+user yes → generate in memory (the ssh-keygen code) → one locked vault write: SSH_DEPLOY (secret) + SSH_DEPLOY_PUB (text)
+        → grant of the chosen scope → audit(ssh-keygen, by agent) → sync round
+            ◀── {"ok":true,"refs":[…],"grant":{…},"public_key":"ssh-ed25519 AAAA… SSH_DEPLOY@qbit-vault","fingerprint":"SHA256:…"}
+user declines/cancels → refusal user_declined + cooldown; nothing stored
+model ──secret_exec(command: "ssh deploy@host …", secrets:[{name:"K", from:"SSH_DEPLOY", as:"ssh-agent"}])──▶ per-command agent (L49)
+model ──secret_manage(remove, SSH_DEPLOY, layer, reason)──▶ confirm "… remove the SSH key SSH_DEPLOY (…) and its public key SSH_DEPLOY_PUB"
+user confirms → one locked write removes both and their grants
+```
+
+No step returns, writes or accepts private key material: the response of the generation carries the public line and its fingerprint only, the key is used from the memory of the qbit-vault process, and the user-only commands (`ssh-import`, `ssh-export`) have no MCP tool or broker op (THREAT_MODEL L47, L50 to L52).
 
 ### Flow F — user enters a secret manually
 
