@@ -4,7 +4,7 @@ Output "/work/out/cli.gif"
 Set Shell "bash"
 Set FontSize 17
 Set Width 1400
-Set Height 440
+Set Height 560
 Set Padding 14
 Set Framerate 20
 Set TypingSpeed 45ms
@@ -18,10 +18,12 @@ Show
 Type "# the agent sees names, never values" Enter
 Sleep 500ms
 Type "qbit-vault list" Enter
-Sleep 2500ms
-Type "clear" Enter
-Type "# a command that prints the token: the output comes back redacted" Enter
-Type "qbit-vault exec --secret OPENAI_API_KEY -- sh show-token.sh" Enter
 Sleep 3500ms
+Type "clear" Enter
+Type "# a command that prints the key: the output comes back redacted" Enter
+Type "qbit-vault exec --secret OPENAI_API_KEY -- sh show-token.sh" Enter
+Sleep 3s
+Type "clear" Enter
+Type "# is everything set up? read-only health report" Enter
 Type "qbit-vault doctor" Enter
 Sleep 4s
