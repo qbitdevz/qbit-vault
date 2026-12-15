@@ -342,7 +342,7 @@ func TestZenityArgv(t *testing.T) {
 		d    dialog
 		want []string
 	}{
-		{"secret", sd, []string{"--entry", "--hide-text", "--no-markup", "--width=480", "--title=QBit Vault", "--text=" + sd.plain(), "--ok-label=Save", "--cancel-label=Cancel"}},
+		{"secret", sd, []string{"--entry", "--hide-text", "--no-markup", "--width=480", "--title=QBit Vault", "--text=" + strings.ReplaceAll(sd.plain(), "_", "__"), "--ok-label=Save", "--cancel-label=Cancel"}},
 		{"choose", cd, []string{
 			"--list", "--radiolist", "--no-markup", "--width=480", "--title=QBit Vault", "--text=Which scope?",
 			"--column=Pick", "--column=Index", "--column=Option", "--hide-header", "--hide-column=2", "--print-column=2", "--ok-label=Continue", "--cancel-label=Cancel",

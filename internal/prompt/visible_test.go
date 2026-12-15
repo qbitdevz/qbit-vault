@@ -35,7 +35,7 @@ func TestSecretDialogVisibleText(t *testing.T) {
 
 func TestVisibleBuilders(t *testing.T) {
 	d := secretDialog(i18n.En, textReq)
-	if got := (zenityTool{}).build("/usr/bin/zenity", d).Args; !reflect.DeepEqual(got, []string{"--entry", "--no-markup", "--width=480", "--title=QBit Vault", "--text=" + d.plain(), "--ok-label=Save", "--cancel-label=Cancel"}) {
+	if got := (zenityTool{}).build("/usr/bin/zenity", d).Args; !reflect.DeepEqual(got, []string{"--entry", "--no-markup", "--width=480", "--title=QBit Vault", "--text=" + strings.ReplaceAll(d.plain(), "_", "__"), "--ok-label=Save", "--cancel-label=Cancel"}) {
 		t.Errorf("zenity: %q", got)
 	}
 	if got := (kdialogTool{}).build("kdialog", d).Args; !reflect.DeepEqual(got, []string{"--title", "QBit Vault", "--inputbox", richDialog(d)}) {
