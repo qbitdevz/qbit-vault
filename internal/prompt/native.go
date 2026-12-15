@@ -545,7 +545,8 @@ func execRunner(ctx context.Context, c command) (result, error) {
 	}
 	cmd.Stdin = bytes.NewReader(c.Stdin)
 	cmd.WaitDelay = 2 * time.Second
-	detach(cmd)
+	afterStart, release := detach(cmd)
+	defer release() // after the Wait of every path below
 	var errOut capWriter
 	if !c.NoStderr {
 		cmd.Stderr = &errOut
@@ -555,6 +556,11 @@ func execRunner(ctx context.Context, c command) (result, error) {
 		return result{}, err
 	}
 	if err := cmd.Start(); err != nil {
+		return result{}, err
+	}
+	if err := afterStart(); err != nil {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
 		return result{}, err
 	}
 	// The reading is its own goroutine so the call ends with the context
