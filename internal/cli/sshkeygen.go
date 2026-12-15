@@ -50,6 +50,19 @@ type sshPair struct {
 	fingerprint string
 }
 
+// records are the two vault records of the pair: NAME (the private key, kind
+// secret) and NAME_PUB (the public line, kind text), as ssh-keygen and a
+// generation requested by an agent store them.
+func (p sshPair) records(name, pubName string) [2]vault.NamedRecord {
+	return [2]vault.NamedRecord{
+		{Name: name, Record: vault.Record{Value: p.private, Kind: "secret", Description: sshKeyDesc}},
+		{Name: pubName, Record: vault.Record{Value: secret.New(pubName, []byte(p.public)), Kind: "text", Description: sshPublicDesc(name)}},
+	}
+}
+
+// sshPublicDesc is the description of NAME_PUB, the one ssh-rm looks for.
+func sshPublicDesc(name string) string { return "SSH public key of " + name }
+
 // checkSSHComment refuses a comment that would break the one-line public key
 // or the private key's comment field. The text is never echoed.
 func checkSSHComment(c string) error {
@@ -171,10 +184,7 @@ func newSSHKeygen(g *globals) *cobra.Command {
 				return err
 			}
 			defer pair.private.Wipe()
-			res, stepFailed, err := sshStore(s, layer, name, pubName, [2]vault.NamedRecord{
-				{Name: name, Record: vault.Record{Value: pair.private, Kind: "secret", Description: sshKeyDesc}},
-				{Name: pubName, Record: vault.Record{Value: secret.New(pubName, []byte(pair.public)), Kind: "text", Description: "SSH public key of " + name}},
-			}, force)
+			res, stepFailed, err := sshStore(s, layer, name, pubName, pair.records(name, pubName), force)
 			// The vault write is saved and only ending the old grants failed:
 			// the new key is real, so it is still audited and pushed, and the
 			// error says so. The old grants are inert (they are bound to the

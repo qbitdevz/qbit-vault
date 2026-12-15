@@ -16,15 +16,18 @@ func init() {
 		"opt.save_only":      "Save it, don't allow yet",
 
 		// Permission questions.
-		"q.allow":            "%[1]s wants to use %[2]s.\nWhy: %[3]s",
-		"q.allow_saved":      "%[1]s (%[2]s, already saved)",
-		"q.allow_now":        "Allow agents to use %[1]s (%[2]s) right away?",
-		"q.grant":            "Grant %[1]s (%[2]s) to %[3]s, scope %[4]s?",
-		"q.allow_tail":       "How long may the agent use it?",
-		"q.allow_now_tail":   "Allow agents to use it right away?",
-		"q.grant_tail":       "Grant it?",
-		"val.name_saved":     "%[1]s (already saved)",
-		"grant.this_project": "this project",
+		"q.allow":             "%[1]s wants to use %[2]s.\nWhy: %[3]s",
+		"q.allow_saved":       "%[1]s (%[2]s, already saved)",
+		"q.allow_now":         "Allow agents to use %[1]s (%[2]s) right away?",
+		"q.grant":             "Grant %[1]s (%[2]s) to %[3]s, scope %[4]s?",
+		"q.allow_tail":        "How long may the agent use it?",
+		"q.ssh_generate":      "%[1]s asks to generate the SSH key %[2]s (%[3]s) for: %[4]s",
+		"q.ssh_generate_tail": "How long may the agent use it? The private key stays in the vault; the agent only gets the public key.",
+		"row.ssh_key":         "SSH key",
+		"q.allow_now_tail":    "Allow agents to use it right away?",
+		"q.grant_tail":        "Grant it?",
+		"val.name_saved":      "%[1]s (already saved)",
+		"grant.this_project":  "this project",
 
 		// Where a secret lives.
 		"q.where_saved":     "Where should %[1]s be saved?",

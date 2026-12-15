@@ -152,6 +152,12 @@ func (b *cliBackend) Request(ctx context.Context, e broker.Envelope, r broker.Re
 			}
 		}
 	}()
+	// A generation of a name that is not stored is its own dialog (S10); a name
+	// that is stored is asked for like any stored name, so a request for it
+	// never makes a key.
+	if r.Generate != "" && len(fields) == 1 && !fields[0].exists {
+		return g.requestGenerate(e, r, s, fields[0], proj, inProject)
+	}
 	ask, err := g.backend()
 	if err != nil {
 		return broker.RequestResponse{}, refusal.New(refusal.Internal, "").WithMessage(msgNoPrompt)
