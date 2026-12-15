@@ -2,7 +2,7 @@
 
 Three tiers plus a leak battery that runs on every tier. **Built today:** Tier 1 (`go test ./...`, run in CI on Linux, macOS and Windows with `tools/leakgrep` over the verbose output; see § CI below), the Docker sync battery (`e2e/docker-test.sh`) and the Docker hosts battery (`e2e/hosts-test.sh`), the Docker install-from-scratch battery (`e2e/install-test.sh`), the leak battery and the conformance harness. **Planned:** the rest of Tier 2 as separate images (items marked *planned* below), Tier 3, a Pi end-to-end test with a real Pi and macOS/Windows e2e batteries. Package names below are the directories under `internal/`.
 
-## Tier 1 — unit (`go test ./...`, `pnpm test` in packages)
+## Tier 1 — unit (`go test ./...`, `npm test` in `packages/qbit-vault-pi`)
 
 | Package | Must cover |
 | --- | --- |
