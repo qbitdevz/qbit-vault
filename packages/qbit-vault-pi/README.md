@@ -12,6 +12,10 @@ A [Pi](https://pi.dev) / Gentle Shell extension for [QBit Vault](https://github.
 
 The agent keeps using QBit Vault through its MCP tools (`secret_request`, `secret_list`, `secret_exec`, `secret_manage`). This package does not replace them.
 
+## SSH keys
+
+SSH keys (QBit Vault 1.15.0) need nothing from this extension: a key is two ordinary vault entries, `NAME` and `NAME_PUB`. The agent asks for and uses one through the MCP tools (`secret_request` with `generate: "ssh-ed25519"`, `secret_exec` with `as: "ssh-agent"`), `/vault list` shows the entries like any other, and the output and write guard redacts a stored private key like any value. `ssh-keygen`, `ssh-import`, `ssh-export` and `ssh-rm` are user-only commands you run in your own terminal; there is no `/vault ssh-…` command. A private key pasted into the chat is offered for storage as an ordinary secret (no `NAME_PUB`); use `qbit-vault ssh-import NAME --file PATH` to store a key you already have as an SSH key.
+
 ## Requirements
 
 The `qbit-vault` binary on `PATH` (see the [QBit Vault install guide](https://github.com/qbitdevz/qbit-vault)), and a vault created with `qbit-vault init`.

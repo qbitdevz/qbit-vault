@@ -12,8 +12,9 @@
 │                                  │   list / describe / import / export /      │
 │                                  │   ssh-import / ssh-list / ssh-export /     │
 │                                  │   ssh-rm                                   │
-│                                  │   relink / restore / rekey                 │
-│                                  │   lock / unlock / audit                    │
+│                                  │   relink / accept-origin / restore / rekey │
+│                                  │   revert / lock / unlock / audit           │
+│                                  ├── version / session-id / update / tui      │
 │                                  ├── grant / revoke / grants                  │
 │                                  ├── exec                                     │
 │                                  ├── prompt   (native capture, internal use)  │
@@ -27,12 +28,14 @@
 │  internal/vault       envelope, layers (global/project), resolve, atomic write│
 │  internal/keychain    go-keyring backend + passphrase/Argon2id fallback       │
 │  internal/grants      grant model, TTL, scope + layer match, prompt tokens    │
-│  internal/runner      child runner: env build/scrub, shell, tree kill, caps   │
+│  internal/runner      child runner: env build/scrub, shell, tree kill, caps,  │
+│                       secret files, the per-command SSH agent (sshagent.go)   │
 │  internal/dumpguard   dump-command guard (data file), wrapper/segment parser  │
 │  internal/redact      streaming multi-encoding replacer                       │
 │  internal/prompt      tty / osascript / powershell / zenity / kdialog / helper│
 │  internal/audit       hash-chained JSONL                                      │
 │  internal/minisign    Minisign ED verifier + pinned release key (embedded)    │
+│  internal/selfupdate  `update`: release lookup, SHA-256 and Minisign checks   │
 │  (tools/release-sign: release signer, not in the binary)                      │
 │  internal/mcp         stdio MCP server over the broker, and the in-memory job │
 │                       registry behind secret_exec_start/status/stop (jobs.go) │
@@ -42,19 +45,20 @@
 │  internal/filemerge   snapshot + atomic JSON/TOML merge                       │
 │  internal/doctor      read-only report                                        │
 │  internal/tui         Bubble Tea app: Backend interface (metadata only);      │
-│                       the cli-side adapter runs the real commands in-process │
+│                       the cli-side adapter runs the real commands in-process  │
 │  internal/merge       pure three-way per-record merge (hlc, tombstones)       │
 │  internal/remote      sync client: keys, pairing, envelopes, rounds, anchors  │
 │  (also: envelope, secret, refusal, exitcode, perm, lockfile, dotenv,          │
 │   exportfile, server, conformance)                                            │
 └───────────────────────────────────────────────────────────────────────────────┘
-          ▲ MCP stdio                          ▲ CLI (--json) — planned
+          ▲ MCP stdio                          ▲ CLI (--json)
           │                                    │
 ┌─────────┴───────────────────────────────┐   ┌┴────────────────────────────────┐
 │ Claude Code / Codex / Pi (MCP)          │   │ packages/qbit-vault-pi (built,  │
 │ tools: secret_request, secret_list,     │   │ git tag): /vault commands,      │
-│        secret_exec, secret_manage       │   │ footer status, paste guard,     │
-│ hooks: Claude Code, Codex (Pi: the      │   │ output and write guard          │
+│        secret_exec, secret_manage,      │   │ footer status, paste guard,     │
+│        secret_check, secret_exec_*      │   │ output and write guard          │
+│ hooks: Claude Code, Codex (Pi: the      │   │                                 │
 │        extension)                       │   │                                 │
 └─────────────────────────────────────────┘   └─────────────────────────────────┘
 ```
@@ -297,6 +301,8 @@ audit.head       hash of the newest audit record (a missing head next to 2+ reco
 bindings.yaml    planned: implicit bindings (user-editable; not created or read yet)
 dumpguard.yaml   optional: extra refused command patterns (the defaults are compiled in; never created)
 config.yaml      planned: ttl defaults, prompt backend override, update check opt-out (no loader yet; not created)
+usage.enc        last use of each record on this device (AEAD, never synced)
+run/             only while a command runs: secret files and the SSH agent socket (0700 directories, STORAGE.md § Run directory)
 backups/<ts>/    encrypted vault snapshots and agent-config snapshots
 state.json       installed hosts, versions, registration receipts (for sync/uninstall), device id, remote state
 remote/          device.enc, base.enc (only when the vault syncs)
