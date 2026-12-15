@@ -4,6 +4,10 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [1.14.1] - 2026-12-15
+
+On Windows a dialog's child process no longer outlives the timeout or a cancel, and a cancel that lands while a dialog starts is reported as the cancel or the timeout, not as a dialog failure (issue #129).
+
 ### Changed
 
 - Internal, no behavior change: the prompt helper walk keeps its rule about `.` (and a trailing `/`) in one function, `internal/prompt` comments say their reason instead of citing work-log labels, and the prompt helper follow-up tests are split by what they cover; every verdict of the walk is unchanged (issue #129).
