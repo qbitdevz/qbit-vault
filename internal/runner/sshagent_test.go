@@ -72,11 +72,23 @@ func agentSpec(t *testing.T, home string, keys map[string]secret.Secret) Spec {
 	return Spec{Command: self(t), SSHAgent: keys, Home: home, Redactor: redactorFor(t, list...), Timeout: time.Minute}
 }
 
+// shortHome is a fresh vault home whose agent socket path fits a unix socket
+// address: a short fixed base (/tmp), because $TMPDIR is long on macOS (more
+// than 103 bytes once <home>/run/<32 hex>/agent is added). The test is skipped
+// where even that does not fit.
 func shortHome(t *testing.T) string {
 	t.Helper()
-	d, err := os.MkdirTemp("", "qbv")
+	base := "/tmp"
+	if runtime.GOOS == "windows" {
+		base = ""
+	}
+	d, err := os.MkdirTemp(base, "qbv")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if err := CheckSSHSocketPath(d); err != nil && runtime.GOOS != "windows" {
+		_ = os.RemoveAll(d)
+		t.Skipf("no short directory for a socket here: %v", err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(d) })
 	return d
@@ -189,11 +201,15 @@ func TestSSHAgentInheritedSockUntouchedWithoutKeys(t *testing.T) {
 	home := shortHome(t)
 	helper(t, "env", "SSH_AUTH_SOCK")
 	t.Setenv("SSH_AUTH_SOCK", "/inherited/agent.sock")
-	res, err := Run(context.Background(), spec(t, map[string]secret.Secret{"QBV_A": secret.New("A", []byte(fixture))}))
+	// The home is passed to Run, so a run directory would be made in it if the
+	// run created one for no key.
+	sp := spec(t, map[string]secret.Secret{"QBV_A": secret.New("A", []byte(fixture))})
+	sp.Home = home
+	res, err := Run(context.Background(), sp)
 	if err != nil || !strings.Contains(res.Stdout, "SSH_AUTH_SOCK=/inherited/agent.sock") {
 		t.Fatalf("err=%v out=%q", err, res.Stdout)
 	}
-	if _, err := os.Stat(filepath.Join(home, "run")); err == nil {
+	if _, err := os.Stat(filepath.Join(home, RunSubdir)); err == nil {
 		t.Fatal("a run directory exists with no keys")
 	}
 }
@@ -513,7 +529,7 @@ func TestSSHAgentWireProtocol(t *testing.T) {
 	exchange := func(in []byte) (reply []byte, closed bool) {
 		cli, srv := net.Pipe()
 		done := make(chan struct{})
-		go func() { serveConn(kr, srv); _ = srv.Close(); close(done) }()
+		go func() { serveConn(kr, srv, nil); _ = srv.Close(); close(done) }()
 		_ = cli.SetDeadline(time.Now().Add(5 * time.Second))
 		_, _ = cli.Write(in)
 		var hdr [4]byte

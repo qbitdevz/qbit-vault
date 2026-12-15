@@ -19,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -36,7 +37,8 @@ import (
 // closed, the parsed keys are wiped and the run directory is removed.
 
 // MaxSSHAgentKeys is the most keys one command may lend, the same cap as
-// secret files.
+// secret files; it is the one definition of "8 keys" (the CLI and the broker
+// take it from here).
 const MaxSSHAgentKeys = MaxFiles
 
 // MaxSSHSocketPath is the longest socket path accepted: sockaddr_un has 104
@@ -52,11 +54,24 @@ const (
 	maxAgentConns = 32
 )
 
-// agentIdleTimeout is how long a connection may stay without a complete
-// request (or without being read from) before the agent closes it, so a
-// client that holds connections open cannot keep every slot for the whole run.
-// Each request restarts it. Tests shorten it.
-var agentIdleTimeout = 60 * time.Second
+// Connections of the agent. A client may hold a connection for the whole run
+// (ssh -A, a tool that dials SSH_AUTH_SOCK once and signs minutes apart), so a
+// quiet connection is never closed while a slot is free. Only when every slot
+// is taken does a new connection evict the one idle the longest, and only if
+// it has been idle for more than agentEvictIdle; otherwise the new one is
+// turned away. A client that does not read its answer is cut off after
+// agentWriteTimeout. Tests shorten the two.
+var (
+	agentWriteTimeout = 60 * time.Second
+	agentEvictIdle    = 5 * time.Second
+)
+
+// Accept failures that pass (no file descriptors left, a connection reset
+// before it was accepted) are retried after a pause that doubles up to this.
+const (
+	acceptBackoffMin = 5 * time.Millisecond
+	acceptBackoffMax = time.Second
+)
 
 // Typed failures of the SSH agent. None contains a path or a value.
 var (
@@ -373,22 +388,22 @@ func appendString(b, s []byte) []byte {
 }
 
 // deadliner is what a network connection offers and a test pipe may not.
-type deadliner interface{ SetDeadline(time.Time) error }
+type deadliner interface{ SetWriteDeadline(time.Time) error }
 
-// serveConn answers requests on c until it fails, is closed, or sits idle: a
-// whole request must arrive within agentIdleTimeout of the end of the previous
-// answer, and an answer must be taken within the same time, so a client that
-// holds a connection open (or sends half a request, or never reads) is cut off.
-func serveConn(kr *sshKeyring, c io.ReadWriter) {
+// serveConn answers requests on c until it fails or is closed. A read waits
+// for as long as the client likes (see agentWriteTimeout); an answer must be
+// taken within agentWriteTimeout, so a client that never reads is cut off.
+// active, when not nil, is called after each complete request and each answer:
+// it is how the agent knows which connection has been idle the longest.
+func serveConn(kr *sshKeyring, c io.ReadWriter, active func()) {
 	dl, _ := c.(deadliner)
-	arm := func() {
-		if dl != nil {
-			_ = dl.SetDeadline(time.Now().Add(agentIdleTimeout))
+	touch := func() {
+		if active != nil {
+			active()
 		}
 	}
 	var hdr [4]byte
 	for {
-		arm()
 		if _, err := io.ReadFull(c, hdr[:]); err != nil {
 			return
 		}
@@ -400,26 +415,41 @@ func serveConn(kr *sshKeyring, c io.ReadWriter) {
 		if _, err := io.ReadFull(c, req); err != nil {
 			return
 		}
+		touch()
 		rep := kr.handle(req)
-		arm()
+		if dl != nil {
+			_ = dl.SetWriteDeadline(time.Now().Add(agentWriteTimeout))
+		}
 		if _, err := c.Write(binary.BigEndian.AppendUint32(nil, uint32(len(rep)))); err != nil {
 			return
 		}
 		if _, err := c.Write(rep); err != nil {
 			return
 		}
+		touch()
 	}
 }
+
+// agentConn is one client connection and when it last did something.
+type agentConn struct {
+	c    net.Conn
+	last atomic.Int64 // unix nanoseconds of the last request, answer or accept
+}
+
+func (c *agentConn) touch() { c.last.Store(time.Now().UnixNano()) }
 
 // sshAgent serves a keyring on a unix socket.
 type sshAgent struct {
 	ln   net.Listener
 	kr   *sshKeyring
 	path string
+	done chan struct{} // closed by stop: ends a pause in the accept loop
+	once sync.Once
 
 	mu     sync.Mutex
-	conns  map[net.Conn]struct{}
+	conns  map[*agentConn]struct{}
 	closed bool
+	failed bool // the accept loop gave up on an error that does not pass
 	wg     sync.WaitGroup
 }
 
@@ -437,37 +467,112 @@ func startSSHAgent(dir string, kr *sshKeyring) (*sshAgent, error) {
 		_ = ln.Close()
 		return nil, ErrSSHAgent
 	}
-	a := &sshAgent{ln: ln, kr: kr, path: path, conns: map[net.Conn]struct{}{}}
-	a.wg.Add(1)
-	go a.accept()
-	return a, nil
+	return serveAgent(ln, path, kr), nil
 }
 
+// serveAgent starts the accept loop on ln.
+func serveAgent(ln net.Listener, path string, kr *sshKeyring) *sshAgent {
+	a := &sshAgent{ln: ln, kr: kr, path: path, done: make(chan struct{}), conns: map[*agentConn]struct{}{}}
+	a.wg.Add(1)
+	go a.accept()
+	return a
+}
+
+// passingAcceptError reports whether an Accept failure is one that goes away:
+// out of file descriptors or buffers, a connection reset before it was
+// accepted, a timeout.
+func passingAcceptError(err error) bool {
+	var ne net.Error
+	if errors.As(err, &ne) && ne.Timeout() {
+		return true
+	}
+	for _, e := range []error{syscall.EMFILE, syscall.ENFILE, syscall.ENOBUFS, syscall.ENOMEM, syscall.ECONNABORTED} {
+		if errors.Is(err, e) {
+			return true
+		}
+	}
+	return false
+}
+
+// accept takes connections until the listener is closed. A failure that
+// passes is retried after a pause; any other ends the loop, and the run goes on
+// without new connections (failed says so, and the audit record of the exec
+// notes it).
 func (a *sshAgent) accept() {
 	defer a.wg.Done()
+	var pause time.Duration
 	for {
 		c, err := a.ln.Accept()
 		if err != nil {
-			return
+			if errors.Is(err, net.ErrClosed) {
+				return
+			}
+			if !passingAcceptError(err) {
+				a.mu.Lock()
+				a.failed = !a.closed
+				a.mu.Unlock()
+				return
+			}
+			pause = min(max(2*pause, acceptBackoffMin), acceptBackoffMax)
+			select {
+			case <-time.After(pause):
+				continue
+			case <-a.done:
+				return
+			}
 		}
-		a.mu.Lock()
-		if a.closed || len(a.conns) >= maxAgentConns {
-			a.mu.Unlock()
+		pause = 0
+		ac := a.admit(c)
+		if ac == nil {
 			_ = c.Close()
 			continue
 		}
-		a.conns[c] = struct{}{}
 		a.wg.Add(1)
-		a.mu.Unlock()
 		go func() {
 			defer a.wg.Done()
-			serveConn(a.kr, c)
+			serveConn(a.kr, c, ac.touch)
 			a.mu.Lock()
-			delete(a.conns, c)
+			delete(a.conns, ac)
 			a.mu.Unlock()
 			_ = c.Close()
 		}()
 	}
+}
+
+// admit registers a new connection, or returns nil when it must be turned
+// away: the agent is stopping, or every slot is taken and none has been idle
+// for more than agentEvictIdle. With every slot taken, the connection idle the
+// longest is closed to make room.
+func (a *sshAgent) admit(c net.Conn) *agentConn {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.closed {
+		return nil
+	}
+	if len(a.conns) >= maxAgentConns {
+		var victim *agentConn
+		for k := range a.conns {
+			if victim == nil || k.last.Load() < victim.last.Load() {
+				victim = k
+			}
+		}
+		if victim == nil || time.Since(time.Unix(0, victim.last.Load())) <= agentEvictIdle {
+			return nil
+		}
+		delete(a.conns, victim)
+		_ = victim.c.Close()
+	}
+	ac := &agentConn{c: c}
+	ac.touch()
+	a.conns[ac] = struct{}{}
+	return ac
+}
+
+// acceptFailed reports whether the accept loop gave up before stop.
+func (a *sshAgent) acceptFailed() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.failed
 }
 
 // stop closes the listener and every connection, waits for the serving
@@ -476,10 +581,11 @@ func (a *sshAgent) accept() {
 func (a *sshAgent) stop() int {
 	a.mu.Lock()
 	a.closed = true
-	for c := range a.conns {
-		_ = c.Close()
+	for k := range a.conns {
+		_ = k.c.Close()
 	}
 	a.mu.Unlock()
+	a.once.Do(func() { close(a.done) })
 	_ = a.ln.Close()
 	a.wg.Wait()
 	a.kr.Wipe()
