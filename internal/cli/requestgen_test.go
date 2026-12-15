@@ -1,6 +1,9 @@
 package cli
 
 import (
+	"encoding/json"
+	"slices"
+	"sort"
 	"strings"
 	"testing"
 
@@ -73,8 +76,14 @@ func TestRequestGenerateApproved(t *testing.T) {
 	if m["fingerprint"] != ssh.FingerprintSHA256(pub) {
 		t.Fatalf("fingerprint %v, want %s", m["fingerprint"], ssh.FingerprintSHA256(pub))
 	}
-	if len(m) != 7 {
-		t.Fatalf("unexpected fields in %s", out)
+	// Exactly these fields, and nothing that could carry the private key.
+	gotFields := make([]string, 0, len(m))
+	for k := range m {
+		gotFields = append(gotFields, k)
+	}
+	sort.Strings(gotFields)
+	if want := []string{"fingerprint", "grant", "layer", "ok", "public_key", "ref", "refs"}; !slices.Equal(gotFields, want) {
+		t.Fatalf("fields = %v, want %v (%s)", gotFields, want, out)
 	}
 
 	// One dialog: the generation request with the usual scope choices.
@@ -101,10 +110,19 @@ func TestRequestGenerateApproved(t *testing.T) {
 		keys[0].PublicName == nil || *keys[0].PublicName != genKey+"_PUB" || keys[0].Layer != "global" {
 		t.Fatalf("ssh-list: %+v", keys)
 	}
+	var listed struct {
+		Secrets []struct{ Name, Layer, Kind string }
+	}
 	all := w.mustRun("", "--json", "list", "--layer", "all")
-	if !strings.Contains(all, `"name":"`+genKey+`_PUB","layer":"global","overrides_global":false,"kind":"text"`) &&
-		!strings.Contains(all, `"kind":"text"`) {
-		t.Fatalf("the public key is not stored as text: %s", all)
+	if err := json.Unmarshal([]byte(all), &listed); err != nil {
+		t.Fatal(err)
+	}
+	kinds := map[string]string{}
+	for _, e := range listed.Secrets {
+		kinds[e.Layer+":"+e.Name] = e.Kind
+	}
+	if kinds["global:"+genKey] != "secret" || kinds["global:"+genKey+"_PUB"] != "text" {
+		t.Fatalf("kinds = %v, want the key a secret and its public line text", kinds)
 	}
 
 	// The grant the user chose is stored for this session.
@@ -253,8 +271,12 @@ func TestRequestGenerateOfAStoredNameOnlyGrants(t *testing.T) {
 			if beforePub != "" && w.value(genKey+"_PUB") != beforePub {
 				t.Fatal("the stored public key changed")
 			}
-			if n := len(w.auditEvents(audit.EventSSHKeygen)); name == "an SSH key" && n != 1 || name != "an SSH key" && n != 0 {
-				t.Fatalf("%d ssh-keygen records", n)
+			wantKeygen := 0 // the one made when the SSH key was set up, not by this request
+			if name == "an SSH key" {
+				wantKeygen = 1
+			}
+			if n := len(w.auditEvents(audit.EventSSHKeygen)); n != wantKeygen {
+				t.Fatalf("%d ssh-keygen records, want %d", n, wantKeygen)
 			}
 		})
 	}

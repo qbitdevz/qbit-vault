@@ -32,6 +32,7 @@ func init() {
 		"row.note":          "Aviso",
 		"row.value":         "Valor",
 		"row.scope":         "Alcance",
+		"row.ssh_key":       "Llave SSH",
 		"val.all_projects":  "todos los proyectos",
 		"val.project":       "proyecto %[1]s",
 		"val.not_asked":     "%[1]s (no se vuelven a pedir)",

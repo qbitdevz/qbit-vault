@@ -569,7 +569,8 @@ func requestRequest(m fields) (RequestRequest, error) {
 	if _, ok := m["generate"]; ok {
 		// Only for one name, and only the algorithm the vault makes; NAME_PUB
 		// must be a valid name too.
-		if str(m, "generate", &r.Generate) != nil || r.Generate != GenerateSSHEd25519 || !r.Single {
+		err := str(m, "generate", &r.Generate)
+		if err != nil || r.Generate != GenerateSSHEd25519 || !r.Single {
 			return r, invalid("generate")
 		}
 		if !nameRE.MatchString(r.Fields[0].Name + "_PUB") {
