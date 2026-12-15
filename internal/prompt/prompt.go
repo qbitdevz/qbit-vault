@@ -109,7 +109,7 @@ type SecretRequest struct {
 // not type the wrong secret.
 type PassphraseRequest struct {
 	// ID names one of qbit-vault's own passphrases ("vault", "export",
-	// "import"): its heading, label and second entry then come from the
+	// "import", "sshkey"): its heading, label and second entry then come from the
 	// catalogue in the dialog's language, and the three fields below hold the
 	// English text of the same.
 	ID string
@@ -125,6 +125,9 @@ type PassphraseRequest struct {
 	// start the command (an agent call that finds the vault locked). It is
 	// shown above the entry and never holds a value.
 	Reason string
+	// Subject is what the passphrase opens, for the ID that names it: the file
+	// of an SSH key ("sshkey"). Shown as given, never a value.
+	Subject string
 	// Who and Needed let the dialog show the same facts as two rows instead
 	// of the Reason sentence: who asks and the credential names the call needs
 	// (already validated names, never a value). Needed empty means no
@@ -141,6 +144,13 @@ var (
 	// ImportPassphrase opens an export file.
 	ImportPassphrase = PassphraseRequest{ID: "import", Heading: "Export passphrase", Label: "Passphrase of the export file"}
 )
+
+// SSHKeyPassphrase asks the passphrase of the SSH key file path, which
+// ssh-import opens. Its texts come from the catalogue, so the dialog is in the
+// dialog language like the other passphrases; the fields hold the English text.
+func SSHKeyPassphrase(path string) PassphraseRequest {
+	return PassphraseRequest{ID: "sshkey", Heading: "SSH key passphrase", Label: "Passphrase of the SSH key " + path, Subject: path}
+}
 
 // Twice is r asked twice.
 func (r PassphraseRequest) Twice() PassphraseRequest {
@@ -163,6 +173,8 @@ func (r PassphraseRequest) texts(loc i18n.Locale) (heading, label, again string)
 		return loc.T("pass.export.heading"), loc.T("pass.export.label"), loc.T("pass.export.again")
 	case "import":
 		return loc.T("pass.import.heading"), loc.T("pass.import.label"), loc.T("pass.again")
+	case "sshkey":
+		return loc.T("pass.sshkey.heading"), loc.T("pass.sshkey.label", r.Subject), loc.T("pass.again")
 	}
 	heading, label, again = r.Heading, r.Label, r.Again
 	if again == "" {

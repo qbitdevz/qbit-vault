@@ -25,7 +25,7 @@ import (
 
 const (
 	siPass     = "correct horse battery"
-	siRetry    = "wrong passphrase; try again"
+	siRetry    = "Wrong passphrase. Try again."
 	siLabelFmt = "Passphrase of the SSH key %s"
 )
 

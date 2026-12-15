@@ -211,3 +211,37 @@ func TestTFormatsArguments(t *testing.T) {
 		t.Errorf("es: %q", got)
 	}
 }
+
+// Every dialog text the SSH key work adds (odd/tasks/ssh-keys.md: ssh-import,
+// ssh-export, ssh-rm, the generation an agent asks for and the removal of a
+// key it proposes) reads in Spanish, translated and not left in English, with
+// the names, layers and paths it is given in the same place.
+func TestSSHDialogsAreTranslated(t *testing.T) {
+	cases := []struct {
+		id   string
+		args []any
+		en   string
+		es   string
+	}{
+		{"q.ssh_replace", []any{"K", "global"}, "Replace the SSH key K in global? The old key stops working where it was installed.", "¿Reemplazar la llave SSH K en global? La llave anterior deja de funcionar donde estaba instalada."},
+		{"q.ssh_remove_source", []any{"/a/key"}, "Remove the original file /a/key? The key now lives only in the vault.", "¿Eliminar el archivo original /a/key? La llave ahora vive solo en la bóveda."},
+		{"q.ssh_rm", []any{"K", "global", "K_PUB"}, "Remove the SSH key K (global) and its public key K_PUB? Servers that trust this key will stop accepting it.", "¿Eliminar la llave SSH K (global) y su llave pública K_PUB? Los servidores que confían en esta llave dejarán de aceptarla."},
+		{"q.ssh_rm_alone", []any{"K", "global"}, "Remove the SSH key K (global)? Servers that trust this key will stop accepting it.", "¿Eliminar la llave SSH K (global)? Los servidores que confían en esta llave dejarán de aceptarla."},
+		{"q.ssh_export", []any{"K", "global", "/o/k"}, "Export the private SSH key K (global) to /o/k? Anyone with this file and its passphrase can use the key.", "¿Exportar la llave SSH privada K (global) a /o/k? Cualquiera con este archivo y su frase de contraseña puede usar la llave."},
+		{"q.ssh_generate", []any{"Pi", "K", "all projects", "deploy it"}, "Pi asks to generate the SSH key K (all projects) for: deploy it", "Pi pide generar la llave SSH K (all projects) para: deploy it"},
+		{"q.ssh_generate_tail", nil, "How long may the agent use it? The private key stays in the vault; the agent only gets the public key.", "¿Por cuánto tiempo puede usarla el agente? La llave privada se queda en la bóveda; el agente solo recibe la llave pública."},
+		{"row.ssh_key", nil, "SSH key", "Llave SSH"},
+		{"what.remove_ssh", []any{"K", "all projects", "K_PUB"}, "remove the SSH key K (all projects) and its public key K_PUB", "eliminar la llave SSH K (all projects) y su llave pública K_PUB"},
+		{"pass.sshkey.heading", nil, "SSH key passphrase", "Frase de contraseña de la llave SSH"},
+		{"pass.sshkey.label", []any{"/a/key"}, "Passphrase of the SSH key /a/key", "Frase de contraseña de la llave SSH /a/key"},
+		{"pass.sshkey.retry", nil, "Wrong passphrase. Try again.", "Frase de contraseña incorrecta. Inténtalo de nuevo."},
+	}
+	for _, c := range cases {
+		if got := En.T(c.id, c.args...); got != c.en {
+			t.Errorf("en %s = %q, want %q", c.id, got, c.en)
+		}
+		if got := Es.T(c.id, c.args...); got != c.es {
+			t.Errorf("es %s = %q, want %q", c.id, got, c.es)
+		}
+	}
+}

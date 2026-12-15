@@ -77,6 +77,9 @@ func init() {
 		"pass.export.again":         "Type the export passphrase again",
 		"pass.import.heading":       "Export passphrase",
 		"pass.import.label":         "Passphrase of the export file",
+		"pass.sshkey.heading":       "SSH key passphrase",
+		"pass.sshkey.label":         "Passphrase of the SSH key %[1]s",
+		"pass.sshkey.retry":         "Wrong passphrase. Try again.",
 
 		// The terminal backend.
 		"tty.request_title": "QBit Vault: secret request",

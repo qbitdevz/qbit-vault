@@ -31,7 +31,6 @@ const (
 	// sshPassTries is how many passphrases are tried before refusing.
 	sshPassTries  = 3
 	msgWrongPass  = "wrong passphrase"
-	msgWrongRetry = "wrong passphrase; try again"
 	sshMinRSABits = 2048
 	msgReencode   = "could not re-encode the SSH key"
 )
@@ -147,10 +146,10 @@ func (g *globals) openWithPassphrase(src *sshSource) error {
 	if err != nil {
 		return promptFail(err, "")
 	}
-	req := prompt.PassphraseRequest{Heading: "SSH key passphrase", Label: "Passphrase of the SSH key " + src.path}
+	req := prompt.SSHKeyPassphrase(src.path)
 	for try := 0; try < sshPassTries; try++ {
 		if try > 0 {
-			req.Reason = msgWrongRetry
+			req.Reason = g.loc().T("pass.sshkey.retry")
 		}
 		pass, err := ask.Passphrase(req)
 		if err != nil {
