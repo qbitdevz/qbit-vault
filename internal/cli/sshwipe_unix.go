@@ -31,12 +31,18 @@ func canUnlink(path string, fi os.FileInfo) bool {
 	if err != nil {
 		return false
 	}
+	if di.Mode()&os.ModeSticky == 0 {
+		// The directory's own permissions are all that counts; nothing below
+		// is needed, so a platform whose FileInfo has no Stat_t is not
+		// refused for it.
+		return true
+	}
 	fst, ok1 := fi.Sys().(*syscall.Stat_t)
 	dst, ok2 := di.Sys().(*syscall.Stat_t)
 	if !ok1 || !ok2 {
-		return false
+		return false // sticky, and the owners cannot be read: do not guess
 	}
-	return stickyAllowsUnlink(di.Mode()&os.ModeSticky != 0, uint32(os.Geteuid()), fst.Uid, dst.Uid)
+	return stickyAllowsUnlink(true, uint32(os.Geteuid()), fst.Uid, dst.Uid)
 }
 
 // stickyAllowsUnlink is the sticky-directory rule: in a directory with the
