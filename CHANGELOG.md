@@ -4,6 +4,10 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Added
+
+- `exec --ssh-agent NAME` (repeatable, at most 8) and `as: "ssh-agent"` in `secret_exec` / `secret_exec_start` (capability row `ssh_agent: 1`, Linux and macOS): lend a stored SSH private key to one command through a per-command SSH agent. qbit-vault listens on `<home>/run/<random>/agent` (directory 0700, socket 0600), sets `SSH_AUTH_SOCK` for that child only and answers only *list* and *sign* from memory, so `ssh user@host`, `git` and `scp` work with no `-i` and no key file; add, remove, lock, unlock and extensions are refused. The socket is closed and removed when the command ends (exit, timeout, cancel, job stop). Grants, `sensitive` once grants, `binaries`, redaction and audit work as for any secret; the audit says `as: "ssh-agent"` and the finished record counts `signatures`. A value that is not an SSH private key is refused as `NAME is not an SSH private key`, a vault home whose socket path would exceed 103 bytes as `the vault home path is too long for an SSH agent socket`, and on Windows the flag is a usage error (`ssh-agent is supported on Linux and macOS; use --secret-file`). The agent skill now prefers it for SSH. THREAT_MODEL L49 states the residual risk: any process of the same user can ask the socket for signatures while the command runs.
+
 ## [1.14.1] - 2026-12-15
 
 On Windows a dialog's child process no longer outlives the timeout or a cancel, and a cancel that lands while a dialog starts is reported as the cancel or the timeout, not as a dialog failure (issue #129).

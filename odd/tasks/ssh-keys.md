@@ -55,7 +55,7 @@ a temporary key file on disk; an agent should ask for an SSH key exactly as it a
 
 ## Tasks
 
-- T1. S5 (agent mode) + S6/S7 for `exec`/skill. Risk: item 2. Commit: pending.
+- T1. S5 (agent mode) + S6/S7 for `exec`/skill. Risk: item 2. Commit: pending (built and verified in L7; the worker does not commit).
 - T2. S1, S2, S3, S4 (import, list, export) + S6 for them. Risk: item 2. Commit: pending.
 - T3. S8 docs completion, full suite, PRs. Commit: pending.
 
@@ -73,3 +73,37 @@ a temporary key file on disk; an agent should ask for an SSH key exactly as it a
   spec (internal/cli/exec.go:647), `as` validated in internal/broker/broker.go:379, schema enum in
   contracts/secrets-broker/v1/secrets-broker.v1.schema.json:208,249, run dir layout internal/runner/runfiles.go,
   golang.org/x/crypto v0.58.0 has ssh/agent.
+- L7. T1 built in the worktree `/tmp/qbv-ssh-agent` (branch `feat/ssh-agent`), worker run. Covers S5 (agent mode: runner,
+  contract, CLI, MCP, audit), S6 (`exec --ssh-agent` passes the pre-bash hook; the deny of `ssh-import`/`ssh-export` and the
+  allow of `ssh-list` are T2's), S7 (SKILL.md) and the agent parts of S8 (CLI.md, CONTRACT.md § SSH agent, STORAGE.md,
+  THREAT_MODEL L49 and the R26 note, PRD R-EXEC-10, AGENT_INTEGRATIONS, TESTING leak battery, NAMING, CHANGELOG); S1 needs
+  nothing here (an agent key resolves like any secret). Not covered: S2-S4 (T2), README.md (outside the allowed surface;
+  its SSH row still shows only `--secret-file`).
+  Design: `runner.Spec.SSHAgent` (vault name to value) shares the run directory of secret files (`newRunDir`, then
+  `writeFiles`, then the agent), so one `<home>/run/<32 hex>/` holds `0..n` and `agent`; `internal/runner/sshagent.go`
+  parses with `ssh.ParseRawPrivateKey` (a passphrase-protected key or a public line is `NotSSHKeyError`), keeps a restricted
+  keyring (list, sign, rsa-sha2 flags; everything else fails) and serves the wire itself instead of `agent.ServeAgent`, which
+  logs failures through the process-wide logger (stderr) and parses add-key requests the agent never serves; on end it closes
+  the listener and the connections, waits for the handlers, zeroes the parsed keys (`wipeKey`, best effort for RSA) and the
+  directory is removed by the same cleanup as files. The key check (`runner.CheckSSHKey`) and the socket-path check
+  (`CheckSSHSocketPath`) run in `prepareExec` before the once grants are claimed. Capability `ssh_agent: 1` comes from
+  `Info.SSHAgent` (omitted on Windows, after `next_step_not_error`, before `exec_jobs`). The audit field is `signatures`
+  (omitempty, after `cleanup_failed`, before `hash`: old records hash as before).
+  Deviations from the spec text: (a) the contract has no `invalid_request` refusal type, so the two new refusals are
+  `internal` with the spec's messages (`NAME is not an SSH private key`, `the vault home path is too long for an SSH agent
+  socket`) and fixed hints (listed in CONTRACT.md § Refusals, now sixteen overrides); (b) on Windows the broker message says
+  `use as "file"` (the CLI keeps `use --secret-file`), and the check is in the CLI backend, not in the contract parser, so
+  `as: "ssh-agent"` stays valid by schema; (c) `name` of an `as: "ssh-agent"` item is only a label (no variable is set);
+  (d) the agent tests use a short home under `/tmp` because t.TempDir paths exceed the 103-byte socket limit on macOS.
+  RED observed first: runner `unknown field SSHAgent in struct literal of type Spec`; broker `undefined: AsSSHAgent` and
+  (after the constant) `invalid request: secrets` for `ssh-agent`; mcp `as enum = [env file]` and the description check;
+  audit `undefined: AsSSHAgent`; cli `undefined: sshAgentOffered`. The skill test was written after the text (the old
+  SKILL.md has no `ssh-agent`, so it would fail there). The hook test (`exec --ssh-agent` passes) is a preserve check and
+  was green from the start.
+  Results: `gofmt -l .` empty; `go vet ./...`, `GOOS=windows go vet ./...`, `GOOS=darwin go vet ./...` clean; `go test ./...
+  -count=1` all ok; `go test -race ./internal/runner/ ./internal/cli/ -run 'SSHAgent|Agent' -count=1` ok. Real OpenSSH
+  through the agent: `ssh-add -l` shows the key and fingerprint, `ssh-keygen -Y sign -U` signs and `check-novalidate`
+  verifies. The Windows branch ran only through the `sshAgentOffered` override and `GOOS=windows go vet` (no Windows host).
+  Commit: not made by the worker (it may not run git add/commit); slices for the parent: (1) `internal/runner`; (2)
+  `internal/broker`, `internal/audit`, `internal/mcp`, the schema; (3) `internal/cli`, `internal/hook`; (4) SKILL.md,
+  docs, CONTRACT.md, CHANGELOG, this file.

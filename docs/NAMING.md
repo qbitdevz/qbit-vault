@@ -39,7 +39,7 @@ An SSH key pair is two entries: `SSH_<HOST>_KEY` (the private key, a secret) and
 line, a `text` entry), next to `SSH_<HOST>_HOST` and `SSH_<HOST>_USER`. `qbit-vault ssh-keygen SSH_TEC5DEV_KEY`
 generates the pair inside the vault and stores both under those names (`_PUB` is always appended to the name you
 give, so the name may have at most 60 characters); the private key is never written to disk, only to the vault.
-Use it as a file: `qbit-vault exec --secret-file KEY=SSH_TEC5DEV_KEY -- ssh -i "$KEY" user@host`.
+Use it through the per-command SSH agent: `qbit-vault exec --ssh-agent SSH_TEC5DEV_KEY -- ssh user@host` (no `-i`), or, for a tool that needs a key file, as a file: `qbit-vault exec --secret-file KEY=SSH_TEC5DEV_KEY -- ssh -i "$KEY" user@host`.
 
 ## Reuse before you name
 

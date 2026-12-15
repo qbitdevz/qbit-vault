@@ -132,6 +132,7 @@ Backups are pruned to the last 20 snapshots (a constant; `config.backups_keep` i
 | `usage.enc` | 0600 | owner-only ACL |
 | `run/`, `run/<random>/` | 0700 | owner-only ACL |
 | `run/<random>/<n>` | 0600 | owner-only ACL |
+| `run/<random>/agent` (socket, Linux and macOS) | 0600 | not offered on Windows |
 | `bindings.yaml`, `dumpguard.yaml`, `config.yaml` (optional; `init` creates none of them) | 0600 | owner-only ACL |
 
 `doctor` reports any file whose mode is wider than this.
@@ -222,9 +223,11 @@ The command text is passed through the redactor before being logged (a command t
 
 **`as` map (secret files).** An `exec` record of a command that had a secret handed over as a file carries `"as": {"DEPLOY_KEY": "file"}` (vault name to `file`, or `env,file` when the same secret was handed both ways; absent when every secret was an env value). Names only, never the path or the content. When a secret file could not be wiped and removed after the command, the record also carries `"cleanup_failed": true` (absent otherwise); the next command that opens the vault removes it and `doctor` reports it (check `run`).
 
+**`as` ssh-agent and `signatures`.** A secret lent through the SSH agent (`exec --ssh-agent`, `as: "ssh-agent"`) is `"as": {"SSH_DEPLOY_KEY": "ssh-agent"}` (joined with `env` and `file` by commas, in that order, when the same secret was given more than one way). The finished `exec` record carries `"signatures": N`, how many signatures the agent served to the command (absent when zero; a count only: never a key, a public key or signed data). The field is additive and sits before `hash`, so records written before it verify as before.
+
 ## Run directory: `run/`
 
-The only place a secret value is written unencrypted, and only for a command that asked for a secret file (`exec` with `as: file` or `--secret-file`; THREAT_MODEL R26). Layout: `<home>/run/<random 128-bit hex>/<n>`, one directory per command and one file per secret, named by a counter (`0`, `1`, ...), never by the secret's name. The directory and each file are created owner-only (table above) before a byte is written. A file holds the stored bytes plus one `\n` when they do not end with one.
+The only place a secret value is written unencrypted, and only for a command that asked for a secret file (`exec` with `as: file` or `--secret-file`; THREAT_MODEL R26). Layout: `<home>/run/<random 128-bit hex>/<n>`, one directory per command and one file per secret, named by a counter (`0`, `1`, ...), never by the secret's name. A command that asked for the SSH agent (`exec --ssh-agent`, `as: "ssh-agent"`) has the same directory with one more entry, the unix socket `agent` (mode 0600): no key is written to it or anywhere else, and the socket exists only while the command runs (THREAT_MODEL L49). The whole path `<home>/run/<32 hex>/agent` must fit 103 bytes, the unix socket address limit on macOS; a longer vault home is refused before the command starts. The directory and each file are created owner-only (table above) before a byte is written. A file holds the stored bytes plus one `\n` when they do not end with one.
 
 The command that made them removes them when it ends, after its process tree is gone: each file is overwritten with zeros, synced and removed, then the directory; a failed removal is retried once. A crash, power loss or kill leaves them, so every command that opens the vault first removes the directories under `run/` whose modification time is older than 70 minutes (the `timeout_ms` cap of 1 h plus 10 minutes), after wiping their files. The sweep goes by time only; it does not ask whether the owning process is alive, and it ignores anything that is not a directory. `doctor` opens the vault without sweeping, so it can report leftovers (`run`, `warn`). `run/` is never synced, exported, backed up or snapshotted.
 
