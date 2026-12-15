@@ -2,34 +2,32 @@
 # Recording-only shim, installed over /usr/bin/zenity in the demo image
 # (the real one is /usr/bin/zenity.real).
 #
-# This shim only folds the long lines of the --text= of a --list or --entry
-# dialog so they fit the narrow 9:16 frame; everything else goes to zenity
-# untouched. (qbit-vault itself doubles the "_" of an --entry text since
-# v1.15.1, so names keep their underscores without help from here.) It does not change what qbit-vault
-# asks, the words or how the dialog behaves.
-entry=; list=; question=
-for a in "$@"; do [ "$a" = "--entry" ] && entry=1; [ "$a" = "--list" ] && list=1; [ "$a" = "--question" ] && question=1; done
-if [ -n "$question" ]; then
-  # Same for a question: its label is as wide as its longest line (a file path and a
-  # sentence), which pushes the buttons off a phone-sized screen.
-  for a in "$@"; do
-    shift
+# It folds the long lines of the --text= of a --question, --list or --entry dialog at a
+# space so the window fits the narrow 9:16 frame (46 characters for a question, 56 for a
+# list or an entry); everything else goes to zenity untouched. Those dialogs do not wrap
+# their text, so one long line (how long an agent may use a key, a file path and a
+# sentence) makes the window wider than a phone screen and pushes the buttons out of it.
+# It does not change what qbit-vault asks, the words or how the dialog behaves.
+# (qbit-vault itself doubles the "_" of an --entry text since v1.15.1, so names keep
+# their underscores without help from here.)
+width=
+for a in "$@"; do
+  case "$a" in
+    --question) width=46 ;;
+    --list | --entry) [ -n "$width" ] || width=56 ;;
+  esac
+done
+if [ -n "$width" ]; then
+  # Each argument is taken off the front and put back at the end, rewritten when it is the text:
+  # after one pass the list is the same, in the same order.
+  n=$#
+  while [ "$n" -gt 0 ]; do
+    a=$1; shift
     case "$a" in
-      --text=*) a="--text=$(printf '%s' "${a#--text=}" | fold -s -w 46)" ;;
+      --text=*) a="--text=$(printf '%s' "${a#--text=}" | fold -s -w "$width")" ;;
     esac
     set -- "$@" "$a"
-  done
-fi
-if [ -n "$list" ] || [ -n "$entry" ]; then
-  # The list and entry dialogs do not wrap their text, so a long line (the one that explains how
-  # long an agent may use a key) makes the window wider than a phone screen. Break
-  # lines longer than 56 characters at a space. The words are the app's, unchanged.
-  for a in "$@"; do
-    shift
-    case "$a" in
-      --text=*) a="--text=$(printf '%s' "${a#--text=}" | fold -s -w 56)" ;;
-    esac
-    set -- "$@" "$a"
+    n=$((n - 1))
   done
 fi
 exec /usr/bin/zenity.real "$@"

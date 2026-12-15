@@ -4,12 +4,21 @@
 #   scenario.sh LANG FMT      LANG en|es   FMT 916|169
 # Writes $OUT/desktop.mkv (the recording) and $OUT/marks.txt (seconds since the
 # first frame of each moment the video is cut on) and, with DEBUG=1, PNGs.
+# Any miss (a dialog that does not show or does not close, a button that is not found, a
+# command that exits with an error, an agent that prints nothing, a recorder that dies)
+# makes it exit non-zero, with the reason in $OUT/failures.txt; $OUT/status.txt says "ok"
+# only when the whole run was clean. make.sh requires it.
 set -u
 LANGC=${1:?en|es}; FMT=${2:?916|169}
 source /promo/desktop/lib.sh
 source /promo/desktop/geometry-$FMT.sh
 export QBIT_VAULT_LOCALE=$LANGC
 export QV_AGENT_LOCALE=$([ "$LANGC" = es ] && echo es-ES || echo en-US)
+# What the run below does, to be checked at the end (finish): dialogs answered (init 2,
+# unlock 1, set 1, allow 1, ssh-import 1, grant 1, agent's request 1, export 3) and
+# commands typed (init, unlock, set, agent eval, ssh-import, ssh-list, grant, exec,
+# agent request-key, ssh-export, the TUI).
+EXPECT_DIALOGS=11 EXPECT_COMMANDS=11
 PASS=demo-passphrase-not-a-secret     # fake, to open the demo vault
 EXPORT_PASS=demo-export-pass          # fake, to protect the exported key
 snap() { [ -z "${DEBUG:-}" ] || import -window root "$OUT/dbg-$1.png"; }
@@ -20,7 +29,8 @@ start_desktop "$DESK_W" "$DESK_H"
 YOU="you@acme-api"; AGENT="agent - MCP client"
 START_DIR=$HOME/acme-api   term "$YOU"   "$TERM_GEOM" "$TERM_FONT"
 START_DIR=$HOME/agent-work term "$AGENT" "$TERM_GEOM" "$TERM_FONT"
-YOU_ID=$(wait_window "$YOU" 5); YOU_RECT=$(frame_rect "$YOU_ID")
+YOU_ID=$(wait_window "$YOU" 5) || fail "the terminal \"$YOU\" is not there"
+YOU_RECT=$(frame_rect "$YOU_ID")
 sleep 1
 start_recording "$DESK_W" "$DESK_H" "$OUT/desktop.mkv"
 sleep 1.5
@@ -82,7 +92,7 @@ sleep 1.5; mark s5_end
 # ---- TUI tour ----------------------------------------------------------------
 xdotool mousemove "$DESK_W" "$DESK_H"
 START_DIR=$HOME/acme-api term "qbit-vault TUI" "100x24+10+10" "$TUI_FONT"
-TUI=$(wait_window "qbit-vault TUI" 10)
+TUI=$(wait_window "qbit-vault TUI" 10) || fail "the TUI terminal is not there"
 set -- $TUI_RECT; place_frame "$TUI" "$1" "$2" "$3" "$4"
 sleep 0.4; focus "qbit-vault TUI"
 typeln "qbit-vault TUI" "qbit-vault"
@@ -93,4 +103,7 @@ send "qbit-vault TUI" 4; sleep 1.2
 send "qbit-vault TUI" 1; sleep 1.2
 mark tui_end
 send "qbit-vault TUI" q; sleep 1
-stop_recording
+
+# Every dialog above was answered and closed, every command exited 0, the recorder ended
+# cleanly: only then is the recording "ok" (status.txt, which make.sh requires).
+finish "$EXPECT_DIALOGS" "$EXPECT_COMMANDS"

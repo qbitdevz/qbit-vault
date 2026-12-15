@@ -102,7 +102,9 @@ function vis(t,t0,t1,delay=0){
 }
 function rich(s){ return s.replace(/\*(.+?)\*/g,'<span class="emph">$1</span>'); }
 function S(id){return document.getElementById(id)}
-function sceneAlpha(t,[a,b],fi=0.3,fo=0.3){ return clamp((t-a)/fi)*clamp((b-t)/fo); }
+// A fade of 0 s is a hard cut: fully on from the first instant (not 0/0 = NaN or alpha 0 at t=a).
+function ramp(x,d){ return d>0 ? clamp(x/d) : (x>=0 ? 1 : 0); }
+function sceneAlpha(t,[a,b],fi=0.3,fo=0.3){ return ramp(t-a,fi)*ramp(b-t,fo); }
 
 const HEX_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="104" height="180" viewBox="0 0 104 180"><g fill="none" stroke="#16222F" stroke-width="2"><path d="M52 0 L104 30 L104 90 L52 120 L0 90 L0 30 Z"/><path d="M0 90 L0 150 L52 180 L104 150 L104 90" /></g></svg>`;
 const GRAD_DEFS = id => `<defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2D7FFF"/><stop offset=".5" stop-color="#35E0FF"/><stop offset="1" stop-color="#3DFF8B"/></linearGradient></defs>`;
@@ -110,8 +112,9 @@ const GRAD_DEFS = id => `<defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y
 async function init(){
   LAYOUT = await (await fetch('layout.json')).json();
   TXT = (await (await fetch('text.json')).json())[LANG];
-  TL = window.TL || {hook:[0,2.2],problem:[2.2,7],intro:[7,11],s3:[11,21.5],s4:[21.5,36.5],s5:[36.5,48.5],bullets:[48.5,54.5],outro:[54.5,59.6]};
-  window.TL = TL;
+  // The timeline is the one compose.py decided (render.mjs injects it); there is no default.
+  TL = window.TL;
+  if(!TL || !TL.hook || !TL.outro) throw new Error('index.html needs window.TL (the timeline of compose.py)');
   const L = LAYOUT[FMT]; const [W,H]=L.canvas;
   document.body.style.width=W+'px'; document.body.style.height=H+'px';
   S('hex').style.backgroundImage=`url("data:image/svg+xml;utf8,${encodeURIComponent(HEX_SVG)}")`;
@@ -164,9 +167,10 @@ function setTag(txt,cls){ const e=S('tag'); if(lastTag!==txt+cls){ e.textContent
 
 function render(t){
   if(!window.__ready) return;
-  const TL=window.TL; const L=LAYOUT[FMT]; const [W,H]=L.canvas;
+  const L=LAYOUT[FMT]; const [W,H]=L.canvas;
   const motion=['hook','problem','intro','bullets','outro'];
-  const fi=k=>k==='hook'?0.001:0.3, fo=k=>k==='outro'?0.001:0.3;
+  // The hook (frame 0 is the cover/thumbnail of the post) is on from the very first frame, and the outro stays on until the last.
+  const fi=k=>k==='hook'?0:0.3, fo=k=>k==='outro'?0:0.3;
   let bgA=0; for(const k of motion){ bgA=Math.max(bgA,sceneAlpha(t,TL[k],fi(k),fo(k))); }
   const bg=S('bg');
   const inBul = t>=TL.bullets[0]-0.3 && t<=TL.bullets[1]+0.3;

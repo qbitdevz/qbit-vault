@@ -10,7 +10,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       xvfb openbox xfce4-terminal zenity xdotool wmctrl x11-utils x11-xserver-utils xauth \
       ffmpeg openssh-client dbus-x11 jq imagemagick feh procps ca-certificates \
       fonts-jetbrains-mono fonts-inter fonts-dejavu-core adwaita-icon-theme gnome-themes-extra \
-      libgl1-mesa-dri libgtk-3-bin librsvg2-common gnome-themes-extra \
+      libgl1-mesa-dri libgtk-3-bin librsvg2-common \
     && rm -rf /var/lib/apt/lists/* \
     && useradd -m -u 1000 -s /bin/bash ubuntu
 COPY zenity-shim /usr/local/share/zenity-shim

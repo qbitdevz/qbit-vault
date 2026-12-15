@@ -4,3 +4,13 @@ export HISTFILE=/dev/null
 export PATH=/promo/desktop/bin:/opt/bin:$PATH
 alias ls='ls --color=auto'
 cd "${START_DIR:-$HOME/acme-api}" 2>/dev/null || true
+# The exit status of every command goes to cmds.log, one line "STATUS COMMAND" per command:
+# the recording script fails the run if any is not 0 (lib.sh, finish).
+__qv_log() {
+  local st=$? raw cmd
+  raw=$(HISTTIMEFORMAT= history 1)
+  [ -n "$raw" ] && [ "$raw" != "${__qv_last:-}" ] || return 0   # nothing new was run
+  __qv_last=$raw; cmd=$(sed 's/^ *[0-9]* *//' <<<"$raw")
+  echo "$st $cmd" >>"${OUT:-/out}/cmds.log"
+}
+PROMPT_COMMAND=__qv_log

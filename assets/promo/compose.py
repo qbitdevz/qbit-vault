@@ -8,6 +8,11 @@
   compose.py encode REC_DIR FMT LANG TIMELINE.json GFX.mkv MUSIC.wav OUT.mp4
       Puts the real recording (scaled into the desk of the frame), the motion graphics
       (alpha) and the music together and encodes H.264 yuv420p + AAC, 30 fps, faststart.
+      Refuses a music track shorter than the timeline.
+
+  compose.py verify FMT FILE.mp4
+      Asserts with ffprobe that the render is what was promised (duration, resolution,
+      H.264 yuv420p at 30 fps, one AAC stream, size) and that frame 0 is not blank.
 
 Standard library only; it runs ffmpeg.
 """
@@ -23,6 +28,16 @@ FIXED = {"hook": 2.2, "problem": 4.8, "intro": 4.0, "outro": 5.0}   # seconds, m
 BULLETS_MIN = 5.4
 TARGET_TOTAL = 59.8
 MAX_SPEED = 1.35
+MIN_TOTAL, MAX_TOTAL = 55.0, 62.0   # what a timeline (and so a video) may last, seconds
+MUSIC_TAIL = 1.0                    # the music runs this long past the end of the video
+BELL_LEAD = 0.2                     # the bell and the end of the pulse come this early before the outro
+# The caption "It only gets the public key" (s5b) is put up this long BEFORE the agent's
+# answer shows on screen: the answer arrives with the mark s5_result, and the caption has
+# to be readable by the time the eye gets to the output.
+S5B_LEAD = 0.6
+MAX_SIZE = 100_000_000
+# What `verify` asserts per format: (width, height).
+FORMATS = {"916": (1080, 1920), "169": (1920, 1080)}
 
 
 def read_marks(rec):
@@ -34,16 +49,17 @@ def read_marks(rec):
 
 
 def geometry(fmt):
+    """DESK_W, DESK_H (ints) and TUI_RECT (list of ints) from desktop/geometry-FMT.sh:
+    NAME=VALUE pairs, several per line allowed, quoted or not."""
     g = {}
     for line in open(os.path.join(HERE, "desktop", f"geometry-{fmt}.sh")):
-        m = re.match(r'^(DESK_W|DESK_H)=(\d+)', line.strip())
-        if m:
-            g[m.group(1)] = int(m.group(2))
-        for m in re.finditer(r'(DESK_W|DESK_H)=(\d+)', line):
-            g[m.group(1)] = int(m.group(2))
-        m = re.match(r'^TUI_RECT="([\d ]+)"', line.strip())
-        if m:
-            g["TUI_RECT"] = [int(x) for x in m.group(1).split()]
+        line = line.split("#", 1)[0]
+        for name, val in re.findall(r'\b(DESK_W|DESK_H|TUI_RECT)=("[^"]*"|\S+)', line):
+            nums = [int(x) for x in val.strip('"').split()]
+            g[name] = nums if name == "TUI_RECT" else nums[0]
+    for k in ("DESK_W", "DESK_H", "TUI_RECT"):
+        if k not in g:
+            sys.exit(f"compose.py: {k} not found in geometry-{fmt}.sh")
     return g
 
 
@@ -67,47 +83,6 @@ def plan(rec):
     return m, segs, d, speeds, bullets
 
 
-def read_dialogs(rec):
-    """(open, close, x, y, w, h): when each dialog was up and where (desktop pixels)."""
-    out = []
-    p = os.path.join(rec, "dialogs.txt")
-    if os.path.exists(p):
-        for line in open(p):
-            v = [float(x) for x in line.split()]
-            if len(v) == 6 and v[1] > v[0] and v[4] > 0:
-                out.append(tuple(v))
-    return out
-
-
-def zoom_filter(dialogs, seg, speed, t0, rec_w, rec_h, dw, dh):
-    """Scale+crop filters that glide in on every dialog of this segment (vertical format
-    only: its dialogs would otherwise be small on a phone) and glide back out."""
-    s = dw / rec_w
-    a_seg, b_seg = seg
-    zs, xs, ys = [], [], []
-    for (o, c, x, y, w, h) in dialogs:
-        if o < a_seg or c > b_seg:
-            continue
-        z = max(1.0, min(1.75, dw * 0.96 / (w * s)))
-        if z < 1.08:
-            continue
-        a = t0 + (o - a_seg) / speed
-        b = t0 + (c - a_seg) / speed
-        vw, vh = rec_w / z, rec_h / z
-        x0 = min(max(x + w / 2 - vw / 2, 0), rec_w - vw)
-        y0 = min(max(y + h / 2 - vh / 2, 0), rec_h - vh)
-        k = f"clip((t-{a:.3f})/0.45,0,1)*clip(({b + 0.25:.3f}-t)/0.4,0,1)"
-        k = f"(pow({k},2)*(3-2*({k})))"
-        zs.append(f"{z - 1:.4f}*{k}")
-        xs.append(f"{x0:.2f}*{k}")
-        ys.append(f"{y0:.2f}*{k}")
-    if not zs:
-        return f"scale={dw}:{dh}:flags=lanczos"
-    z = "1+" + "+".join(zs)
-    return (f"scale=w='trunc({dw}*({z})/2)*2':h='trunc({dh}*({z})/2)*2':eval=frame:flags=bicubic,"
-            f"crop={dw}:{dh}:x='min(max(({'+'.join(xs)})*{s:.6f}*({z}),0),iw-ow)':y='min(max(({'+'.join(ys)})*{s:.6f}*({z}),0),ih-oh)'")
-
-
 def timeline(rec, fmt, out):
     m, segs, d, speeds, bullets = plan(rec)
     t = 0.0
@@ -124,15 +99,77 @@ def timeline(rec, fmt, out):
     tl["outro"] = [round(t, 3), round(t + FIXED["outro"], 3)]
     t += FIXED["outro"]
     tl["end"] = round(t, 3)
+    if not MIN_TOTAL <= tl["end"] <= MAX_TOTAL:
+        sys.exit(f"compose.py: the timeline of {rec} lasts {tl['end']} s, outside {MIN_TOTAL}-{MAX_TOTAL} s "
+                 f"(scenes: {json.dumps({k: tl[k] for k in ('s3', 's4', 's5', 'bullets')})}); "
+                 "the recording is too long or too short to cut into a ~60 s video")
     # caption switches follow what is on screen
     tl["cap"] = {
         "s3b": round(tl["s3"][0] + (m["s3_agent"] - segs["s3"][0]) / speeds["s3"], 3),
-        "s5b": round(tl["s5"][0] + (m["s5_result"] - segs["s5"][0]) / speeds["s5"] - 0.6, 3),
+        "s5b": round(tl["s5"][0] + (m["s5_result"] - segs["s5"][0]) / speeds["s5"] - S5B_LEAD, 3),
         "s5c": round(tl["s5"][0] + (m["s5_export"] - segs["s5"][0]) / speeds["s5"], 3),
     }
     tl["speeds"] = {k: round(v, 3) for k, v in speeds.items()}
+    # The music is made from the timeline (music/synth.py): never shorter than the video,
+    # and its pulse, bell and levels follow the scenes as they really fall.
+    tl["music"] = {
+        "duration": round(tl["end"] + MUSIC_TAIL, 3),
+        "cues": {
+            "problem": round(tl["problem"][0] + 0.8, 3),   # the bass comes in under the problem
+            "intro": tl["intro"][0],
+            "demo": tl["s3"][0],                           # the pulse starts with the first real demo
+            "bullets": tl["bullets"][0],
+            "bell": round(tl["outro"][0] - BELL_LEAD, 3),  # the pulse ends and the bell rings
+        },
+    }
     json.dump(tl, open(out, "w"), indent=1)
     print(json.dumps(tl))
+
+
+def probe(path):
+    r = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", path],
+        check=True, capture_output=True, text=True)
+    return json.loads(r.stdout)
+
+
+def verify(fmt, path):
+    """ffprobe asserts on the final file; exits with every problem found."""
+    info = probe(path)
+    st, bad = info["streams"], []
+    vids = [x for x in st if x["codec_type"] == "video"]
+    auds = [x for x in st if x["codec_type"] == "audio"]
+    if len(vids) != 1 or len(auds) != 1 or len(st) != 2:
+        sys.exit(f"compose.py verify: {os.path.basename(path)}: expected one video and one audio stream, found {[x['codec_type'] for x in st]}")
+    v, a = vids[0], auds[0]
+    w, h = FORMATS[fmt]
+    if (v.get("width"), v.get("height")) != (w, h):
+        bad.append(f"resolution {v.get('width')}x{v.get('height')}, expected {w}x{h}")
+    if v.get("codec_name") != "h264" or v.get("pix_fmt") != "yuv420p":
+        bad.append(f"video is {v.get('codec_name')}/{v.get('pix_fmt')}, expected h264/yuv420p")
+    num, den = (int(x) for x in v["r_frame_rate"].split("/"))
+    if den == 0 or num / den != FPS:
+        bad.append(f"frame rate {v['r_frame_rate']}, expected {FPS}")
+    if a.get("codec_name") != "aac":
+        bad.append(f"audio is {a.get('codec_name')}, expected aac")
+    dur = float(info["format"]["duration"])
+    if not MIN_TOTAL <= dur <= MAX_TOTAL:
+        bad.append(f"duration {dur:.2f} s, expected {MIN_TOTAL}-{MAX_TOTAL} s")
+    size = int(info["format"]["size"])
+    if size >= MAX_SIZE:
+        bad.append(f"size {size} bytes, expected under {MAX_SIZE}")
+    # frame 0 is the cover/thumbnail of the post: it must carry the hook, not a blank
+    # frame. The background is #04070D (luma ~6); the hook text is near white.
+    r = subprocess.run(
+        ["ffmpeg", "-v", "error", "-i", path, "-frames:v", "1", "-vf", "signalstats,metadata=print:file=-", "-f", "null", "-"],
+        check=True, capture_output=True, text=True)
+    m = re.search(r"lavfi\.signalstats\.YMAX=(\d+)", r.stdout)
+    if not m or int(m.group(1)) < 200:
+        bad.append(f"frame 0 looks blank (max luma {m.group(1) if m else '?'}): the hook must be on from the first frame")
+    if bad:
+        sys.exit(f"compose.py verify: {os.path.basename(path)}: " + "; ".join(bad))
+    print(f"ok {os.path.basename(path)}: {w}x{h} {v['codec_name']}/{v['pix_fmt']} {v['r_frame_rate']} fps, "
+          f"{a['codec_name']} {a.get('sample_rate')} Hz, {dur:.2f} s, {size} bytes")
 
 
 def encode(rec, fmt, lang, tlfile, gfx, music, out):
@@ -145,7 +182,9 @@ def encode(rec, fmt, lang, tlfile, gfx, music, out):
     tx, ty, tw, th = layout["tui"]
     rx, ry, rw, rh = g["TUI_RECT"]
     total = tl["end"]
-    dialogs = read_dialogs(rec)
+    mdur = probe(music)["format"]["duration"]
+    if float(mdur) < total:
+        sys.exit(f"compose.py: the music ({mdur} s) is shorter than the video ({total} s)")
 
     f = []
     f.append(f"color=c=0x04070D:s={W}x{H}:r={FPS}:d={total}[base0]")
@@ -195,5 +234,7 @@ if __name__ == "__main__":
         timeline(sys.argv[2], sys.argv[3], sys.argv[4])
     elif sys.argv[1] == "encode":
         encode(*sys.argv[2:9])
+    elif sys.argv[1] == "verify" and len(sys.argv) == 4:
+        verify(sys.argv[2], sys.argv[3])
     else:
         sys.exit(__doc__)
