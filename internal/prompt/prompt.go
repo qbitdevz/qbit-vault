@@ -1,6 +1,6 @@
 // Package prompt asks the user for secret values, passphrases and
 // confirmations out of band: from the controlling terminal, never from the
-// process stdin or the model's output (docs/PRD.md § 5.2, odd/tasks/tty-prompt.md).
+// process stdin or the model's output (docs/PRD.md § 5.2).
 //
 // A value is read as bytes with echo off and handed back as a secret.Secret;
 // nothing the user types is ever written back to the terminal.
@@ -240,7 +240,7 @@ type Terminal interface {
 // Select picks the backend for this machine: QBIT_VAULT_PROMPT when it is
 // set, else the platform's native dialog when a desktop session is available,
 // else the prompt helper when a safe one is installed (docs/PROMPT_HELPER.md),
-// else the terminal (L2). The wait is bounded by QBIT_VAULT_PROMPT_TIMEOUT.
+// else the terminal. The wait is bounded by QBIT_VAULT_PROMPT_TIMEOUT.
 func Select(getenv func(string) string) (Backend, error) {
 	return SelectWith(systemEnv(getenv))
 }

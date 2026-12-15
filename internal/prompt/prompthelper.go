@@ -15,7 +15,7 @@ import (
 // has no dialog to show, such as a server an agent runs on, so the question
 // can be shown somewhere the agent's tools cannot reach (a window on the
 // human's machine, a code on another device). The contract is
-// docs/PROMPT_HELPER.md (odd/tasks/issues-118-119.md S6, S7).
+// docs/PROMPT_HELPER.md.
 //
 // It is one more tool of the native framework, so the timeout, the cancel,
 // the 64 KiB cap, the wiping and the escaping of every text are the ones of
@@ -23,10 +23,10 @@ import (
 // trusted: only at a fixed path that root owns, in directories only root can
 // write, and what is started is the resolved file, never the path as written
 // (a link of the chain could be repointed between the check and the start).
-// It is never taken from PATH, an environment variable or a flag
-// (L3): anything the agent could point qbit-vault at would be a program of its
-// own that approves its own questions. The helper answers questions; it
-// never mints, sees or redeems a prompt token (S7).
+// It is never taken from PATH, an environment variable or a flag, because
+// anything the agent could point qbit-vault at would be a program of its own
+// that approves its own questions. The helper answers questions; it never
+// mints, sees or redeems a prompt token.
 
 // HelperName is the name of the helper backend (QBIT_VAULT_PROMPT=helper).
 const HelperName = "helper"
@@ -101,6 +101,26 @@ const maxHelperLinks = 40
 // (and what it says) the component came out of, "" for the path as written.
 type walkItem struct{ name, via, target string }
 
+// walkNames splits a path into the components to walk, the last one first
+// (the order a stack pops them). It holds the one rule about ".": a "." is
+// kept, and a trailing "/" counts as one, because both make the system answer
+// ENOTDIR when what precedes them is a file ("file/", "file/."), so the walk
+// must still have something to walk after the file and refuse it. On a
+// directory a "." does nothing, and walkHelper skips it there.
+func walkNames(p string) []string {
+	if strings.HasSuffix(p, "/") {
+		p += "."
+	}
+	parts := strings.Split(p, "/")
+	names := make([]string, 0, len(parts))
+	for i := len(parts) - 1; i >= 0; i-- {
+		if parts[i] != "" {
+			names = append(names, parts[i])
+		}
+	}
+	return names
+}
+
 // walkHelper resolves p and checks it in the same walk, from "/", the way
 // the system resolves a path, so what was checked is what the path leads to
 // and nothing is read twice:
@@ -131,19 +151,9 @@ func walkHelper(e Env, p string) (file, reason string, missing bool) {
 		return "", p + " is not an absolute path", false
 	}
 	var todo []walkItem
-	// push stacks the components of a path to walk, the first on top. A "."
-	// is kept (it does nothing on a directory) and a trailing "/" counts as
-	// one: both make the system answer ENOTDIR when what precedes them is a
-	// file, so the walk must see something after the file and refuse it.
 	push := func(path, via, target string) {
-		if strings.HasSuffix(path, "/") {
-			path += "."
-		}
-		parts := strings.Split(path, "/")
-		for i := len(parts) - 1; i >= 0; i-- {
-			if parts[i] != "" {
-				todo = append(todo, walkItem{parts[i], via, target})
-			}
+		for _, name := range walkNames(path) {
+			todo = append(todo, walkItem{name, via, target})
 		}
 	}
 	push(p, "", "")
@@ -158,7 +168,7 @@ func walkHelper(e Env, p string) (file, reason string, missing bool) {
 	for len(todo) > 0 {
 		it := todo[len(todo)-1]
 		todo = todo[:len(todo)-1]
-		if it.name == "." {
+		if it.name == "." { // see walkNames
 			continue
 		}
 		if it.name == ".." {

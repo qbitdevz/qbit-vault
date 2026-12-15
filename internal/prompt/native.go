@@ -21,7 +21,7 @@ import (
 // terminal, so an agent that owns the terminal (R9) cannot answer. Each one
 // drives a helper program: PowerShell/WinForms, osascript, zenity or kdialog.
 //
-// What travels where (L3): the helper script or argv holds the request text
+// What travels where: the helper script or argv holds the request text
 // (name, reason, host, session, layer), never a value. The value comes back on
 // the helper's own stdout, a private pipe between the two processes that the
 // agent does not see; it is read as bytes and wiped after use. The helper's
@@ -150,7 +150,7 @@ func (e Env) linkTarget(p string) (string, error) {
 }
 
 // nativeFor picks the native backend for the platform when a desktop session
-// is available, or nil (L2).
+// is available, or nil.
 func nativeFor(e Env) (tool, string) {
 	look := func(t tool) (tool, string) {
 		if p, err := locate(e, t); err == nil {
@@ -176,7 +176,7 @@ func nativeFor(e Env) (tool, string) {
 		return look(osascriptTool{})
 	case "linux":
 		// Under WSL the dialog is the Windows one, whatever the Linux side
-		// has: the user sits at the Windows desktop (S4.1). The Windows
+		// has: the user sits at the Windows desktop. The Windows
 		// session check does not apply: powershell.exe starts in the
 		// interactive session of the user who runs WSL.
 		if isWSL(e) {

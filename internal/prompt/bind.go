@@ -47,7 +47,7 @@ func DialogsWaiting() int { return int(waiting.Load()) }
 // (then with ctx.Err()). A ctx that has ended never gets the turn, even when it
 // is free: a select with both cases ready picks one at random, which let a
 // call cancelled while it waited take the turn the moment the holder released
-// it and open its dialog (S5). release gives the turn back; calling it again does
+// it and open its dialog. release gives the turn back; calling it again does
 // nothing. Hold it for the whole interaction of one call and never while
 // holding a vault or grants lock.
 func AcquireDialog(ctx context.Context) (release func(), err error) {
