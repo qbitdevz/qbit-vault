@@ -286,7 +286,7 @@ func TestSSHAgentExecRefusesAValueThatIsNotAKey(t *testing.T) {
 	w.setSecret("NOT_A_KEY", xv, "--global", "--sensitive")
 	w.grantTo(sessA, "NOT_A_KEY", "once")
 	m := marker(t)
-	rf := refusal.New(refusal.Internal, "").WithMessage("NOT_A_KEY is not an SSH private key").WithHint(hintNotSSHKey)
+	rf := refusal.New(refusal.Internal, "NOT_A_KEY").WithMessage("NOT_A_KEY is not an SSH private key").WithHint(hintNotSSHKey)
 	for i := 0; i < 2; i++ { // the once grant is still there the second time
 		w.wantRefusalIs(rf, agentArgs(sessA, []string{"NOT_A_KEY"}, child(t, "mark", m, 0))...)
 	}
@@ -311,7 +311,7 @@ func TestSSHAgentExecRefusesALongVaultHome(t *testing.T) {
 	w.mustRun("", "edit", agentKey, "--sensitive")
 	w.grantTo(sessA, agentKey, "once")
 	m := marker(t)
-	rf := refusal.New(refusal.Internal, "").WithMessage("the vault home path is too long for an SSH agent socket").WithHint(hintSocketPath)
+	rf := refusal.New(refusal.Internal, agentKey).WithMessage("the vault home path is too long for an SSH agent socket").WithHint(hintSocketPath)
 	for i := 0; i < 2; i++ { // the once grant is not spent
 		w.wantRefusalIs(rf, agentArgs(sessA, []string{agentKey}, child(t, "mark", m, 0))...)
 	}

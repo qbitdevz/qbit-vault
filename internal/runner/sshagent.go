@@ -19,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
@@ -50,6 +51,12 @@ const (
 	// maxAgentConns bounds the connections one command may hold open.
 	maxAgentConns = 32
 )
+
+// agentIdleTimeout is how long a connection may stay without a complete
+// request (or without being read from) before the agent closes it, so a
+// client that holds connections open cannot keep every slot for the whole run.
+// Each request restarts it. Tests shorten it.
+var agentIdleTimeout = 60 * time.Second
 
 // Typed failures of the SSH agent. None contains a path or a value.
 var (
@@ -365,10 +372,23 @@ func appendString(b, s []byte) []byte {
 	return append(binary.BigEndian.AppendUint32(b, uint32(len(s))), s...)
 }
 
-// serveConn answers requests on c until it fails or is closed.
+// deadliner is what a network connection offers and a test pipe may not.
+type deadliner interface{ SetDeadline(time.Time) error }
+
+// serveConn answers requests on c until it fails, is closed, or sits idle: a
+// whole request must arrive within agentIdleTimeout of the end of the previous
+// answer, and an answer must be taken within the same time, so a client that
+// holds a connection open (or sends half a request, or never reads) is cut off.
 func serveConn(kr *sshKeyring, c io.ReadWriter) {
+	dl, _ := c.(deadliner)
+	arm := func() {
+		if dl != nil {
+			_ = dl.SetDeadline(time.Now().Add(agentIdleTimeout))
+		}
+	}
 	var hdr [4]byte
 	for {
+		arm()
 		if _, err := io.ReadFull(c, hdr[:]); err != nil {
 			return
 		}
@@ -381,6 +401,7 @@ func serveConn(kr *sshKeyring, c io.ReadWriter) {
 			return
 		}
 		rep := kr.handle(req)
+		arm()
 		if _, err := c.Write(binary.BigEndian.AppendUint32(nil, uint32(len(rep)))); err != nil {
 			return
 		}

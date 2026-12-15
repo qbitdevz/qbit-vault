@@ -95,8 +95,8 @@ a temporary key file on disk; an agent should ask for an SSH key exactly as it a
   contract, CLI, MCP, audit), S6 (`exec --ssh-agent` passes the pre-bash hook; the deny of `ssh-import`/`ssh-export` and the
   allow of `ssh-list` are T2's), S7 (SKILL.md) and the agent parts of S8 (CLI.md, CONTRACT.md § SSH agent, STORAGE.md,
   THREAT_MODEL L49 and the R26 note, PRD R-EXEC-10, AGENT_INTEGRATIONS, TESTING leak battery, NAMING, CHANGELOG); S1 needs
-  nothing here (an agent key resolves like any secret). Not covered: S2-S4 (T2), README.md (outside the allowed surface;
-  its SSH row still shows only `--secret-file`).
+  nothing here (an agent key resolves like any secret). Not covered here: S2-S4 (T2). README.md got its SSH-agent row in 36a477e (the first
+  version of this line said it was outside the allowed surface; it was updated later).
   Design: `runner.Spec.SSHAgent` (vault name to value) shares the run directory of secret files (`newRunDir`, then
   `writeFiles`, then the agent), so one `<home>/run/<32 hex>/` holds `0..n` and `agent`; `internal/runner/sshagent.go`
   parses with `ssh.ParseRawPrivateKey` (a passphrase-protected key or a public line is `NotSSHKeyError`), keeps a restricted

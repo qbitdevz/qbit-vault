@@ -12,6 +12,10 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 - `qbit-vault ssh-export NAME --public [--out PATH]` prints or writes the public key line; `ssh-export NAME --private --out PATH [--force]` writes the private key **encrypted** in the OpenSSH format (passphrase asked twice in the export dialog, an empty one refused, a confirmation first, atomic, mode 0600; `ssh -i` and `ssh-import` read it). The private key is never written to stdout or unencrypted, and an existing file is refused unless `--force`. User-only; audited as `ssh-export`.
 - `qbit-vault ssh-rm NAME [--global|--project] [--yes]` removes an SSH key, its public key and all their grants in one locked write, after a confirmation dialog; a `NAME_PUB` that is not the public key made for `NAME` is left alone and the output says so. User-only; audited as `ssh-rm`.
 
+### Fixed
+
+- The SSH agent's refusals (`NAME is not an SSH private key`, `the vault home path is too long for an SSH agent socket`) now carry the key's name in the refusal's `name` (it was `null`). The agent also closes a connection that has no complete request (or does not take its answer) for 60 seconds, so a client holding idle connections cannot block others for the whole run.
+
 ## [1.14.1] - 2026-12-15
 
 On Windows a dialog's child process no longer outlives the timeout or a cancel, and a cancel that lands while a dialog starts is reported as the cancel or the timeout, not as a dialog failure (issue #129).

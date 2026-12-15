@@ -44,17 +44,19 @@ func checkSSHAgent(home string, keys []sshAgentKey) error {
 	}
 	if err := runner.CheckSSHSocketPath(home); err != nil {
 		if errors.Is(err, runner.ErrSSHSocketPath) {
-			return refusal.New(refusal.Internal, "").WithMessage(msgSSHSocketPath).WithHint(hintSocketPath)
+			// Named after the first key of the call: the refusal is about
+			// lending that key, and it points the agent at its ssh-agent item.
+			return refusal.New(refusal.Internal, keys[0].name).WithMessage(msgSSHSocketPath).WithHint(hintSocketPath)
 		}
-		return refusal.New(refusal.Internal, "")
+		return refusal.New(refusal.Internal, keys[0].name)
 	}
 	for _, k := range keys {
 		if err := runner.CheckSSHKey(k.name, k.value); err != nil {
 			var nk *runner.NotSSHKeyError
 			if errors.As(err, &nk) {
-				return refusal.New(refusal.Internal, "").WithMessage(nk.Error()).WithHint(hintNotSSHKey)
+				return refusal.New(refusal.Internal, k.name).WithMessage(nk.Error()).WithHint(hintNotSSHKey)
 			}
-			return refusal.New(refusal.Internal, "")
+			return refusal.New(refusal.Internal, k.name)
 		}
 	}
 	return nil
