@@ -709,3 +709,27 @@ func TestSkillTellsTheAgentToUseTheSSHAgent(t *testing.T) {
 		}
 	}
 }
+
+// S10, S11, S12 in the skill: the agent may ask the vault for a new SSH key
+// (and gets only the public key), may propose to remove one, uses it through
+// the agent, and never asks for, prints or exports a private key.
+func TestSkillTellsTheAgentToAskForAndRemoveSSHKeys(t *testing.T) {
+	text := string(skill.Content)
+	for _, want := range []string{
+		`generate: "ssh-ed25519"`, "`secret_request`", "`public_key`", "`fingerprint`", "never the private key",
+		"give the public key to the user", "SSH_HOST_KEY_PUB", "no `public_key`", "already stored",
+		"`secret_manage`", "action `remove`", "goes with it", "servers that trust it will stop accepting it",
+		`as: "ssh-agent"`, "never generate, paste or ask for a private key in the chat, and never print, copy or export one",
+		"you cannot import, export or copy a key",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the skill does not say %q", want)
+		}
+	}
+	// Nothing in the skill tells the agent to handle a private key.
+	for _, bad := range []string{"ssh-export", "--private", "BEGIN OPENSSH"} {
+		if strings.Contains(text, bad) {
+			t.Errorf("the skill mentions %q", bad)
+		}
+	}
+}
