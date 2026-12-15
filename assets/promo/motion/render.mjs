@@ -7,7 +7,7 @@
 //   node render.mjs --lang en --fmt 916 --tl timeline.json --out gfx.mkv [--fps 30] [--only 12.5] [--shot out.png]
 //
 // timeline.json: {"hook":[0,2.2], ..., "outro":[a,b], "end":59.6, "cap":{...}}
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
@@ -22,7 +22,10 @@ const TL = JSON.parse(readFileSync(args.tl, 'utf8'));
 const end = TL.end;
 
 const chromeBin = process.env.CHROME || ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser'].find((b) => {
-  try { return spawn(b, ['--version'], { stdio: 'ignore' }).pid > 0; } catch { return false; }
+  // spawnSync reports a missing binary as r.error (ENOENT) instead of an
+  // asynchronous 'error' event that would crash the process.
+  const r = spawnSync(b, ['--version'], { stdio: 'ignore' });
+  return !r.error && r.status === 0;
 });
 if (!chromeBin) { console.error('no Chrome/Chromium found; set CHROME'); process.exit(2); }
 

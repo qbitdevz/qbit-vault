@@ -87,7 +87,9 @@ send() { local w=$1; shift; focus "$w"; xdotool key --delay 120 "$@"; }
 # dlg_wait: waits for the next qbit-vault dialog, moves it to DLG_X and the
 # vertical place DLG_ANCHOR says (top, center, bottom), leaves its id in $DLG.
 dlg_wait() { # [SECONDS]
-  DLG=$(wait_window "QBit Vault" "${1:-30}") || return 1
+  # A dialog that never appears ends the recording: typing and clicking at
+  # fixed places with no dialog would record a broken scene.
+  DLG=$(wait_window "QBit Vault" "${1:-30}") || { echo "error: no QBit Vault dialog within ${1:-30}s (step: ${STEP:-?})" >&2; exit 3; }
   sleep 0.4   # let GTK size the window to its content
   dlg_geom
   local fl fr ft fb

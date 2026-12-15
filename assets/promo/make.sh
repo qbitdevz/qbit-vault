@@ -3,7 +3,7 @@
 #
 #   bash assets/promo/make.sh
 #
-# Needs on the host: Go, Docker, ffmpeg + ffprobe, Node 22+, Google Chrome or Chromium
+# Needs on the host: Go, Docker, ffmpeg 7+ and ffprobe, Node 22+, Google Chrome or Chromium
 # (CHROME=/path to pick one), Python 3. Nothing is installed on the host and nothing is
 # read from your vault or your home: the recordings happen in throwaway containers.
 # See assets/promo/README.md.
@@ -11,6 +11,13 @@ set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 ROOT=$(pwd)
+# compose.py hands the filter graph to ffmpeg as a file (`-/filter_complex`),
+# a syntax that exists from ffmpeg 7.0: fail now, not after the recordings.
+ffv=$(ffmpeg -version 2>/dev/null | sed -n '1s/^ffmpeg version n\{0,1\}\([0-9]*\).*/\1/p')
+if [ -z "$ffv" ] || [ "$ffv" -lt 7 ]; then
+  echo "make.sh: ffmpeg 7.0 or newer is needed (found: ${ffv:-none})" >&2
+  exit 2
+fi
 PROMO=$ROOT/assets/promo
 OUT=$PROMO/out
 IMAGE=${PROMO_IMAGE:-qbv-promo-desktop}

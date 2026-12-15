@@ -18,7 +18,7 @@ bash assets/promo/make.sh                      # all four
 PROMO_LANGS=es PROMO_FORMATS=916 bash assets/promo/make.sh   # one
 ```
 
-Needs on the host: Go, Docker, `ffmpeg` and `ffprobe`, Node 22+, Google Chrome or Chromium (`CHROME=/path` to choose), Python 3. It takes about ten minutes. Nothing is installed on the host, and **nothing is read from your vault, your home or your SSH folder**: the app runs in throwaway containers with fake values and a throwaway SSH key generated there.
+Needs on the host: Go, Docker, `ffmpeg` 7.0 or newer and `ffprobe`, Node 22+, Google Chrome or Chromium (`CHROME=/path` to choose), Python 3. It takes about ten minutes. Nothing is installed on the host, and **nothing is read from your vault, your home or your SSH folder**: the app runs in throwaway containers with fake values and a throwaway SSH key generated there.
 
 ## Storyboard
 
