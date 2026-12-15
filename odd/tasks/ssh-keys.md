@@ -69,10 +69,15 @@ a temporary key file on disk; an agent should ask for an SSH key exactly as it a
 
 ## Tasks
 
-- T1. S5 (agent mode) + S6/S7 for `exec`/skill. Risk: item 2. Commit: 4dc3291, d77ef50, 36a477e.
-- T2. S1, S2, S3, S4 (import, list, export) + S6 for them, and S9 (ssh-rm, approved by the maintainer during the task). Risk: item 2. Commit: 0ceee76 (ssh-import), 46b6b47 (hook), 4494804 (ssh-list), 85004da (ssh-export), 4c09d83 (vault RemoveManyWithGrants), 716d3b3 (ssh-rm), 34c5828 (docs).
-- T4. S10, S11 (agent asks to generate / remove an SSH key), S12 (tests), after T1 and T2. Risk: item 2. Commit: 08b1e4a (contract, schema, MCP), a41baa4 (CLI generate), 80fde40 (manage remove pair), 306b830 (Spanish dialogs), 2d30ecb (skill), 5ebab48 (docs); verifier follow-ups 04bee73 (T1) and 20525d9 (T2).
-- T3. S8 docs completion, full suite, PRs. Commit: docs follow-ups of T2 and T4 in 5ebab48 (and 20525d9 for CLI.md); full suite green in the worktree (L10); PRs pending.
+- T1. S5 (agent mode) + S6/S7 for `exec`/skill. Risk: item 2. Commit (linear branch `feat/ssh-keys-linear`): aaebba0 (runner), 2e553c4 (exec, contract, MCP, skill), 44aad33 (docs), bd8152a (verifier follow-ups).
+- T2. S1, S2, S3, S4 (import, list, export) + S6 for them, and S9 (ssh-rm, approved by the maintainer during the task). Risk: item 2. Commit: 44111e9 (ssh-import), 1755f24 (hook), 5455252 (ssh-list), 64cc9d8 (ssh-export), 329564c (vault RemoveManyWithGrants), 2de357e (ssh-rm), 4fbb442 (docs), 2e8f63d (log L8), cac9f26 (verifier follow-ups).
+- T4. S10, S11 (agent asks to generate / remove an SSH key), S12 (tests), after T1 and T2. Risk: item 2. Commit: 091e10d (contract, schema, MCP), e6f74a4 (CLI generate), 6bf3562 (manage remove pair), 9bed066 (Spanish dialogs), 31b6ad0 (skill), 5331747 (docs), 1ce93e7 (log L10).
+- T3. S8 docs completion (CLI.md, CONTRACT.md, STORAGE.md, THREAT_MODEL, PRD, AGENT_INTEGRATIONS, TESTING, README, CHANGELOG), full suite. Commit: the docs commits of T1, T2 and T4 above; full suite green (L10, L12). PRs: opened by the parent, not by a task.
+- T5. Review follow-ups A to Q (L12), after T1 to T4. Risk: item 2. Commit: 0f890c8 (runner agent), 701a0ac (agent check, CONTRACT order), 4d02f45 (ssh-import wipe), 70ecddc (ssh-rm, manage, vault RemoveOnlyIf), 00e8c92 (ssh-export, ssh-list), 7d664cf (force description, wipe guards), 060fbf8 (generate), 6622ea5 (docs), and the commit that adds this line and L12 and TESTING.md.
+- T6. Last follow-ups R to X (L13), after T5. Risk: item 2. Commit: 4834ba1 (ssh-import FIFO and damaged key), ecaa709 (runner: close on give-up, monotonic idle), f4dec92 (tests of the T5 verification, Place seam, canUnlink), f221b17 (generate: own refusal, rollback audit, guard), and the commit that adds this line and L13, TESTING.md and CHANGELOG.
+- T7. Advisories Y, Z of the T6 reviews (L14), inline. Commit: the one that adds this line.
+
+(The shas are those of the linear branch `feat/ssh-keys-linear`; the earlier branches `feat/ssh-agent`, `feat/ssh-import-export` and `feat/ssh-keys` hold the same changes under other ids.)
 
 ## Log
 
@@ -189,3 +194,114 @@ a temporary key file on disk; an agent should ask for an SSH key exactly as it a
   run time (pem.EncodeToMemory / string concatenation). The history was replayed linearly on `feat/ssh-keys-linear`
   (cherry-picks of T1, T2, T4 in order, the two commits amended) so each work unit can be reviewed and shipped as a
   chained PR; its tree equals `feat/ssh-keys` except for those two test lines and this entry.
+- L12. T5 built (writer, branch feat/ssh-keys-linear, after L11): all of the review advisories A to Q, test first, in commits grouped by
+  area (shas in the T5 line). What each item became:
+  A. The accept loop returns only on `net.ErrClosed`; EMFILE, ENFILE, ENOBUFS, ENOMEM, ECONNABORTED and timeouts are retried with a pause
+  that doubles from 5 ms to 1 s and ends when the agent stops; any other error ends the loop, `sshAgent.acceptFailed()` says so,
+  `runner.Result.SSHAgentFailed` carries it and the finished exec record gets `detail` `ssh-agent stopped accepting connections`
+  (joined with `timeout`/`interrupted` when both). RED: `serveAgent`, `acceptFailed` undefined; the exec audit test fails to compile on
+  `SSHAgentFailed`. B. `TestAgentCapTurnsAwayTheThirtyThirdConnection`; the inherited-socket test passes `Home` (it looked at a directory
+  never given to `Run`); `shortHome` uses `/tmp` and skips when `CheckSSHSocketPath` fails. C. `skipUnlessOpenSSHSignsThroughAgent` skips
+  only without `ssh-keygen`/`ssh` or below OpenSSH 8.1; every other failure fails. D. The "SSH agent" subsection of CONTRACT.md moved
+  before "### Jobs". E. `sshAgentCheckRefusal`: the two known failures keep their text, any other is `internal` with the fixed
+  `the SSH agent could not be prepared` and a hint (test with `ErrRunDir` and an error that holds a path). F. Comments in
+  `exechelper_test.go` and `broker_test.go` fixed; the 8-key cap is `runner.MaxSSHAgentKeys` (the CLI alias is gone; the broker keeps its
+  own constant because the contract package does not import the runner, and a test pins both to 8); the CHANGELOG bullet is split.
+  G. Any failure to open an encrypted key is a wrong try (RED: a test finds, by search, a wrong passphrase that fails with a non-
+  IncorrectPassword error and got `unsupported or damaged key`); the grants-step-failed branch of `ssh-import` is tested (exit 1, message,
+  `--json`, audit, the file untouched); `TestParseSSHKeyAndCommentPerKeyType`; `TestHookPreBashDeniesSSHImportAndPassesSSHList` runs
+  `hook pre-bash` for real. H. `fileID` (device and inode through `os.SameFile`, size, mtime, SHA-256 of the bytes read; taken from the open
+  handle, before the EC PARAMETERS skip); `wipeFile(path, id)` refuses `errChanged`, rechecks links on the opened handle, compares the bytes
+  before the first zero and looks at the path again before the removal; the wipe adds an `ssh-import` record `source removed`. RED (against
+  the old code): the file that took the path during the question was zeroed and removed (`source_removed:true`), and no second record.
+  I. `vault.RemoveOnlyIf(name, fn)` with `GrantsResult.Removed/Kept`; `ssh-rm` and `secret_manage` remove use `isOwnPublicRecord` under the
+  lock. RED: the changed `NAME_PUB` was removed with the key, and one removed meanwhile failed the whole removal naming the key. J. The grant
+  of a generation is made for the entry found in the chosen layer. RED: a project record of the same name stored during the dialog got the
+  grant (`check` said `has a grant for an earlier value`). K. `requestgen_verify_test.go` added (bidi and control characters as Go and JSON
+  escapes); all its tests were already green on the base (they pin behavior). L. `exportfile.Place` (hard link, then fallback) used by
+  `exportfile.Write` and `ssh-export --public --out`; ssh-list has `sshListed`, `sshListColumns`, `layerNameKey`, one switch; the table is
+  pinned literally; `displayPath`, `writesToFile`; the AddCommand line split. M. The ssh-rm grants-step failure test uses a real failure
+  (grants.enc replaced by a directory after the edit was prepared), checks exit, message, audit, the push to another device and `--json`;
+  a vanished key names itself; the Tasks list is one line per task. N. No idle close while a slot is free; with all 32 taken a new connection
+  evicts the one idle longest if idle for more than 5 s (`agentEvictIdle`), else it is turned away; `agentWriteTimeout` (60 s) cuts off a
+  client that never reads. RED: `TestAgentEvictsTheLongestIdleWhenFull` failed against the old code and `TestAgentCutsOffAClientThatNeverReads`
+  waited out the old 60 s; the 60 s of "idle for more than 60 s" is tested with the timeouts shortened (a 1.2 s quiet connection against a 0.2 s
+  write deadline). The empty key list guard has `TestCheckSSHAgentWithNoKeys`. CHANGELOG, THREAT_MODEL L49 and TESTING say so.
+  O. **Decided otherwise: `suggested_scope`.** A capture does not use it as the default (CLI.md and CONTRACT.md: "a hint only"; once is
+  preselected), so generate does the same; `TestGenerateSuggestedScopeIsOnlyAHint` pins it for the four values. **Failure after the pair
+  was stored: rollback**, not success without the grant: a success without `grant` needs a new response shape (schema, MCP, every client) and
+  hands the agent a key it cannot use, while the rollback removes both records in one locked write (no editor, the grants file may be what
+  failed; audit `ssh-rm` by the agent, `rolled back: the grant could not be created`) and answers the retryable `the SSH key could not be
+  granted, so it was not kept; ask again`; if the removal also fails the refusal tells the user to run `ssh-rm`. RED: the injected failure
+  gave `internal error`, `name` null, and left nothing documented. A paused layer chosen in the dialog is refused before the permission
+  question (RED: the permission question was asked). `requestGenerate` is split into `generateGate`, `generateDialog`, `generateStore`,
+  `generateGrant`; answer positions and the TTL argument are named; `len(fields)==1` gone; the `str` assignment is separate; the doc typo,
+  the CONTRACT.md "Declined" bullet, `row.ssh_key` (now with the other rows) and the test readability items are fixed.
+  P. `sshPairNames` returns `(pubName, own, foreign, err)`, `manageQuestion` takes `pubName`, tests for its failure path (an unreadable
+  vault) and for a `NAME_PUB` changed or removed during the dialog (RED with `RemoveOnlyIf` taken out); test helpers renamed
+  (`sshRemoveQuestion`, `sshRemoveApplied`, `proposeSSHRemove`); the retry wording is in CHANGELOG. Q. `sshAutoDescription` is a regexp over
+  the known types and the redescribe predicate also needs `isSSHKeyRecord` (RED: `SSH private key (prod deploy)` and a plain secret were
+  redescribed); revert after `--force` is tested for both description cases (green from the start: the callback gets a copy);
+  `skipWithoutDirPermissions`; `stickyAllowsUnlink` with a table test and a real sticky directory; a once grant in `ssh-list`.
+  Results: `gofmt -l .` empty; `go vet ./...`, `GOOS=windows go vet ./...`, `GOOS=darwin go vet ./...` clean; `go test ./... -count=1` all ok;
+  `go test -tags e2eprompt ./internal/cli/ -run 'SSH|Request|Manage|Generate' -count=1` ok; `go test -race ./internal/runner/ ./internal/cli/
+  -run 'Agent|SSH|Sweep|Generate' -count=1` ok; the new agent tests also ran 8 times in a row. Not run: Windows and macOS hosts (only
+  vetted), `sshwipe_windows.go` untouched.
+- L13. T6, the last advisories (R to X). Commits as in the T6 line. **S (real bug, first, test-first).** `readSSHSource` opened the path before looking
+  at it, so `ssh-import --file FIFO` blocked for ever. RED: `TestSSHImportRefusesAFIFOWithoutHanging` and `TestOpenNoBlockDoesNotWaitOnAFIFO`
+  both timed out after 5 s. Now `os.Stat` first (links to a regular file are still followed), refuse a non-regular file, open with `O_NONBLOCK`
+  (`openNoBlock`, unix; plain open on Windows), compare the handle's `Stat` with the first look (`os.SameFile`), and take the identity from the
+  handle as before. Wrong-passphrase rule: only a legacy PEM (any block but `OPENSSH PRIVATE KEY`) counts every failure as a wrong try;
+  for an OpenSSH key only `x509.IncorrectPasswordError` (the check bytes) does, any other failure is `PATH holds an unsupported or damaged key`
+  at once. RED: `TestSSHImportDamagedOpenSSHKeyFailsAtOnce` got three prompts and `wrong passphrase`; the wrong-passphrase-on-OpenSSH test
+  (three tries) and the legacy-PEM one stay green. **R, W2.** On a permanent accept error the loop closes the listener and removes the socket.
+  RED: `TestAgentGivenUpRefusesNewClients` read-timed-out. Idle times are offsets from a monotonic base (`agentConn.base`, `idle()`), no
+  wall clock: a refactor with no observable change on a normal clock (no RED possible). `agentListen` is the seam; `TestRunReportsSSHAgentFailedOnlyAfterAFailure`
+  (green from the start: it pins the end-to-end flag) and `TestAgentNoGoroutineLeakAcrossEvictions` (green: it pins the absence of a leak) were added.
+  **T.** The ssh-rm race test asserts that the single record is the inner removal (names, both records) and says the outer failed `ssh-rm`
+  is not audited. **U.** `canUnlink` returns true for a non-sticky directory before looking at `Stat_t`, and comments why the three
+  owner checks are flattened into `stickyAllowsUnlink`; `TestEveryGeneratedSSHDescriptionIsRecognised` checks that every `sshTypeText` output
+  (ed25519, rsa-2048/3072, ecdsa 256/384/521) matches the automatic-description regexp, and that user texts do not; `exportfile.place` takes the
+  link call (`Place` passes `os.Link`) and the fallback branch is tested (taken: `ErrExists`; free: renamed; rename fails: `ErrWrite`; the link
+  says not found: `ErrWrite`); the comment of `TestWriteFileAtomicNeverClobbersWithoutForce` says what it tests and points to the Place test.
+  **V, W3.** The grant step is `grantGenerated` behind the seam `grantGeneratedStep`; its failure answers `asRefusal`-style with its own
+  refusal (a typed one is kept whole; an untyped one is the retryable `internal` with the hint `Nothing was stored; call secret_request again.`),
+  nothing is logged and the audit detail carries `; cause: <refusal type>`. The rollback is the existing `ssh-rm` event with the detail
+  `rollback of a generated key; the grant could not be created; cause: …` (no new audit event: a new one would touch every list of events
+  for no gain); when the rollback fails, a `warning` record (`generated key stored but could not be granted or removed; run ssh-rm; cause: …`),
+  the push of the stored key, and the non-retryable refusal telling the user to run `ssh-rm`. `len(fields) == 1` is a guard again in
+  `request.go` (a readable `invalid request: generate`, no panic). RED: the old code answered the generic refusal with the type's own hint
+  for a permanent and a retryable cause, wrote no audit and no push when the rollback failed, and the two-field request asked a dialog.
+  `hookFake` and `dialogHook` are one double; tests check the code and the refusal before indexing a map; the labels S10/S11 are said inline.
+  **W1, W4.** CHANGELOG and THREAT_MODEL L49 say what the write deadline does; CONTRACT.md lists the messages `the SSH agent could not be
+  prepared` and the rollback hint (nineteen replaced hints). **X.** Added: `sshagent_probe_test.go` (N, A, plus R), `keypair_onlyif_test.go` (I),
+  `exportfile/place_test.go` (L), `sshwipe_unix_test.go` (H: read-only file, read-only directory, link, hard link: bytes kept; all green: they
+  pin behavior), `TestGenerateAnswerAndAuditHoldNoPrivateKeyText` (O; the needles are built at run time). Results: `gofmt -l .` empty; `go vet ./...`,
+  `GOOS=windows go vet ./...`, `GOOS=darwin go vet ./...` clean; `go test ./... -count=1` all ok; the `e2eprompt` run ok; `go test -race
+  ./internal/runner/ -run 'Agent|SSH|Sweep' -count=3` and `go test -race ./internal/cli/ -run 'SSH|Generate|Manage' -count=1` ok. Not run:
+  Windows and macOS hosts (vetted only; the Windows `openNoBlock` is a plain open).
+- L14. T7 (parent, inline), the last two review advisories of T6. Y: `readSSHSource` opens through the `openSource` seam;
+  `TestReadSSHSourceRefusesAFileSwappedBeforeTheOpen` swaps another regular file in between the look and the open and
+  expects `cannot read PATH` with no content in the error (RED: with the `os.SameFile` check removed the swapped file was
+  read; GREEN with it). Z: already covered: `TestAgentEvictsTheLongestIdleWhenFull` asserts which connection is evicted
+  (the longest idle, and only that one) and `TestAgentCapTurnsAwayTheThirtyThirdConnection` the turn-away while all are
+  fresh; the goroutine test's comment now says what it checks and points to them.
+
+- L15. CI at the tip of the chain (#136) failed on macOS and Windows; Linux passed. **macOS** `TestSSHImportReadsKeysMadeByOpenSSH/ecdsa_pkcs8`:
+  cause (reproduced on Linux with `openssl ecparam -name X -param_enc explicit -genkey -noout`, alone and through `openssl pkcs8 -topk8 -nocrypt`, for
+  P-256/384/521): macOS `ssh-keygen -m PKCS8` (LibreSSL) writes the EC key with the curve as the full domain (`SpecifiedECDomain`) instead of a
+  named-curve OID, and `x509.ParsePKCS8PrivateKey` / `ParseECPrivateKey` (so `ssh.ParseRawPrivateKey`) refuse it, so `readSSHSource` answered `PATH is
+  not an SSH private key`. Fix: `internal/cli/sshexplicit.go` `parseECWithDomain`, tried only when the standard parse fails, reads a `PRIVATE KEY`
+  (id-ecPublicKey) or `EC PRIVATE KEY` block: the curve is the one whose p, a (= p-3), b, base point (uncompressed), order and cofactor (1 if present)
+  equal P-256, P-384 or P-521 exactly (a named OID of those is accepted too; anything else is refused); d comes from the inner RFC 5915 key (left-padded
+  to the curve size), `ecdsa.ParseRawPrivateKey` derives and validates the public point, and an inner public key that differs is refused. Errors carry
+  no key bytes; the decoded block, the inner key and the padded scalar are cleared. RED: `TestSSHImportReadsExplicitParameterECKeys` (3 curves x PKCS#8
+  and SEC1, made with openssl at run time, expected fingerprint read by openssl from the same key as a named curve; skipped without openssl) failed 6/6
+  with `is not an SSH private key`, exit 2; GREEN after the call in `readSSHSource`. Also `TestParseECWithDomain` (the same fixtures; skips if the standard
+  parser ever reads them), `TestParseECWithDomainRefuses` (public point changed, explicit secp256k1 in PKCS#8 and SEC1, other block type, truncated, no
+  PEM) and `TestSSHImportRefusesAnExplicitCurveItDoesNotKnow` (exit 2, file untouched). **Windows** `TestSSHAgentInheritedSockUntouchedWithoutKeys`:
+  Git Bash rewrote `/inherited/agent.sock` to `C:/Program Files/Git/inherited/agent.sock`; the inherited value is now `inherited-agent.sock` (no
+  leading slash) and the check is an exact line. `TestSSHSocketPathLimit`: `filepath.Abs` adds a drive and backslashes on Windows, so the byte counts
+  do not hold, and the agent is not offered there: it calls `skipNoAgent` (`the SSH agent is not offered on Windows`). No production change on Linux or
+  macOS. Results: `gofmt -l .` empty; `go vet ./...`, `GOOS=windows go vet ./...`, `GOOS=darwin go vet ./...` clean; `go test ./... -count=1` ok; the
+  two runner tests ran as a Windows binary from WSL: one passes, one skips. Not run: a macOS host (the fix is checked on openssl's explicit-parameter keys).

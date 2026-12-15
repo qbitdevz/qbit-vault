@@ -67,13 +67,13 @@ mode 0600, after a confirmation dialog. An existing PATH is refused unless
 			if err := checkName(name); err != nil {
 				return err
 			}
-			toFile := out != "" && out != "-"
+			toFile := writesToFile(out)
 			if private && !toFile {
 				return usageError{msgExportStdout}
 			}
-			shown := oneLine(out)
+			displayPath := oneLine(out)
 			if toFile && !force && exportfile.Exists(out) {
-				return usageError{shown + " exists; pass --force to overwrite"}
+				return usageError{displayPath + " exists; pass --force to overwrite"}
 			}
 			cwd, err := getwd()
 			if err != nil {
@@ -113,7 +113,7 @@ mode 0600, after a confirmation dialog. An existing PATH is refused unless
 			if pass.Len() == 0 {
 				return usageError{msgExportEmpty}
 			}
-			q := g.loc().T("q.ssh_export", e.Name, layerText(e.Layer), shown)
+			q := g.loc().T("q.ssh_export", e.Name, layerText(e.Layer), displayPath)
 			if err := confirmChange(ask, q, usageError{msgConfirmNeeded}); err != nil {
 				return err
 			}
@@ -128,15 +128,15 @@ mode 0600, after a confirmation dialog. An existing PATH is refused unless
 			defer clear(data)
 			switch err := exportfile.Write(out, data, force); {
 			case errors.Is(err, exportfile.ErrExists):
-				return usageError{shown + " exists; pass --force to overwrite"}
+				return usageError{displayPath + " exists; pass --force to overwrite"}
 			case err != nil:
-				return usageError{"cannot write " + shown}
+				return usageError{"cannot write " + displayPath}
 			}
 			g.record(cmd.ErrOrStderr(), audit.Record{Event: audit.EventSSHExport, Names: []string{e.Name}, Layer: auditLayer(e.Layer), Detail: "private encrypted " + info.fingerprint})
 			if g.JSON {
 				return writeJSON(cmd.OutOrStdout(), sshExportBody{OK: true, Name: e.Name, Layer: layerName(e.Layer), Kind: "private", Fingerprint: info.fingerprint, File: out})
 			}
-			_, err = fmt.Fprintf(cmd.OutOrStdout(), "exported the private SSH key %s (%s) to %s, encrypted with the passphrase you typed\n", e.Name, layerText(e.Layer), shown)
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "exported the private SSH key %s (%s) to %s, encrypted with the passphrase you typed\n", e.Name, layerText(e.Layer), displayPath)
 			return err
 		},
 	}
@@ -147,11 +147,14 @@ mode 0600, after a confirmation dialog. An existing PATH is refused unless
 	return cmd
 }
 
+// writesToFile reports whether --out names a file: empty and "-" mean stdout.
+func writesToFile(out string) bool { return out != "" && out != "-" }
+
 // exportPublic prints or writes the public line of the key. A public line is
 // not secret, so nothing is asked.
 func (g *globals) exportPublic(cmd *cobra.Command, e vault.Entry, info sshKeyInfo, out string, force bool) error {
 	line := sshPublicLine(info.pub, info.comment)
-	toFile := out != "" && out != "-"
+	toFile := writesToFile(out)
 	if toFile {
 		if err := writeFileAtomic(out, []byte(line+"\n"), 0o644, force); err != nil {
 			if errors.Is(err, exportfile.ErrExists) {
@@ -177,12 +180,13 @@ func (g *globals) exportPublic(cmd *cobra.Command, e vault.Entry, info sshKeyInf
 }
 
 // writeFileAtomic writes data to path through a temp file of the same
-// directory (created with O_EXCL, synced, then renamed over the target). The
-// temp file is removed on every failure. Without force an existing path is
-// exportfile.ErrExists and nothing is written.
+// directory (created with O_EXCL, synced, mode set), then puts it in place with
+// exportfile.Place: without force a file that is there at that moment, one made
+// since the early check included, is exportfile.ErrExists and is never replaced.
+// The temp file is removed on every failure.
 func writeFileAtomic(path string, data []byte, mode os.FileMode, force bool) error {
 	if !force && exportfile.Exists(path) {
-		return exportfile.ErrExists
+		return exportfile.ErrExists // the early, cheap refusal; Place is the one that holds
 	}
 	var sfx [4]byte
 	if _, err := rand.Read(sfx[:]); err != nil {
@@ -211,13 +215,5 @@ func writeFileAtomic(path string, data []byte, mode os.FileMode, force bool) err
 		_ = os.Remove(tmp)
 		return err
 	}
-	if !force && exportfile.Exists(path) {
-		_ = os.Remove(tmp)
-		return exportfile.ErrExists
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return nil
+	return exportfile.Place(tmp, path, force)
 }

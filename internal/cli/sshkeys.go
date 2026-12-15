@@ -8,6 +8,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"math/big"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -102,7 +103,11 @@ func sshStore(s *session, layer vault.Layer, name, pubName string, recs [2]vault
 		if n != name {
 			return "", false
 		}
-		if sshAutoDescription(old.Description) || (old.Description == "" && isSSHKeyRecord(old)) {
+		// Only an SSH key whose description is none or exactly the one this
+		// tool gave it follows the new type: a description the user wrote
+		// (even "SSH private key (prod deploy)"), and any record that is not an
+		// SSH key, keep theirs.
+		if (old.Description == "" || sshAutoDescription(old.Description)) && isSSHKeyRecord(old) {
 			return recs[0].Record.Description, true
 		}
 		return "", false
@@ -128,11 +133,13 @@ func sshStore(s *session, layer vault.Layer, name, pubName string, recs [2]vault
 	return res, false, mapErr(err, name)
 }
 
-// sshAutoDescription reports whether d is a description ssh-keygen or ssh-import
-// gave a private key: `SSH private key (<type>)`.
-func sshAutoDescription(d string) bool {
-	return strings.HasPrefix(d, "SSH private key (") && strings.HasSuffix(d, ")")
-}
+// sshAutoDescriptionRE is the description ssh-keygen and ssh-import give a
+// private key: `SSH private key (<type>)` with a type sshTypeText produces.
+var sshAutoDescriptionRE = regexp.MustCompile(`^SSH private key \((ed25519|rsa-[0-9]+|ecdsa-nistp(256|384|521))\)$`)
+
+// sshAutoDescription reports whether d is exactly a description this tool gave
+// a private key, so that a description the user wrote is never taken for one.
+func sshAutoDescription(d string) bool { return sshAutoDescriptionRE.MatchString(d) }
 
 // sshTypeText is the short type of a public key, as the description and the
 // audit say it: ed25519, rsa-3072, ecdsa-nistp256.
@@ -210,28 +217,32 @@ func isSSHKeyRecord(rec vault.Record) bool {
 	return ok
 }
 
-// sshPairNames are the names that go when the SSH key name of layer is
-// removed: name and, when the same layer holds name_PUB with the description
-// ssh-keygen gave it, that one too. keptPub reports a name_PUB of the layer
-// that is not the key's own, which stays.
-func sshPairNames(s *session, layer vault.Layer, name string) (names []string, keptPub bool, err error) {
-	pubName := name + sshPubSuffix
-	names = []string{name}
+// isOwnPublicRecord is the test that a record is the public key ssh-keygen made
+// for the key name: it has the description `SSH public key of NAME`. The remove
+// paths use it twice, when they decide and again under the vault lock.
+func isOwnPublicRecord(name string) func(vault.Record) bool {
+	return func(r vault.Record) bool { return r.Description == sshPublicDesc(name) }
+}
+
+// sshPairNames looks, in layer, for the public key of the SSH key name:
+// pubName is its name (NAME_PUB), own says that the layer holds it with the
+// description ssh-keygen gave it, so it is removed with the key, and foreign
+// that the layer holds a record of that name that is not the key's own, which
+// stays.
+func sshPairNames(s *session, layer vault.Layer, name string) (pubName string, own, foreign bool, err error) {
+	pubName = name + sshPubSuffix
 	all, err := s.v.ListAll()
 	if err != nil {
-		return nil, false, err
+		return "", false, false, err
 	}
 	defer wipeEntries(all)
 	for _, o := range all {
 		if o.Name == pubName && sameLayer(o.Layer, layer) {
-			if o.Record.Description == sshPublicDesc(name) {
-				names = append(names, pubName)
-			} else {
-				keptPub = true
-			}
+			own = isOwnPublicRecord(name)(o.Record)
+			foreign = !own
 		}
 	}
-	return names, keptPub, nil
+	return pubName, own, foreign, nil
 }
 
 // wipeRawKey zeroes what it can of a parsed private key. The standard library

@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -286,6 +287,53 @@ func Exists(path string) bool {
 	return err == nil
 }
 
+// Place finishes an atomic write: the finished temp file tmp, which it always
+// consumes, becomes path. With force it replaces whatever is there (a
+// rename). Without it, it never does: it links tmp to path, which fails if
+// anything is there at that moment (a file made after the caller's own check
+// included), and removes tmp; ErrExists says that. A file system that cannot
+// link falls back to a second look and a rename, which leaves a window of a
+// few instructions.
+func Place(tmp, path string, force bool) error {
+	return place(tmp, path, force, os.Link)
+}
+
+// place is Place with the link call injected, so that the fallback of a file
+// system without hard links can be exercised on one that has them.
+func place(tmp, path string, force bool, link func(oldname, newname string) error) error {
+	if force {
+		if err := os.Rename(tmp, path); err != nil {
+			_ = os.Remove(tmp)
+			return ErrWrite
+		}
+		return nil
+	}
+	err := link(tmp, path)
+	switch {
+	case err == nil:
+		_ = os.Remove(tmp)
+		return nil
+	case errors.Is(err, fs.ErrExist):
+		_ = os.Remove(tmp)
+		return ErrExists
+	case errors.Is(err, fs.ErrNotExist):
+		// The temp file or the directory is gone: nothing can be placed.
+		_ = os.Remove(tmp)
+		return ErrWrite
+	}
+	// No hard links here (some network and FAT file systems): look once more
+	// right before the rename.
+	if Exists(path) {
+		_ = os.Remove(tmp)
+		return ErrExists
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return ErrWrite
+	}
+	return nil
+}
+
 // Write stores data at path atomically: a temp file in the same directory,
 // owner-only, fsynced, then renamed over the target. Without force an
 // existing target is ErrExists and nothing is written. The temp file is
@@ -323,13 +371,8 @@ func Write(path string, data []byte, force bool) error {
 		_ = os.Remove(tmp)
 		return ErrWrite
 	}
-	if !force && Exists(path) {
-		_ = os.Remove(tmp)
-		return ErrExists
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return ErrWrite
+	if err := Place(tmp, path, force); err != nil {
+		return err
 	}
 	if runtime.GOOS != "windows" {
 		if d, err := os.Open(dir); err == nil {

@@ -16,7 +16,6 @@ func init() {
 		"q.allow_tail":        "¿Por cuánto tiempo puede usarlo el agente?",
 		"q.ssh_generate":      "%[1]s pide generar la llave SSH %[2]s (%[3]s) para: %[4]s",
 		"q.ssh_generate_tail": "¿Por cuánto tiempo puede usarla el agente? La llave privada se queda en la bóveda; el agente solo recibe la llave pública.",
-		"row.ssh_key":         "Llave SSH",
 		"q.allow_now_tail":    "¿Permitir que los agentes lo usen ahora mismo?",
 		"q.grant_tail":        "¿Concederlo?",
 		"val.name_saved":      "%[1]s (ya guardado)",

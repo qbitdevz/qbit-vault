@@ -222,7 +222,7 @@ func TestWipeFileOverwritesWithZerosThenRemoves(t *testing.T) {
 		}
 		defer fh.Close()
 	}
-	if err := wipeFile(p); err != nil {
+	if err := wipeFile(p, idOf(t, p)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Lstat(p); !os.IsNotExist(err) {
@@ -251,7 +251,7 @@ func TestWipeFileRefusesWhatItCannotRemoveAndLeavesItIntact(t *testing.T) {
 	if err := os.Link(p, hard); err != nil {
 		t.Skip("hard links are not available")
 	}
-	if err := wipeFile(p); !errors.Is(err, errHardLinked) {
+	if err := wipeFile(p, idOf(t, p)); !errors.Is(err, errHardLinked) {
 		t.Fatalf("hard linked: %v", err)
 	}
 	for _, f := range []string{p, hard} {
@@ -271,7 +271,7 @@ func TestWipeFileRefusesWhatItCannotRemoveAndLeavesItIntact(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.Chmod(dir, 0o700)
-	if err := wipeFile(q); !errors.Is(err, errNoUnlink) {
+	if err := wipeFile(q, idOf(t, q)); !errors.Is(err, errNoUnlink) {
 		t.Fatalf("read-only directory: %v", err)
 	}
 	if b, _ := os.ReadFile(q); string(b) != "TESTSECRET_keep_me" {
@@ -281,7 +281,7 @@ func TestWipeFileRefusesWhatItCannotRemoveAndLeavesItIntact(t *testing.T) {
 
 func TestWipeFileRefusesWhatIsNotARegularFile(t *testing.T) {
 	dir := t.TempDir()
-	if err := wipeFile(dir); err == nil {
+	if err := wipeFile(dir, fileID{}); err == nil {
 		t.Fatal("a directory was wiped")
 	}
 	if _, err := os.Stat(dir); err != nil {
@@ -292,13 +292,13 @@ func TestWipeFileRefusesWhatIsNotARegularFile(t *testing.T) {
 	if err := os.Symlink(target, link); err != nil {
 		t.Skip("symlinks are not available")
 	}
-	if err := wipeFile(link); err == nil {
+	if err := wipeFile(link, fileID{}); err == nil {
 		t.Fatal("a symlink was wiped")
 	}
 	if b, _ := os.ReadFile(target); string(b) != "keep" {
 		t.Fatal("the link's target was touched")
 	}
-	if err := wipeFile(filepath.Join(dir, "missing")); err == nil {
+	if err := wipeFile(filepath.Join(dir, "missing"), fileID{}); err == nil {
 		t.Fatal("a missing file was reported as wiped")
 	}
 }

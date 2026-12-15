@@ -113,6 +113,28 @@ func (v *Vault) PutPairWithGrants(layer Layer, pair [2]NamedRecord, replace bool
 	return res, err
 }
 
+type removeOptions struct {
+	onlyIf map[string]func(Record) bool
+}
+
+// RemoveOption changes what RemoveManyWithGrants removes.
+type RemoveOption func(*removeOptions)
+
+// RemoveOnlyIf makes name (one of the names RemoveManyWithGrants is given)
+// optional: it is removed only if, once the vault is locked for the write, it
+// is still there and fn, given a copy of the record (wiped when fn returns),
+// says true. A name that is gone is skipped without error, and one that fn
+// refuses stays with its grants (GrantsResult.Kept). It is how a caller that
+// decided what to remove earlier (a dialog ago) keeps what changed since.
+func RemoveOnlyIf(name string, fn func(Record) bool) RemoveOption {
+	return func(o *removeOptions) {
+		if o.onlyIf == nil {
+			o.onlyIf = map[string]func(Record) bool{}
+		}
+		o.onlyIf[name] = fn
+	}
+}
+
 // RemoveManyWithGrants removes names from layer in one locked write and drops
 // the grants of each of them and of their aliases (a grant is stored under the
 // name it was asked with). Every name must exist: otherwise ErrNotFound names
@@ -122,7 +144,15 @@ func (v *Vault) PutPairWithGrants(layer Layer, pair [2]NamedRecord, replace bool
 // to save the grants after the vault was written is a GrantsStepError, and then
 // the records are gone. Nothing is kept as a previous value: that exists for a
 // replace, not a removal, as for RemoveWithGrants.
-func (v *Vault) RemoveManyWithGrants(layer Layer, names []string, ed GrantsEditor) (GrantsResult, error) {
+//
+// Without RemoveOnlyIf every name must exist. The result lists what was
+// removed (GrantsResult.Removed) and what a RemoveOnlyIf left (Kept); at least
+// one name has to be removed or the call is ErrNotFound.
+func (v *Vault) RemoveManyWithGrants(layer Layer, names []string, ed GrantsEditor, opts ...RemoveOption) (GrantsResult, error) {
+	var o removeOptions
+	for _, opt := range opts {
+		opt(&o)
+	}
 	if len(names) == 0 {
 		return GrantsResult{}, errors.New("vault: no names to remove")
 	}
@@ -145,17 +175,35 @@ func (v *Vault) RemoveManyWithGrants(layer Layer, names []string, ed GrantsEdito
 			st      *state
 			aad     AAD
 			pending []byte // the grants body to save once the vault is saved
+			removed []string
+			kept    []string
 		)
 		defer func() { clear(pending) }()
 		if err := v.mutateLocked(func(b *body) error {
 			recs := b.secrets(layer, false)
 			var dropFor []string
+			removed, kept = nil, nil
 			for _, n := range names {
 				w, ok := recs[n]
-				if !ok {
+				if cond := o.onlyIf[n]; cond != nil {
+					if !ok {
+						continue
+					}
+					rec := fromWire(n, w)
+					stay := !cond(rec)
+					rec.Value.Wipe()
+					if stay {
+						kept = append(kept, n)
+						continue
+					}
+				} else if !ok {
 					return withName(ErrNotFound, n)
 				}
+				removed = append(removed, n)
 				dropFor = append(append(dropFor, n), w.Aliases...)
+			}
+			if len(removed) == 0 {
+				return withName(ErrNotFound, names[0])
 			}
 			if ed != nil {
 				// Prepared here, saved below: a failure now writes nothing.
@@ -171,7 +219,7 @@ func (v *Vault) RemoveManyWithGrants(layer Layer, names []string, ed GrantsEdito
 				st, aad, pending = s, a, out
 				res = GrantsResult{Changed: n, Reset: reset}
 			}
-			for _, n := range names {
+			for _, n := range removed {
 				delete(recs, n)
 			}
 			b.dropEmptyProject(layer)
@@ -180,6 +228,7 @@ func (v *Vault) RemoveManyWithGrants(layer Layer, names []string, ed GrantsEdito
 			res = GrantsResult{}
 			return err
 		}
+		res.Removed, res.Kept = removed, kept
 		if pending != nil {
 			if err := v.st.saveGrants(st, aad, pending); err != nil {
 				// The records are removed; only ending their grants failed.

@@ -212,3 +212,63 @@ func TestAliasesRoundTripAndAreAbsentWhenNone(t *testing.T) {
 		t.Fatalf("a payload without aliases writes the field: %s", plain)
 	}
 }
+
+// Place finishes a write without ever replacing a file that is there when it
+// runs (the check in Write is made earlier, and a file may appear between that
+// check and the finish).
+func TestPlaceNeverReplacesWithoutForce(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "out")
+	tmp := func(content string) string {
+		p := filepath.Join(dir, ".tmp-"+content)
+		if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	// Free path: the temp file becomes it and is gone.
+	a := tmp("a")
+	if err := Place(a, path, false); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(path); string(b) != "a" {
+		t.Fatalf("path holds %q", b)
+	}
+	if Exists(a) {
+		t.Fatal("the temp file was left")
+	}
+	// A file that appeared meanwhile is kept, and the temp file is removed.
+	b := tmp("b")
+	if err := Place(b, path, false); !errors.Is(err, ErrExists) {
+		t.Fatalf("err=%v, want ErrExists", err)
+	}
+	if got, _ := os.ReadFile(path); string(got) != "a" {
+		t.Fatalf("an existing file was replaced: %q", got)
+	}
+	if Exists(b) {
+		t.Fatal("the temp file was left after a refusal")
+	}
+	// A dangling link counts as existing, and is not written through.
+	link := filepath.Join(dir, "dangling")
+	if err := os.Symlink(filepath.Join(dir, "nowhere"), link); err == nil {
+		c := tmp("c")
+		if err := Place(c, link, false); !errors.Is(err, ErrExists) || Exists(filepath.Join(dir, "nowhere")) {
+			t.Fatalf("dangling link: %v", err)
+		}
+	}
+	// With force it replaces.
+	d := tmp("d")
+	if err := Place(d, path, true); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(path); string(got) != "d" {
+		t.Fatalf("force did not replace: %q", got)
+	}
+	// A missing temp file is a write failure, not a panic or a replace.
+	if err := Place(filepath.Join(dir, "missing"), path, false); !errors.Is(err, ErrExists) && !errors.Is(err, ErrWrite) {
+		t.Fatalf("missing temp: %v", err)
+	}
+	if got, _ := os.ReadFile(path); string(got) != "d" {
+		t.Fatal("a missing temp file changed the target")
+	}
+}

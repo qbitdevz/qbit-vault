@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rsa"
 	"encoding/binary"
+	"errors"
 	"io"
 	"log"
 	"math/rand/v2"
@@ -13,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -23,7 +25,7 @@ import (
 // Regression tests from the independent verification of the SSH agent
 // (odd/tasks/ssh-keys.md T1): the wire loop under hostile input, the signing
 // rules, the socket under abuse, a large frame, the stale-socket sweep, and the
-// idle deadline of a connection.
+// cap, eviction and write deadline of the connections, and the accept loop.
 
 // verifyKeys is a keyring with one Ed25519 and one RSA key, and what a reply
 // must never contain of them.
@@ -422,61 +424,217 @@ func TestSweepStaleSocketDir(t *testing.T) {
 	assertAgentGone(t, home)
 }
 
-// A client that holds connections without asking anything cannot keep others
-// out for the whole run: a connection idle for agentIdleTimeout is closed.
-func TestAgentIdleConnectionsAreClosed(t *testing.T) {
-	skipNoAgent(t)
-	old := agentIdleTimeout
-	agentIdleTimeout = 300 * time.Millisecond
-	t.Cleanup(func() { agentIdleTimeout = old })
-	ag, _, _, rf := startVerifyAgent(t)
-	t.Cleanup(func() { ag.stop(); rf.cleanup() })
-
-	var idle []net.Conn
+// fillAgent opens maxAgentConns connections, a few milliseconds apart so their
+// ages differ, and waits until the agent holds them all.
+func fillAgent(t *testing.T, ag *sshAgent) []net.Conn {
+	t.Helper()
+	var conns []net.Conn
 	for i := 0; i < maxAgentConns; i++ {
-		idle = append(idle, dialAgent(t, ag.path))
+		conns = append(conns, dialAgent(t, ag.path))
+		time.Sleep(3 * time.Millisecond)
 	}
 	waitHeld(t, ag, maxAgentConns)
-	// Every slot is taken: a new client is turned away.
-	if listOver(dialAgent(t, ag.path)) {
-		t.Fatal("a client was served with every slot taken")
+	return conns
+}
+
+// closedByAgent reports whether the agent has closed c (a read ends in EOF).
+func closedByAgent(c net.Conn) bool {
+	_ = c.SetReadDeadline(time.Now().Add(time.Second))
+	_, err := c.Read(make([]byte, 1))
+	return err == io.EOF
+}
+
+// With every slot taken and no connection idle long enough, a new client is
+// turned away and the held connections are left alone (the cap, N).
+func TestAgentCapTurnsAwayTheThirtyThirdConnection(t *testing.T) {
+	skipNoAgent(t)
+	ag, _, _, rf := startVerifyAgent(t)
+	t.Cleanup(func() { ag.stop(); rf.cleanup() })
+	conns := fillAgent(t, ag)
+	extra := dialAgent(t, ag.path)
+	if listOver(extra) {
+		t.Fatal("a client was served with every slot taken and none idle")
 	}
-	// After the idle window the held connections are closed by the agent...
-	time.Sleep(3 * agentIdleTimeout)
-	_ = idle[0].SetReadDeadline(time.Now().Add(time.Second))
-	if _, err := idle[0].Read(make([]byte, 1)); err != io.EOF {
-		t.Fatalf("an idle connection was not closed by the agent: %v", err)
+	if !closedByAgent(extra) {
+		t.Fatal("the connection over the cap was not closed")
 	}
-	waitHeld(t, ag, 0)
-	// ...and a client is served again.
-	if !listOver(dialAgent(t, ag.path)) {
-		t.Fatal("a client was not served after the idle connections were closed")
+	for i, c := range conns {
+		if !listOver(c) {
+			t.Fatalf("held connection %d was disturbed by the refused one", i)
+		}
 	}
 }
 
-// A request that starts and never ends (a header with no body) is cut off by
-// the same deadline, and a client that keeps asking is not.
-func TestAgentDeadlineResetsOnEachRequest(t *testing.T) {
+// A quiet connection is not closed while a slot is free: a client that dials
+// once and signs minutes apart (ssh -A, a long deploy) gets its next answer.
+func TestAgentKeepsAQuietConnectionWhileSlotsAreFree(t *testing.T) {
 	skipNoAgent(t)
-	old := agentIdleTimeout
-	agentIdleTimeout = 400 * time.Millisecond
-	t.Cleanup(func() { agentIdleTimeout = old })
+	oldW, oldE := agentWriteTimeout, agentEvictIdle
+	agentWriteTimeout, agentEvictIdle = 200*time.Millisecond, 100*time.Millisecond
+	t.Cleanup(func() { agentWriteTimeout, agentEvictIdle = oldW, oldE })
 	ag, _, _, rf := startVerifyAgent(t)
 	t.Cleanup(func() { ag.stop(); rf.cleanup() })
 
-	busy := dialAgent(t, ag.path)
-	stuck := dialAgent(t, ag.path)
-	_, _ = stuck.Write(append(binary.BigEndian.AppendUint32(nil, 100), 1))
-	// The busy client asks every 150 ms for a full second, longer than the
-	// idle window: each request resets it.
-	for i := 0; i < 7; i++ {
-		if !listOver(busy) {
-			t.Fatalf("request %d of a busy client failed", i)
-		}
-		time.Sleep(150 * time.Millisecond)
+	quiet := dialAgent(t, ag.path)
+	if !listOver(quiet) {
+		t.Fatal("first request failed")
 	}
-	_ = stuck.SetReadDeadline(time.Now().Add(time.Second))
-	if _, err := stuck.Read(make([]byte, 1)); err != io.EOF {
-		t.Fatalf("a half-sent request was not cut off: %v", err)
+	// Several times the write deadline (a stand-in for the old 60 s idle close).
+	time.Sleep(1200 * time.Millisecond)
+	if !listOver(quiet) {
+		t.Fatal("a quiet connection was closed while slots were free")
+	}
+}
+
+// With every slot taken, a new connection evicts the one idle the longest, and
+// only that one.
+func TestAgentEvictsTheLongestIdleWhenFull(t *testing.T) {
+	skipNoAgent(t)
+	oldE := agentEvictIdle
+	agentEvictIdle = 150 * time.Millisecond
+	t.Cleanup(func() { agentEvictIdle = oldE })
+	ag, _, _, rf := startVerifyAgent(t)
+	t.Cleanup(func() { ag.stop(); rf.cleanup() })
+	conns := fillAgent(t, ag)
+	time.Sleep(2 * agentEvictIdle)
+	// conns[0] is the oldest; using it makes conns[1] the one idle the longest.
+	if !listOver(conns[0]) {
+		t.Fatal("conns[0] is not served")
+	}
+	fresh := dialAgent(t, ag.path)
+	if !listOver(fresh) {
+		t.Fatal("a new client was not served although the longest-idle connection could be evicted")
+	}
+	if !closedByAgent(conns[1]) {
+		t.Fatal("the connection idle the longest was not evicted")
+	}
+	for _, i := range []int{0, 2, 17, maxAgentConns - 1} {
+		if !listOver(conns[i]) {
+			t.Fatalf("connection %d was evicted but was not the longest idle", i)
+		}
+	}
+	if got := ag.held(); got != maxAgentConns {
+		t.Fatalf("the agent holds %d connections, want %d", got, maxAgentConns)
+	}
+}
+
+// A client that sends requests and never reads the answers is cut off after
+// agentWriteTimeout, whatever slots are free.
+func TestAgentCutsOffAClientThatNeverReads(t *testing.T) {
+	skipNoAgent(t)
+	old := agentWriteTimeout
+	agentWriteTimeout = 300 * time.Millisecond
+	t.Cleanup(func() { agentWriteTimeout = old })
+	ag, v, _, rf := startVerifyAgent(t)
+	t.Cleanup(func() { ag.stop(); rf.cleanup() })
+
+	c := dialAgent(t, ag.path)
+	// Sign requests (the answers fill the socket buffers), written without
+	// reading one: the agent's write blocks and then times out.
+	payload := signFrame(v.edPub, []byte("data"), 0)
+	req := append(binary.BigEndian.AppendUint32(nil, uint32(len(payload))), payload...)
+	var burst []byte
+	for i := 0; i < 20000; i++ {
+		burst = append(burst, req...)
+	}
+	_ = c.SetWriteDeadline(time.Now().Add(5 * time.Second))
+	_, _ = c.Write(burst)
+	waitHeld(t, ag, 0)
+	// Another client is unaffected.
+	if !listOver(dialAgent(t, ag.path)) {
+		t.Fatal("the agent stopped serving after cutting a client off")
+	}
+}
+
+// flakyListener fails the first Accept calls with err, then accepts for real.
+type flakyListener struct {
+	net.Listener
+	mu   sync.Mutex
+	errs []error
+}
+
+func (f *flakyListener) Accept() (net.Conn, error) {
+	f.mu.Lock()
+	if len(f.errs) > 0 {
+		err := f.errs[0]
+		f.errs = f.errs[1:]
+		f.mu.Unlock()
+		return nil, err
+	}
+	f.mu.Unlock()
+	return f.Listener.Accept()
+}
+
+func listenerAt(t *testing.T) (net.Listener, string, *runFiles) {
+	t.Helper()
+	skipNoAgent(t)
+	rf, err := newRunDir(shortHome(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { rf.cleanup() })
+	path := filepath.Join(rf.dir, sshAgentSocket)
+	ln, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ln, path, rf
+}
+
+// No file descriptors left (EMFILE, ENFILE) and the like pass: the loop waits
+// and goes on instead of ending, so the child keeps its agent.
+func TestAgentAcceptRetriesPassingErrors(t *testing.T) {
+	ln, path, _ := listenerAt(t)
+	v := newVerifyKeys(t)
+	ag := serveAgent(&flakyListener{Listener: ln, errs: []error{
+		&net.OpError{Op: "accept", Err: os.NewSyscallError("accept", syscall.EMFILE)},
+		os.NewSyscallError("accept", syscall.ENFILE),
+		os.NewSyscallError("accept", syscall.ECONNABORTED),
+	}}, path, v.kr)
+	if !listOver(dialAgent(t, path)) {
+		t.Fatal("the agent did not survive passing accept errors")
+	}
+	if ag.stop(); ag.acceptFailed() {
+		t.Fatal("passing errors were recorded as a failure")
+	}
+}
+
+// Any other accept error ends the loop, and the agent says so.
+func TestAgentAcceptGivesUpOnAnOtherErrorAndSaysSo(t *testing.T) {
+	ln, path, _ := listenerAt(t)
+	v := newVerifyKeys(t)
+	ag := serveAgent(&flakyListener{Listener: ln, errs: []error{errors.New("boom")}}, path, v.kr)
+	for i := 0; i < 200 && !ag.acceptFailed(); i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !ag.acceptFailed() {
+		t.Fatal("the failure was not recorded")
+	}
+	done := make(chan struct{})
+	go func() { ag.stop(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("stop hangs after the accept loop gave up")
+	}
+}
+
+// A normal stop is not a failure, and a pause in the loop does not delay it.
+func TestAgentStopIsNotAFailureAndInterruptsABackoff(t *testing.T) {
+	ln, path, _ := listenerAt(t)
+	v := newVerifyKeys(t)
+	errs := make([]error, 50)
+	for i := range errs {
+		errs[i] = os.NewSyscallError("accept", syscall.EMFILE)
+	}
+	ag := serveAgent(&flakyListener{Listener: ln, errs: errs}, path, v.kr)
+	time.Sleep(50 * time.Millisecond)
+	start := time.Now()
+	ag.stop()
+	if d := time.Since(start); d > 2*acceptBackoffMax {
+		t.Fatalf("stop waited %v for the backoff", d)
+	}
+	if ag.acceptFailed() {
+		t.Fatal("a stop was recorded as a failure")
 	}
 }

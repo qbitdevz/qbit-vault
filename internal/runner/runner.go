@@ -126,6 +126,9 @@ type Result struct {
 	// Signatures is how many signatures the SSH agent produced for the
 	// child; zero without an agent.
 	Signatures int
+	// SSHAgentFailed: the SSH agent stopped accepting connections before the
+	// command ended (an error that does not pass); the command ran on.
+	SSHAgentFailed bool
 }
 
 // tail keeps the last limit bytes written to it.
@@ -154,6 +157,7 @@ func Run(ctx context.Context, s Spec) (Result, error) {
 	res, err := run(ctx, s, &x)
 	res.CleanupFailed = x.cleanupFailed
 	res.Signatures = x.signatures
+	res.SSHAgentFailed = x.agentFailed
 	return res, err
 }
 
@@ -161,6 +165,7 @@ func Run(ctx context.Context, s Spec) (Result, error) {
 type extras struct {
 	cleanupFailed bool
 	signatures    int
+	agentFailed   bool
 }
 
 func run(ctx context.Context, s Spec, x *extras) (Result, error) {
@@ -247,7 +252,10 @@ func run(ctx context.Context, s Spec, x *extras) (Result, error) {
 			if err != nil {
 				return Result{}, err
 			}
-			defer func() { x.signatures = ag.stop() }()
+			defer func() {
+				x.agentFailed = ag.acceptFailed()
+				x.signatures = ag.stop()
+			}()
 			cmd.Env = append(cmd.Env, SSHAuthSock+"="+ag.path)
 		}
 	}

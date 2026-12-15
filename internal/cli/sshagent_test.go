@@ -1,8 +1,11 @@
 package cli
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net"
 	"net/url"
 	"os"
@@ -15,9 +18,11 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/qbitdevz/qbit-vault/internal/audit"
+	"github.com/qbitdevz/qbit-vault/internal/broker"
 	"github.com/qbitdevz/qbit-vault/internal/conformance"
 	"github.com/qbitdevz/qbit-vault/internal/hosts/skill"
 	"github.com/qbitdevz/qbit-vault/internal/refusal"
+	"github.com/qbitdevz/qbit-vault/internal/runner"
 )
 
 // The SSH agent of exec (odd/tasks/ssh-keys.md S5): `exec --ssh-agent NAME` and
@@ -493,12 +498,36 @@ func TestMCPJobSSHAgentStoppedMidRun(t *testing.T) {
 	}
 }
 
-// OpenSSH's own client signs through the agent: ssh-keygen -Y sign -U asks the
-// agent at SSH_AUTH_SOCK for a signature, and the result verifies.
-func TestSSHAgentExecSignsForOpenSSH(t *testing.T) {
+// skipUnlessOpenSSHSignsThroughAgent skips only when the installed OpenSSH is
+// known not to support `ssh-keygen -Y sign -U` (agent signing, OpenSSH 8.1): a
+// missing tool or an older release. Every other failure of the test is a
+// failure.
+func skipUnlessOpenSSHSignsThroughAgent(t *testing.T) {
+	t.Helper()
 	if _, err := exec.LookPath("ssh-keygen"); err != nil {
 		t.Skip("ssh-keygen is not installed")
 	}
+	out, err := exec.Command("ssh", "-V").CombinedOutput() // "OpenSSH_9.6p1 Ubuntu-..., OpenSSL ..."
+	if err != nil {
+		t.Skipf("cannot tell the OpenSSH version: %v", err)
+	}
+	var major, minor int
+	i := strings.Index(string(out), "OpenSSH_")
+	if i < 0 {
+		t.Skipf("not OpenSSH: %q", out)
+	}
+	if n, _ := fmt.Sscanf(string(out)[i:], "OpenSSH_%d.%d", &major, &minor); n != 2 {
+		t.Skipf("cannot read the OpenSSH version from %q", out)
+	}
+	if major < 8 || (major == 8 && minor < 1) {
+		t.Skipf("OpenSSH %d.%d cannot sign through an agent (needs 8.1)", major, minor)
+	}
+}
+
+// OpenSSH's own client signs through the agent: ssh-keygen -Y sign -U asks the
+// agent at SSH_AUTH_SOCK for a signature, and the result verifies.
+func TestSSHAgentExecSignsForOpenSSH(t *testing.T) {
+	skipUnlessOpenSSHSignsThroughAgent(t)
 	w := newAgentWorld(t)
 	dir := t.TempDir()
 	pubFile, msg := filepath.Join(dir, "key.pub"), filepath.Join(dir, "msg")
@@ -511,7 +540,7 @@ func TestSSHAgentExecSignsForOpenSSH(t *testing.T) {
 	sign := `ssh-keygen -Y sign -U -f "` + pubFile + `" -n qbv "` + msg + `"`
 	code, out, errs := w.run("", agentArgs(sessA, []string{agentKey}, sign)...)
 	if code != 0 {
-		t.Skipf("this ssh-keygen cannot sign through an agent: code=%d out=%q err=%q", code, out, errs)
+		t.Fatalf("ssh-keygen -Y sign through the agent failed: code=%d out=%q err=%q", code, out, errs)
 	}
 	if fin := finishedExec(t, w); fin.Signatures != 1 {
 		t.Fatalf("signatures = %d, want 1 (out=%q err=%q)", fin.Signatures, out, errs)
@@ -710,7 +739,7 @@ func TestSkillTellsTheAgentToUseTheSSHAgent(t *testing.T) {
 	}
 }
 
-// S10, S11, S12 in the skill: the agent may ask the vault for a new SSH key
+// The skill says that the agent may ask the vault for a new SSH key
 // (and gets only the public key), may propose to remove one, uses it through
 // the agent, and never asks for, prints or exports a private key.
 func TestSkillTellsTheAgentToAskForAndRemoveSSHKeys(t *testing.T) {
@@ -731,5 +760,70 @@ func TestSkillTellsTheAgentToAskForAndRemoveSSHKeys(t *testing.T) {
 		if strings.Contains(text, bad) {
 			t.Errorf("the skill mentions %q", bad)
 		}
+	}
+}
+
+// The cap of keys per command is one number: the runner's, the broker's (the
+// contract) and the usage error the CLI prints all say 8.
+func TestSSHAgentKeyCapIsOneNumber(t *testing.T) {
+	if runner.MaxSSHAgentKeys != 8 || broker.MaxSSHAgentKeys != runner.MaxSSHAgentKeys {
+		t.Fatalf("runner %d, broker %d", runner.MaxSSHAgentKeys, broker.MaxSSHAgentKeys)
+	}
+}
+
+// A check with no keys has nothing to refuse and does not look at the home.
+func TestCheckSSHAgentWithNoKeys(t *testing.T) {
+	if err := checkSSHAgent("/a/home/that/does/not/exist", nil); err != nil {
+		t.Fatalf("nil keys: %v", err)
+	}
+	if err := checkSSHAgent("", []sshAgentKey{}); err != nil {
+		t.Fatalf("no keys: %v", err)
+	}
+}
+
+// A failure of the check that is neither of the two known ones is still a
+// typed refusal with a fixed message and a hint, never an empty message or the
+// error's own text.
+func TestSSHAgentCheckRefusalsAreFixedText(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err       error
+		msg, hint string
+	}{
+		"socket path": {runner.ErrSSHSocketPath, msgSSHSocketPath, hintSocketPath},
+		"not a key":   {&runner.NotSSHKeyError{Name: agentKey}, agentKey + " is not an SSH private key", hintNotSSHKey},
+		"other":       {runner.ErrRunDir, msgSSHAgentCheck, hintSSHAgentCheck},
+		"unexpected":  {errors.New("open /home/someone/.secret: boom"), msgSSHAgentCheck, hintSSHAgentCheck},
+	} {
+		err := sshAgentCheckRefusal(agentKey, tc.err)
+		var r refusal.Refusal
+		if !errors.As(err, &r) {
+			t.Fatalf("%s: %v is not a refusal", name, err)
+		}
+		if r.Type != refusal.Internal || r.Name == nil || *r.Name != agentKey || r.Message != tc.msg || r.Hint != tc.hint {
+			t.Errorf("%s: %+v", name, r)
+		}
+		if strings.Contains(r.Message+r.Hint, "/home/") {
+			t.Errorf("%s: the refusal repeats the error", name)
+		}
+	}
+}
+
+// An agent that stopped accepting connections mid-run is noted in the audit
+// record of the exec; the command's exit and output are unchanged.
+func TestSSHAgentExecAuditNotesAnAgentThatGaveUp(t *testing.T) {
+	w := newAgentWorld(t)
+	old := runCommand
+	t.Cleanup(func() { runCommand = old })
+	runCommand = func(_ context.Context, sp runner.Spec) (runner.Result, error) {
+		if sp.OnStart != nil {
+			sp.OnStart()
+		}
+		return runner.Result{Started: true, SSHAgentFailed: true}, nil
+	}
+	if code, out, errs := w.run("", agentArgs(sessA, []string{agentKey}, "true")...); code != 0 {
+		t.Fatalf("code=%d out=%q err=%q", code, out, errs)
+	}
+	if fin := finishedExec(t, w); fin.Detail != detailSSHAgentFailed || fin.Outcome != "finished" {
+		t.Fatalf("audit finished = %+v", fin)
 	}
 }

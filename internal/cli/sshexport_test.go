@@ -14,6 +14,7 @@ import (
 
 	"github.com/qbitdevz/qbit-vault/internal/audit"
 	"github.com/qbitdevz/qbit-vault/internal/exitcode"
+	"github.com/qbitdevz/qbit-vault/internal/exportfile"
 	"github.com/qbitdevz/qbit-vault/internal/prompt/prompttest"
 )
 
@@ -391,5 +392,37 @@ func TestSSHExportHasHelp(t *testing.T) {
 		if !strings.Contains(out, s) {
 			t.Fatalf("help lacks %q:\n%s", s, out)
 		}
+	}
+}
+
+// writeFileAtomic does not replace an existing file without force (the early
+// refusal), replaces it with force, sets the mode, and leaves no temp file. A
+// file that appears after the early check is the case of exportfile.Place, and
+// is tested there (TestPlaceNeverReplacesWithoutForce).
+func TestWriteFileAtomicNeverClobbersWithoutForce(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "k.pub")
+	if err := writeFileAtomic(path, []byte("one\n"), 0o644, false); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" {
+		if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o644 {
+			t.Fatalf("mode: %v %v", fi, err)
+		}
+	}
+	if err := writeFileAtomic(path, []byte("two\n"), 0o644, false); !errors.Is(err, exportfile.ErrExists) {
+		t.Fatalf("err = %v", err)
+	}
+	if b, _ := os.ReadFile(path); string(b) != "one\n" {
+		t.Fatalf("an existing file was replaced: %q", b)
+	}
+	if err := writeFileAtomic(path, []byte("three\n"), 0o644, true); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(path); string(b) != "three\n" {
+		t.Fatalf("force did not replace: %q", b)
+	}
+	if ents, _ := os.ReadDir(dir); len(ents) != 1 {
+		t.Fatalf("temp files left: %d entries", len(ents))
 	}
 }

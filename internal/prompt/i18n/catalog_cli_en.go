@@ -23,7 +23,6 @@ func init() {
 		"q.allow_tail":        "How long may the agent use it?",
 		"q.ssh_generate":      "%[1]s asks to generate the SSH key %[2]s (%[3]s) for: %[4]s",
 		"q.ssh_generate_tail": "How long may the agent use it? The private key stays in the vault; the agent only gets the public key.",
-		"row.ssh_key":         "SSH key",
 		"q.allow_now_tail":    "Allow agents to use it right away?",
 		"q.grant_tail":        "Grant it?",
 		"val.name_saved":      "%[1]s (already saved)",
