@@ -28,6 +28,9 @@ const (
 
 func TestMain(m *testing.M) {
 	MockInit() // no D-Bus, no real keychain
+	if os.Getenv(envUnlockChild) != "" {
+		unlockChildMain() // a process of TestUnlockDialogOnceAcrossProcesses; never returns
+	}
 	// Test directories are ordinary disk; the real check has its own test.
 	memoryBacked = func(string) bool { return true }
 	os.Exit(m.Run())
