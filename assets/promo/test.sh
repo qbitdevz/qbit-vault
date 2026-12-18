@@ -61,7 +61,7 @@ expect "verify: the wrong resolution fails (9:16 as 16:9)" 1 "resolution 1080x19
 expect "verify: no audio stream fails"                   1 "expected one video and one audio stream" compose verify 916 "$V/noaudio.mp4"
 expect "verify: the wrong frame rate fails"              1 "frame rate 25/1, expected 30" compose verify 916 "$V/fps25.mp4"
 expect "verify: a video that is too short fails"         1 "duration 10"             compose verify 916 "$V/short.mp4"
-expect "verify: a file that is not there fails"          1 "returned non-zero exit status"                       compose verify 916 "$V/nothing.mp4"
+expect "verify: a file that is not there fails"          1 "nothing.mp4"                                         compose verify 916 "$V/nothing.mp4"
 
 # ---- compose.py timeline ------------------------------------------------------------
 # mkrec DIR S3 S4 S5 TUI: a marks.txt with scenes of those lengths (seconds); the marks
@@ -149,7 +149,7 @@ printf '#!/bin/sh\necho "ffmpeg version 8.0 (stub of test.sh)"\n' >"$STUB/ffmpeg
 lowdisk() {
   local t=$SCRATCH/tmp-lowdisk out rc left problems=
   mkdir -p "$t"
-  out=$(PATH=$STUB:$PATH TMPDIR=$t PROMO_MIN_FREE_MB=999999999 bash "$PROMO/make.sh" 2>&1); rc=$?
+  out=$(PATH=$STUB:$PATH TMPDIR=$t PROMO_WORK= PROMO_MIN_FREE_MB=999999999 bash "$PROMO/make.sh" 2>&1); rc=$?
   left=$(ls -A "$t")
   [ "$rc" -eq 2 ] || problems="$problems exit $rc (want 2);"
   grep -q "MB free where the work files go" <<<"$out" || problems="$problems no low-disk message;"
