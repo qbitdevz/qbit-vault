@@ -1,0 +1,149 @@
+#!/usr/bin/env bash
+# Fast tests of the promo tooling that need no Docker, no Chrome and no recording
+# (about half a minute; the Docker tests of the recording helpers are selftest.sh):
+#
+#   bash assets/promo/test.sh
+#
+#   - compose.py verify: every gate of the final file fails with a non-zero exit and says
+#     why (black frame 0, wrong resolution, no audio, wrong frame rate, too short), and a
+#     good file passes; the fixtures are tiny lavfi-generated MP4s (a white box on black);
+#   - compose.py timeline: the bounds (a recording that is too long or too short for a ~60 s
+#     video is refused, a good one is accepted and its cues are in order);
+#   - compose.py encode: refuses a music track shorter than the timeline;
+#   - music/synth.py load_cues: cues out of order, or too close to the end, are refused;
+#   - make.sh: the low-disk exit prints no "work files are kept" and leaves no temp dir.
+# Needs python3, ffmpeg and ffprobe on the PATH (make.sh itself wants ffmpeg 7+).
+set -u
+PROMO=$(cd "$(dirname "$0")" && pwd)
+SCRATCH=$(mktemp -d)
+trap 'rm -rf "$SCRATCH"' EXIT
+fails=0 passes=0
+
+# expect NAME WANT_STATUS TEXT CMD...: CMD must end with WANT_STATUS (0: any non-zero
+# status is a failure of the test; otherwise exactly a non-zero one) and, if TEXT is not
+# empty, print it on stdout or stderr.
+expect() {
+  local name=$1 want=$2 text=$3 rc out; shift 3
+  out=$("$@" 2>&1); rc=$?
+  if { [ "$want" -eq 0 ] && [ "$rc" -eq 0 ]; } || { [ "$want" -ne 0 ] && [ "$rc" -ne 0 ]; }; then
+    if [ -z "$text" ] || grep -q -- "$text" <<<"$out"; then echo "ok   $name"; passes=$((passes + 1)); return; fi
+  fi
+  echo "FAIL $name: exit $rc (want $([ "$want" -eq 0 ] && echo 0 || echo non-zero)), wanted text '$text'"
+  sed 's/^/     | /' <<<"$out" | head -20; fails=$((fails + 1))
+}
+py() { python3 -I "$@"; }
+compose() { py "$PROMO/compose.py" "$@"; }
+
+# ---- compose.py verify -------------------------------------------------------------
+# mkvideo FILE SIZE FPS SECONDS AUDIO(1|0) BOX_FROM: a black picture with a white box that
+# shows from BOX_FROM seconds on (0: frame 0 has the "hook"; 0.5: frame 0 is black).
+mkvideo() {
+  local out=$1 size=$2 fps=$3 dur=$4 audio=$5 box=$6
+  local args=(-f lavfi -i "color=c=black:s=$size:r=$fps:d=$dur,drawbox=x=100:y=100:w=400:h=200:color=white:t=fill:enable='gte(t,$box)'")
+  local codec=(-c:v libx264 -preset ultrafast -crf 30 -pix_fmt yuv420p)
+  if [ "$audio" -eq 1 ]; then
+    args+=(-f lavfi -i "sine=frequency=440:sample_rate=48000:duration=$dur"); codec+=(-c:a aac -b:a 64k -ar 48000)
+  fi
+  ffmpeg -nostdin -loglevel error -y "${args[@]}" "${codec[@]}" -movflags +faststart "$out" || { echo "test.sh: cannot make the fixture $out" >&2; exit 2; }
+}
+V=$SCRATCH/v; mkdir -p "$V"
+mkvideo "$V/good.mp4"      1080x1920 30 56 1 0
+mkvideo "$V/black0.mp4"    1080x1920 30 56 1 0.5
+mkvideo "$V/noaudio.mp4"   1080x1920 30 56 0 0
+mkvideo "$V/fps25.mp4"     1080x1920 25 56 1 0
+mkvideo "$V/short.mp4"     1080x1920 30 10 1 0
+expect "verify: a good 9:16 file passes"                 0 "ok good.mp4: 1080x1920 h264/yuv420p 30/1 fps" compose verify 916 "$V/good.mp4"
+expect "verify: a black frame 0 fails"                   1 "frame 0 looks blank"     compose verify 916 "$V/black0.mp4"
+expect "verify: the wrong resolution fails (9:16 as 16:9)" 1 "resolution 1080x1920, expected 1920x1080" compose verify 169 "$V/good.mp4"
+expect "verify: no audio stream fails"                   1 "expected one video and one audio stream" compose verify 916 "$V/noaudio.mp4"
+expect "verify: the wrong frame rate fails"              1 "frame rate 25/1, expected 30" compose verify 916 "$V/fps25.mp4"
+expect "verify: a video that is too short fails"         1 "duration 10"             compose verify 916 "$V/short.mp4"
+expect "verify: a file that is not there fails"          1 ""                        compose verify 916 "$V/nothing.mp4"
+
+# ---- compose.py timeline ------------------------------------------------------------
+# mkrec DIR S3 S4 S5 TUI: a marks.txt with scenes of those lengths (seconds); the marks
+# are what desktop/scenario.sh logs, in the order it logs them.
+mkrec() {
+  local d=$1; mkdir -p "$d"
+  awk -v s3="$2" -v s4="$3" -v s5="$4" -v tui="$5" 'BEGIN {
+    t = 1;       printf "%.3f s3_start\n", t; printf "%.3f s3_agent\n", t + s3 / 2; t += s3; printf "%.3f s3_end\n", t
+    t += 1;      printf "%.3f s4_start\n", t; t += s4; printf "%.3f s4_end\n", t
+    t += 1;      printf "%.3f s5_start\n", t; printf "%.3f s5_result\n", t + s5 / 2; printf "%.3f s5_export\n", t + s5 * 0.8; t += s5; printf "%.3f s5_end\n", t
+    t += 1;      printf "%.3f tui_start\n", t; t += tui; printf "%.3f tui_end\n", t }' >"$d/marks.txt"
+}
+mkrec "$SCRATCH/rec-good"  11 14 17 6
+mkrec "$SCRATCH/rec-long"  40 40 40 6
+mkrec "$SCRATCH/rec-short"  3  3  3 2
+expect "timeline: a recording that fits is accepted"     0 '"end"'                   compose timeline "$SCRATCH/rec-good" 916 "$SCRATCH/tl-good.json"
+expect "timeline: a recording that is too long fails"    1 "outside 55.0-62.0 s"     compose timeline "$SCRATCH/rec-long" 916 "$SCRATCH/tl-long.json"
+expect "timeline: a recording that is too short fails"   1 "outside 55.0-62.0 s"     compose timeline "$SCRATCH/rec-short" 916 "$SCRATCH/tl-short.json"
+expect "timeline: no timeline file is written on a refusal" 1 "" test -e "$SCRATCH/tl-long.json"
+expect "timeline: the good one lasts 55-62 s and the music outlasts it" 0 "" py -c '
+import json, sys
+tl = json.load(open(sys.argv[1]))
+assert 55.0 <= tl["end"] <= 62.0, tl["end"]
+assert tl["music"]["duration"] > tl["end"], tl["music"]
+' "$SCRATCH/tl-good.json"
+
+# ---- compose.py encode: the music must not be shorter than the video ----------------
+# The check runs before anything is read from the recording or the graphics: the fixtures
+# need only marks.txt and the timeline.
+ffmpeg -nostdin -loglevel error -y -f lavfi -i "sine=frequency=220:sample_rate=44100:duration=10" "$SCRATCH/music-short.wav"
+total=$(py -c 'import json,sys; print(json.load(open(sys.argv[1]))["end"] + 1)' "$SCRATCH/tl-good.json")
+ffmpeg -nostdin -loglevel error -y -f lavfi -i "sine=frequency=220:sample_rate=44100:duration=$total" "$SCRATCH/music-long.wav"
+expect "encode: music shorter than the video is refused" 1 "is shorter than the video" \
+  compose encode "$SCRATCH/rec-good" 916 en "$SCRATCH/tl-good.json" "$SCRATCH/nogfx.mkv" "$SCRATCH/music-short.wav" "$SCRATCH/out.mp4"
+nolong() { ! grep -q "shorter than the video" <<<"$("$@" 2>&1)"; }
+expect "encode: music as long as the video passes that check" 0 "" nolong \
+  compose encode "$SCRATCH/rec-good" 916 en "$SCRATCH/tl-good.json" "$SCRATCH/nogfx.mkv" "$SCRATCH/music-long.wav" "$SCRATCH/out.mp4"
+
+# ---- music/synth.py load_cues -------------------------------------------------------
+# cues DURATION PROBLEM INTRO DEMO BULLETS BELL: a timeline file with only the music entry.
+cues() {
+  local f=$SCRATCH/cues-$RANDOM.json
+  printf '{"music":{"duration":%s,"cues":{"problem":%s,"intro":%s,"demo":%s,"bullets":%s,"bell":%s}}}' "$@" >"$f"; echo "$f"
+}
+load_cues() { # TIMELINE: prints "duration problem intro demo bullets bell" or exits with the guard's message
+  py -c '
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("synth", sys.argv[1] + "/music/synth.py")
+m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+d, c = m.load_cues(sys.argv[2])
+print(d, c["problem"], c["intro"], c["demo"], c["bullets"], c["bell"])
+' "$PROMO" "$1"
+}
+expect "load_cues: cues in order are returned, in order" 0 "^60.8 2.8 6.2 10.2 46 53.8$" load_cues "$(cues 60.8 2.8 6.2 10.2 46 53.8)"
+expect "load_cues: the cues of a real timeline are accepted" 0 "" py -c '
+import json, sys
+json.dump({"music": json.load(open(sys.argv[1]))["music"]}, open(sys.argv[2], "w"))
+' "$SCRATCH/tl-good.json" "$SCRATCH/tl-music.json"
+expect "load_cues: ... and returned" 0 "" load_cues "$SCRATCH/tl-music.json"
+expect "load_cues: intro before problem is refused"      1 "out of order" load_cues "$(cues 60.8 6.2 2.8 10.2 46 53.8)"
+expect "load_cues: demo before intro is refused"         1 "out of order" load_cues "$(cues 60.8 2.8 10.2 6.2 46 53.8)"
+expect "load_cues: bullets before demo is refused"       1 "out of order" load_cues "$(cues 60.8 2.8 6.2 46 10.2 53.8)"
+expect "load_cues: bell before bullets is refused"       1 "out of order" load_cues "$(cues 60.8 2.8 6.2 10.2 53.8 46)"
+expect "load_cues: two cues at the same time are refused" 1 "out of order" load_cues "$(cues 60.8 2.8 6.2 6.2 46 53.8)"
+expect "load_cues: a cue at 0 is refused"                1 "out of order" load_cues "$(cues 60.8 0 6.2 10.2 46 53.8)"
+expect "load_cues: a bell too close to the end is refused" 1 "out of order" load_cues "$(cues 60.8 2.8 6.2 10.2 46 58.5)"
+expect "load_cues: a bell past the end is refused"       1 "out of order" load_cues "$(cues 60.8 2.8 6.2 10.2 46 61)"
+
+# ---- make.sh: the low-disk exit -------------------------------------------------------
+# It runs before the cleanup trap exists: no "work files are kept" and no empty temp dir.
+lowdisk() { # prints the output of make.sh and, last, what was left in its TMPDIR
+  local t=$SCRATCH/tmp-lowdisk out rc
+  mkdir -p "$t"
+  out=$(TMPDIR=$t PROMO_MIN_FREE_MB=999999999 PROMO_WORK= bash "$PROMO/make.sh" 2>&1); rc=$?
+  echo "$out"; echo "left in TMPDIR: [$(ls -A "$t" | tr '\n' ' ')]"; return "$rc"
+}
+nokept() { ! grep -q "work files are kept" <<<"$("$@" 2>&1)"; }
+ffv=$(ffmpeg -version 2>/dev/null | sed -n '1s/^ffmpeg version n\{0,1\}\([0-9]*\).*/\1/p')
+if [ "${ffv:-0}" -ge 7 ]; then
+  expect "make.sh: low disk exits 2 and says how much is free" 2 "MB free where the work files go" lowdisk
+  expect "make.sh: low disk does not say the work files are kept" 0 "" nokept lowdisk
+  expect "make.sh: low disk leaves no temp dir" 2 "left in TMPDIR: \[\]" lowdisk
+else
+  echo "skip make.sh low-disk tests: ffmpeg ${ffv:-?} < 7 (make.sh stops earlier)"
+fi
+
+echo "test.sh: $passes passed, $fails failed"
+[ "$fails" -eq 0 ]

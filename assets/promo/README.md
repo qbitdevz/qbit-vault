@@ -26,7 +26,7 @@ Needs on the host: Go, Docker, `ffmpeg` 7.0 or newer and `ffprobe`, Node 22+, Go
 - the timeline does not last 55-62 s, or the music is shorter than the video;
 - a render does not pass the final `ffprobe` checks (`compose.py verify`): duration 55-62 s, resolution (1080x1920 or 1920x1080), H.264 `yuv420p`, 30 fps, exactly one video and one AAC stream, size under 100 MB, and frame 0 not blank.
 
-`PROMO_WORK=/some/dir` keeps the work files (recordings, graphics, music) in one directory that is reused: a recording that finished clean there is not recorded again. Without it the work files live in a temp directory that is removed only when everything worked; on a failure they are kept and the path is printed. The work files take about 300 MB per video: `make.sh` stops at the start if less than 2 GB are free (`PROMO_MIN_FREE_MB`).
+`PROMO_WORK=/some/dir` keeps the work files (recordings, graphics, music) in one directory that is reused: a recording that finished clean there is not recorded again. Without it the work files live in a temp directory that is removed only when everything worked; on a failure they are kept and the path is printed. The work files take about 300 MB per video: `make.sh` stops at the start if less than 2 GB are free (`PROMO_MIN_FREE_MB`); that stop removes its empty temp directory and does not say that work files are kept).
 
 ## Storyboard
 
@@ -62,6 +62,7 @@ make.sh
 | `docker/Dockerfile`, `docker/zenity-shim` | The desktop image (see "Honest notes" for the shim) |
 | `desktop/lib.sh` | Helpers: start the desktop, type like a person (xdotool), find and answer the real dialogs (it finds the buttons by their pixels), glide the pointer, record, and fail on any miss |
 | `desktop/selftest.sh`, `selftest.sh` | Tests of those failure paths and of the stand-in agent: `bash assets/promo/selftest.sh` (needs Docker only, about a minute) |
+| `test.sh` | Fast tests of the tooling, no Docker and no Chrome (about 10 s, needs `python3`, `ffmpeg` and `ffprobe`): `bash assets/promo/test.sh`. Every gate of `compose.py verify` against tiny lavfi-made MP4s (black frame 0, wrong resolution, no audio, wrong frame rate, too short: each exits non-zero; a good file passes), the bounds of `compose.py timeline`, the "music shorter than the video" refusal of `encode`, the cue order guard of `music/synth.py` (`load_cues`), and the low-disk exit of `make.sh` (no "work files are kept", no empty temp dir). Run it after touching `compose.py`, `music/synth.py` or `make.sh` |
 | `desktop/scenario.sh` | The whole run: `init`, `unlock`, `set`, an agent's `secret_request` and `secret_exec`, `ssh-import`, `ssh-list`, `grant`, `exec --ssh-agent`, an agent's `secret_request` with `generate`, `ssh-export --private`, the TUI. It logs `marks.txt` (seconds since the first frame) |
 | `desktop/geometry-916.sh`, `geometry-169.sh` | Size of the recorded desktop for each format (9:16: 1140x1100, scaled by 0.947 into the frame; 16:9: 1920x880, 1:1) |
 | `desktop/bin/agent`, `desktop/agent/*.json` | The "agent" window (see below) |
