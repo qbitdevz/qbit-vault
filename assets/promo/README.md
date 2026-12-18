@@ -26,7 +26,7 @@ Needs on the host: Go, Docker, `ffmpeg` 7.0 or newer and `ffprobe`, Node 22+, Go
 - the timeline does not last 55-62 s, or the music is shorter than the video;
 - a render does not pass the final `ffprobe` checks (`compose.py verify`): duration 55-62 s, resolution (1080x1920 or 1920x1080), H.264 `yuv420p`, 30 fps, exactly one video and one AAC stream, size under 100 MB, and frame 0 not blank.
 
-`PROMO_WORK=/some/dir` keeps the work files (recordings, graphics, music) in one directory that is reused: a recording that finished clean there is not recorded again. Without it the work files live in a temp directory that is removed only when everything worked; on a failure they are kept and the path is printed. The work files take about 300 MB per video: `make.sh` stops at the start if less than 2 GB are free (`PROMO_MIN_FREE_MB`); that stop removes its empty temp directory and does not say that work files are kept).
+`PROMO_WORK=/some/dir` keeps the work files (recordings, graphics, music) in one directory that is reused: a recording that finished clean there is not recorded again. Without it the work files live in a temp directory that is removed only when everything worked; on a failure they are kept and the path is printed. The work files take about 300 MB per video: `make.sh` stops at the start if less than 2 GB are free (`PROMO_MIN_FREE_MB`); that stop removes its empty temp directory and does not say that work files are kept.
 
 ## Storyboard
 

@@ -43,13 +43,14 @@ CHORDS = [
 ARP = [0, 2, 1, 3, 2, 1, 3, 2]  # which chord tone, per eighth note
 
 # The tail of the track, in seconds BEFORE its end (DURATION). The level automation below
-# puts a point at each of these, so load_cues() keeps every cue earlier than the largest
-# one: the points of a level() curve then stay in order whatever the timeline says.
+# puts a point at BASS_FADE (bass curve: problem < demo < DURATION - BASS_FADE) and at
+# PLUCK_FADE (pluck curve: intro < demo < bullets < bell < DURATION - PLUCK_FADE); the
+# points of a level() curve must stay in order, which load_cues() checks for every
+# timeline.
 BASS_FADE = 3.0      # the bass is at full level until here, then fades to silence at the end
 BASS_STOP = 1.0      # no bass note starts after here
 PLUCK_FADE = 2.0     # the plucks drop to half level here, then to silence at the end
 PLUCK_STOP = 1.5     # no pluck starts after here
-CUE_TAIL = max(BASS_FADE, PLUCK_FADE)   # the last cue (the bell) is at least this long before the end
 MASTER_FADE_IN = 0.8     # the whole track fades in over this long ...
 MASTER_FADE_OUT = 2.6    # ... and out over this long
 
@@ -148,13 +149,17 @@ def add(dst, src, at, gain, pan=0.0):
 
 
 def load_cues(path):
-    """(duration, cues) from the timeline file; refuses cues that are out of order
-    (or too close to the end for the level automation of the tail)."""
+    """(duration, cues) from the timeline file; refuses cues that are out of order, or that
+    leave no room for the tail of the level automation: the bell must come before the plucks
+    fade (DURATION - PLUCK_FADE, the last point of their curve after the bell point) and the
+    demo before the bass fade (DURATION - BASS_FADE, the last point of the bass curve)."""
     music = json.load(open(path))["music"]
     c, dur = music["cues"], float(music["duration"])
-    order = [0.0, c["problem"], c["intro"], c["demo"], c["bullets"], c["bell"], dur - CUE_TAIL, dur]
+    order = [0.0, c["problem"], c["intro"], c["demo"], c["bullets"], c["bell"], dur - PLUCK_FADE, dur]
     if any(b <= a for a, b in zip(order, order[1:])):
         sys.exit(f"synth.py: the cues of {path} are out of order: {order}")
+    if c["demo"] >= dur - BASS_FADE:
+        sys.exit(f"synth.py: the demo cue of {path} ({c['demo']}) is not before the bass fade ({dur - BASS_FADE})")
     return dur, c
 
 

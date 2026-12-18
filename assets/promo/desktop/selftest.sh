@@ -25,7 +25,9 @@ expect() {
   if [ -z "$why" ] && [ "$want" -eq 0 ] && [ -e "$dir/failures.txt" ]; then why="passed but wrote failures.txt: $(head -c 200 "$dir/failures.txt")"; fi
   if [ -z "$why" ] && [ "$want" -ne 0 ]; then
     [ -s "$dir/failures.txt" ] || why="no failures.txt written by the case"
-    [ -n "$why" ] || [ -z "$text" ] || grep -q -- "$text" "$dir/failures.txt" || why="failures.txt of the case lacks '$text': $(head -c 300 "$dir/failures.txt")"
+    if [ -z "$why" ] && [ -n "$text" ] && ! grep -q -- "$text" "$dir/failures.txt"; then
+      why="failures.txt of the case lacks '$text': $(head -c 300 "$dir/failures.txt")"
+    fi
   fi
   if [ -z "$why" ]; then echo "ok   $name"
   else echo "FAIL $name: $why"; sed 's/^/     | /' "$dir.log"; fails=$((fails + 1)); fi

@@ -156,6 +156,9 @@ dlg_geom() { # absolute position and size of the dialog's client area
   GX=$(sed -n 's/.*Absolute upper-left X: *//p' <<<"$w"); GY=$(sed -n 's/.*Absolute upper-left Y: *//p' <<<"$w")
   GW=$(sed -n 's/.*Width: *//p' <<<"$w"); GH=$(sed -n 's/.*Height: *//p' <<<"$w")
 }
+# Size of the bottom right corner of the dialog that dlg_buttons grabs (at most; less if the dialog is smaller):
+BTN_GRAB_W=640   # the buttons fit in 640 px: two of ~190 px with the margins, even with a long label
+BTN_GRAB_H=150   # the button row (68 px at GDK_SCALE=2) and the margin under it fit in 150 px
 # dlg_buttons: finds the buttons of the dialog by looking at its pixels, not at fixed
 # offsets. A GTK dialog (zenity) puts its buttons in a row at the very bottom, right
 # aligned, the OK button last; the label of a button depends on the language (OK /
@@ -166,8 +169,6 @@ dlg_geom() { # absolute position and size of the dialog's client area
 # Leaves BTN_Y (centre row), BTN_H and BTN_X[] (centre columns, left to right), all in
 # screen pixels. (Measured with the theme of this desktop at GDK_SCALE=2, for reference:
 # buttons 188x68 px, 16 px between the buttons and from the right and the bottom edges.)
-BTN_GRAB_W=640   # the buttons fit in 640 px: two of ~190 px with the margins, even with a long label
-BTN_GRAB_H=150   # the button row (68 px at GDK_SCALE=2) and the margin under it fit in 150 px
 dlg_buttons() {
   dlg_geom
   local h=$BTN_GRAB_H w=$BTN_GRAB_W r

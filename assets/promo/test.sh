@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Fast tests of the promo tooling that need no Docker, no Chrome and no recording
-# (about half a minute; the Docker tests of the recording helpers are selftest.sh):
+# (about 10 s; the Docker tests of the recording helpers are selftest.sh):
 #
 #   bash assets/promo/test.sh
 #
@@ -11,32 +11,35 @@
 #     video is refused, a good one is accepted and its cues are in order);
 #   - compose.py encode: refuses a music track shorter than the timeline;
 #   - music/synth.py load_cues: cues out of order, or too close to the end, are refused;
-#   - make.sh: the low-disk exit prints no "work files are kept" and leaves no temp dir.
-# Needs python3, ffmpeg and ffprobe on the PATH (make.sh itself wants ffmpeg 7+).
+#   - make.sh: the low-disk exit (status 2, with its message) prints no "work files are kept"
+#     and leaves no temp dir; it runs with a stub ffmpeg, so it does not depend on the tools
+#     make.sh checks before the disk.
+# Needs python3, ffmpeg and ffprobe on the PATH.
 set -u
 PROMO=$(cd "$(dirname "$0")" && pwd)
 SCRATCH=$(mktemp -d)
 trap 'rm -rf "$SCRATCH"' EXIT
 fails=0 passes=0
 
-# expect NAME WANT_STATUS TEXT CMD...: CMD must end with WANT_STATUS (0: any non-zero
-# status is a failure of the test; otherwise exactly a non-zero one) and, if TEXT is not
-# empty, print it on stdout or stderr.
+# expect NAME WANT_STATUS TEXT CMD...: CMD must end with exactly the status WANT_STATUS (so a
+# crash that happens to exit with another status is a failure of the test) and, if TEXT
+# is not empty, print it (a grep pattern) on stdout or stderr.
 expect() {
   local name=$1 want=$2 text=$3 rc out; shift 3
   out=$("$@" 2>&1); rc=$?
-  if { [ "$want" -eq 0 ] && [ "$rc" -eq 0 ]; } || { [ "$want" -ne 0 ] && [ "$rc" -ne 0 ]; }; then
+  if [ "$rc" -eq "$want" ]; then
     if [ -z "$text" ] || grep -q -- "$text" <<<"$out"; then echo "ok   $name"; passes=$((passes + 1)); return; fi
   fi
-  echo "FAIL $name: exit $rc (want $([ "$want" -eq 0 ] && echo 0 || echo non-zero)), wanted text '$text'"
+  echo "FAIL $name: exit $rc (want $want), wanted text '$text'"
   sed 's/^/     | /' <<<"$out" | head -20; fails=$((fails + 1))
 }
 py() { python3 -I "$@"; }
 compose() { py "$PROMO/compose.py" "$@"; }
 
 # ---- compose.py verify -------------------------------------------------------------
-# mkvideo FILE SIZE FPS SECONDS AUDIO(1|0) BOX_FROM: a black picture with a white box that
-# shows from BOX_FROM seconds on (0: frame 0 has the "hook"; 0.5: frame 0 is black).
+# mkvideo FILE SIZE FPS SECONDS AUDIO(1|0) BOX_FROM: a black picture with a white box (stands
+# in for the hook text, which is what makes frame 0 not blank) that shows from BOX_FROM
+# seconds on: 0 puts it on frame 0; 0.5 leaves frame 0 black.
 mkvideo() {
   local out=$1 size=$2 fps=$3 dur=$4 audio=$5 box=$6
   local args=(-f lavfi -i "color=c=black:s=$size:r=$fps:d=$dur,drawbox=x=100:y=100:w=400:h=200:color=white:t=fill:enable='gte(t,$box)'")
@@ -58,7 +61,7 @@ expect "verify: the wrong resolution fails (9:16 as 16:9)" 1 "resolution 1080x19
 expect "verify: no audio stream fails"                   1 "expected one video and one audio stream" compose verify 916 "$V/noaudio.mp4"
 expect "verify: the wrong frame rate fails"              1 "frame rate 25/1, expected 30" compose verify 916 "$V/fps25.mp4"
 expect "verify: a video that is too short fails"         1 "duration 10"             compose verify 916 "$V/short.mp4"
-expect "verify: a file that is not there fails"          1 ""                        compose verify 916 "$V/nothing.mp4"
+expect "verify: a file that is not there fails"          1 "returned non-zero exit status"                       compose verify 916 "$V/nothing.mp4"
 
 # ---- compose.py timeline ------------------------------------------------------------
 # mkrec DIR S3 S4 S5 TUI: a marks.txt with scenes of those lengths (seconds); the marks
@@ -124,26 +127,38 @@ expect "load_cues: bullets before demo is refused"       1 "out of order" load_c
 expect "load_cues: bell before bullets is refused"       1 "out of order" load_cues "$(cues 60.8 2.8 6.2 10.2 53.8 46)"
 expect "load_cues: two cues at the same time are refused" 1 "out of order" load_cues "$(cues 60.8 2.8 6.2 6.2 46 53.8)"
 expect "load_cues: a cue at 0 is refused"                1 "out of order" load_cues "$(cues 60.8 0 6.2 10.2 46 53.8)"
-expect "load_cues: a bell too close to the end is refused" 1 "out of order" load_cues "$(cues 60.8 2.8 6.2 10.2 46 58.5)"
+# The tail: the plucks fade from DURATION - 2 s (the bell must come before), the bass from
+# DURATION - 3 s (the demo must come before): synth.py PLUCK_FADE and BASS_FADE.
+expect "load_cues: a bell between end-3 s and end-2 s is accepted (the plucks' last point is end-2 s)" 0 "^60.8 .* 58.5$" load_cues "$(cues 60.8 2.8 6.2 10.2 46 58.5)"
+expect "load_cues: a bell after end-2 s is refused"      1 "out of order" load_cues "$(cues 60.8 2.8 6.2 10.2 46 58.9)"
+expect "load_cues: a bell at end-2 s is refused"         1 "out of order" load_cues "$(cues 60.8 2.8 6.2 10.2 46 58.8)"
 expect "load_cues: a bell past the end is refused"       1 "out of order" load_cues "$(cues 60.8 2.8 6.2 10.2 46 61)"
+expect "load_cues: a demo after end-3 s is refused (the bass curve would be out of order)" 1 "not before the bass fade" load_cues "$(cues 60.8 2.8 6.2 58 58.2 58.5)"
 
 # ---- make.sh: the low-disk exit -------------------------------------------------------
 # It runs before the cleanup trap exists: no "work files are kept" and no empty temp dir.
-lowdisk() { # prints the output of make.sh and, last, what was left in its TMPDIR
-  local t=$SCRATCH/tmp-lowdisk out rc
+# The only tool make.sh looks at before the disk is ffmpeg's version, so a stub ffmpeg
+# that reports 8.0 makes this test independent of the machine (ffmpeg 7+, Go, Docker and
+# Node are not needed; nothing is built or run after the disk check).
+STUB=$SCRATCH/stub; mkdir -p "$STUB"
+printf '#!/bin/sh\necho "ffmpeg version 8.0 (stub of test.sh)"\n' >"$STUB/ffmpeg"; chmod +x "$STUB/ffmpeg"
+# lowdisk [PROMO_WORK]: runs make.sh asking for more free MB than any disk has, then checks
+# the exit status (2), the message itself (so a make.sh that stops earlier, for another
+# reason, is not mistaken for this exit), that "work files are kept" is not printed and
+# that nothing is left in its TMPDIR. Prints "lowdisk ok" or what went wrong.
+lowdisk() {
+  local t=$SCRATCH/tmp-lowdisk out rc left problems=
   mkdir -p "$t"
-  out=$(TMPDIR=$t PROMO_MIN_FREE_MB=999999999 PROMO_WORK= bash "$PROMO/make.sh" 2>&1); rc=$?
-  echo "$out"; echo "left in TMPDIR: [$(ls -A "$t" | tr '\n' ' ')]"; return "$rc"
+  out=$(PATH=$STUB:$PATH TMPDIR=$t PROMO_MIN_FREE_MB=999999999 bash "$PROMO/make.sh" 2>&1); rc=$?
+  left=$(ls -A "$t")
+  [ "$rc" -eq 2 ] || problems="$problems exit $rc (want 2);"
+  grep -q "MB free where the work files go" <<<"$out" || problems="$problems no low-disk message;"
+  ! grep -q "work files are kept" <<<"$out" || problems="$problems says the work files are kept;"
+  [ -z "$left" ] || problems="$problems left in TMPDIR: $left;"
+  if [ -z "$problems" ]; then echo "lowdisk ok"; return 0; fi
+  echo "lowdisk:$problems"; echo "$out"; return 1
 }
-nokept() { ! grep -q "work files are kept" <<<"$("$@" 2>&1)"; }
-ffv=$(ffmpeg -version 2>/dev/null | sed -n '1s/^ffmpeg version n\{0,1\}\([0-9]*\).*/\1/p')
-if [ "${ffv:-0}" -ge 7 ]; then
-  expect "make.sh: low disk exits 2 and says how much is free" 2 "MB free where the work files go" lowdisk
-  expect "make.sh: low disk does not say the work files are kept" 0 "" nokept lowdisk
-  expect "make.sh: low disk leaves no temp dir" 2 "left in TMPDIR: \[\]" lowdisk
-else
-  echo "skip make.sh low-disk tests: ffmpeg ${ffv:-?} < 7 (make.sh stops earlier)"
-fi
+expect "make.sh: low disk exits 2 with its message, no 'kept' message, no temp dir left" 0 "^lowdisk ok$" lowdisk
 
 echo "test.sh: $passes passed, $fails failed"
 [ "$fails" -eq 0 ]
