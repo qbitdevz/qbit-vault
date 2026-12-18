@@ -10,15 +10,26 @@ source /promo/desktop/lib.sh
 source /promo/desktop/geometry-916.sh
 start_desktop "$DESK_W" "$DESK_H"
 fails=0
-newcase() { export OUT; OUT=$(mktemp -d); MARKS=$OUT/marks.txt; T0=$(now); DLG_OPENED=0 DLG_CLOSED=0 FFPID=; STEP=selftest; }
-# expect NAME STATUS TEXT FUNCTION: runs FUNCTION in a subshell; it must end with STATUS and, if TEXT, write it in failures.txt
+# A case runs in a subshell with a directory of its own (OUT), made and removed here in the
+# parent: the parent reads that case's failures.txt afterwards, and no temp dir is left.
+newcase() { OUT=$1; export OUT; MARKS=$OUT/marks.txt; T0=$(now); DLG_OPENED=0 DLG_CLOSED=0 FFPID=; STEP=selftest; }
+# expect NAME STATUS TEXT FUNCTION: runs FUNCTION in a subshell; it must end with STATUS and
+#   - STATUS 0: leave no failures.txt (a case that passes recorded no failure);
+#   - STATUS 3 (a failure through fail()): write TEXT in the failures.txt of THAT case.
 expect() {
-  local name=$1 want=$2 text=$3 fn=$4 rc
+  local name=$1 want=$2 text=$3 fn=$4 rc dir why=
   pkill -f 'zenity.real|display -geometry' 2>/dev/null; sleep 0.3   # no window of a previous case may be left over
-  ( newcase; "$fn" ) >/tmp/selftest-case.log 2>&1; rc=$?
-  local out; out=$(grep -h "$text" "$OUT"/failures.txt /tmp/selftest-case.log 2>/dev/null | head -1)
-  if [ "$rc" -eq "$want" ] && { [ -z "$text" ] || [ -n "$out" ]; }; then echo "ok   $name"
-  else echo "FAIL $name: exit $rc (want $want), wanted text '$text'"; sed 's/^/     | /' /tmp/selftest-case.log; fails=$((fails + 1)); fi
+  dir=$(mktemp -d)
+  ( newcase "$dir"; "$fn" ) >"$dir.log" 2>&1; rc=$?
+  [ "$rc" -eq "$want" ] || why="exit $rc (want $want)"
+  if [ -z "$why" ] && [ "$want" -eq 0 ] && [ -e "$dir/failures.txt" ]; then why="passed but wrote failures.txt: $(head -c 200 "$dir/failures.txt")"; fi
+  if [ -z "$why" ] && [ "$want" -ne 0 ]; then
+    [ -s "$dir/failures.txt" ] || why="no failures.txt written by the case"
+    [ -n "$why" ] || [ -z "$text" ] || grep -q -- "$text" "$dir/failures.txt" || why="failures.txt of the case lacks '$text': $(head -c 300 "$dir/failures.txt")"
+  fi
+  if [ -z "$why" ]; then echo "ok   $name"
+  else echo "FAIL $name: $why"; sed 's/^/     | /' "$dir.log"; fails=$((fails + 1)); fi
+  rm -rf "$dir" "$dir.log"
 }
 question() { ( zenity --question --title="QBit Vault" --text="$1" --ok-label="${2:-OK}" --cancel-label="${3:-Cancel}"; echo $? >"$OUT/zenity.rc" ) >/dev/null 2>&1 & }
 check_rc() { sleep 0.5; [ "$(cat "$OUT/zenity.rc")" = "$1" ] || { echo "zenity ended with $(cat "$OUT/zenity.rc" 2>/dev/null), wanted $1"; return 1; }; }
@@ -50,7 +61,7 @@ expect "click OK on a list dialog"                   0 ""                     t_
 expect "finish: wrong dialog count fails"            3 "expected 2 dialogs"   t_extra_dialog
 expect "finish: a command with status 1 fails"       3 "a command failed"     t_cmd_failed
 expect "finish: a missing command fails"             3 "expected 2 commands"  t_missing_cmd
-expect "finish: a dead recorder fails"               3 "recorder"             t_recorder_died
+expect "finish: a dead recorder fails"               3 "recording did not end cleanly" t_recorder_died
 expect "finish: a clean run writes status ok"        0 ""                     t_finish_ok
 
 # ---- the stand-in agent, against a stub mcpclient -------------------------------
@@ -72,4 +83,5 @@ agent_case "agent: mcpclient error fails, stderr kept" 1 "boom"                 
 agent_case "agent: a refusal fails"                  1 "was refused"             "printf '%s\\n' '$refjson'"
 agent_case "agent: garbage fails"                    1 "not what the tool contract" "echo not-json"
 
+rm -rf "$stub"
 [ "$fails" -eq 0 ] && echo "selftest: all passed" || { echo "selftest: $fails failed"; exit 1; }
