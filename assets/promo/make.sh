@@ -29,20 +29,34 @@ FORMATS=${PROMO_FORMATS:-"916 169"}
 # reused: handy to tune the cut or the graphics without recording again.
 # With the temp directory, the recordings are removed only when everything worked: if a
 # step fails, they are kept and their place is printed, so the (slow) recording is not lost.
+TEMP_WORK=
 if [ -n "${PROMO_WORK:-}" ]; then
   WORK=$PROMO_WORK; mkdir -p "$WORK"
 else
-  WORK=$(mktemp -d)
-  trap 'rc=$?; if [ "$rc" -eq 0 ]; then rm -rf "$WORK"; else echo "make.sh: failed (exit $rc); the work files are kept in $WORK (reuse them with PROMO_WORK=$WORK)" >&2; fi' EXIT
+  WORK=$(mktemp -d); TEMP_WORK=1
 fi
-mkdir -p "$OUT" "$WORK/bin"
-# The recordings and graphics are big: stop now, not halfway, when the disk is short.
+# The recordings and graphics are big: stop now, not halfway, when the disk is short. This
+# comes BEFORE the cleanup trap below: nothing was recorded yet, so there are no "work
+# files kept" to announce; the (empty) temp directory is simply removed.
 MIN_FREE_MB=${PROMO_MIN_FREE_MB:-2048}
 free_mb=$(df -Pm "$WORK" | awk 'NR==2{print $4}')
 if [ "${free_mb:-0}" -lt "$MIN_FREE_MB" ]; then
+  [ -z "$TEMP_WORK" ] || rmdir "$WORK" 2>/dev/null || true
   echo "make.sh: only ${free_mb:-?} MB free where the work files go ($WORK); at least $MIN_FREE_MB MB are needed (PROMO_MIN_FREE_MB, PROMO_WORK=/other/dir)" >&2
   exit 2
 fi
+# cleanup: the EXIT trap of a run with a temp directory. Everything worked: the work files
+# go. Anything failed: they stay, and the message says where and how to reuse them.
+cleanup() {
+  local rc=$?
+  if [ "$rc" -eq 0 ]; then
+    rm -rf "$WORK"
+  else
+    echo "make.sh: failed (exit $rc); the work files are kept in $WORK (reuse them with PROMO_WORK=$WORK)" >&2
+  fi
+}
+[ -z "$TEMP_WORK" ] || trap cleanup EXIT
+mkdir -p "$OUT" "$WORK/bin"
 name_of() { case $1 in 916) echo 9x16 ;; 169) echo 16x9 ;; esac; }
 
 echo "== 1/6 binaries (linux/amd64, real prompts: no e2eprompt tag), version $DEMO_VERSION"
