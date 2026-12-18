@@ -51,7 +51,7 @@ The scripts are assets of every release (`releases/latest/download/…`); the co
 4. **Ask for something that needs a credential** (*"create a GitHub release for v1.2"*). A window like this opens, outside the chat; approve it:
 
 <p align="center">
-  <img src="assets/screenshots/permission-dialog.png" alt="The QBit Vault permission dialog on Windows: Claude Code wants to use GITHUB_TOKEN, with the options Once, Always in this project and Don't allow" width="640">
+  <img src="assets/screenshots/permission-dialog.png" alt="The QBit Vault dialog &quot;Allow use of a secret&quot; on Windows: Claude Code asks to use GITHUB_TOKEN for &quot;run the release script&quot;, with the options Once, Always in this project and Don't allow" width="560">
 </p>
 
 Pick **Once** (preselected) and it asks again next time; pick **Always: in this project** and it stops asking in that repository until you revoke it (`qbit-vault revoke`). Outside a repository, where **Always** cannot apply, the dialog offers **Session** instead: allowed until the agent restarts, at most 12 hours. (Your own `set --grant` question preselects **Session** when it offers it.) The agent never sees the value either way. A secret that does not exist yet is typed right in that dialog.

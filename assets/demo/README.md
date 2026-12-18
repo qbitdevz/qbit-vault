@@ -5,6 +5,7 @@ Recorded from the real binary with [VHS](https://github.com/charmbracelet/vhs) (
 | File | Shows |
 | --- | --- |
 | `../screenshots/tui-home.png` | The TUI home: sections, the list and the detail pane (names, descriptions and flags; the value is never shown). |
+| `../screenshots/permission-dialog.png` | The real Windows dialog an agent's `secret_request` opens ("Allow use of a secret"), not recorded with VHS: captured from the real binary on a throwaway vault with a fake `GITHUB_TOKEN`, by a PowerShell script that grabs the window while the dialog is open (nothing is answered or granted). |
 | `tui.gif` | A short tour of the seven sections: Secrets, Grants, Hosts, Audit, Sync, Doctor, Update, then back to Secrets and quit. |
 | `cli.gif` | `qbit-vault list` (names only, SSH keys included), an `exec` whose child prints the value and gets it back as `[REDACTED:NAME]`, and `qbit-vault doctor` ending in `healthy`. |
 | `ssh.gif` | SSH keys: `ssh-keygen` makes a key inside the vault, `ssh-list` shows names, types and fingerprints, `grant` approves its use, `exec --ssh-agent NAME -- ssh-add -l` lends it to one command through a per-command SSH agent (no key file) and `ssh-export NAME --public` prints the public key. |
