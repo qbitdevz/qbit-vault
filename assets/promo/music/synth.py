@@ -42,6 +42,17 @@ CHORDS = [
 ]
 ARP = [0, 2, 1, 3, 2, 1, 3, 2]  # which chord tone, per eighth note
 
+# The tail of the track, in seconds BEFORE its end (DURATION). The level automation below
+# puts a point at each of these, so load_cues() keeps every cue earlier than the largest
+# one: the points of a level() curve then stay in order whatever the timeline says.
+BASS_FADE = 3.0      # the bass is at full level until here, then fades to silence at the end
+BASS_STOP = 1.0      # no bass note starts after here
+PLUCK_FADE = 2.0     # the plucks drop to half level here, then to silence at the end
+PLUCK_STOP = 1.5     # no pluck starts after here
+CUE_TAIL = max(BASS_FADE, PLUCK_FADE)   # the last cue (the bell) is at least this long before the end
+MASTER_FADE_IN = 0.8     # the whole track fades in over this long ...
+MASTER_FADE_OUT = 2.6    # ... and out over this long
+
 
 def hz(m):
     return 440.0 * 2 ** ((m - 69) / 12)
@@ -137,10 +148,11 @@ def add(dst, src, at, gain, pan=0.0):
 
 
 def load_cues(path):
-    """(duration, cues) from the timeline file; refuses cues that are out of order."""
+    """(duration, cues) from the timeline file; refuses cues that are out of order
+    (or too close to the end for the level automation of the tail)."""
     music = json.load(open(path))["music"]
     c, dur = music["cues"], float(music["duration"])
-    order = [0.0, c["problem"], c["intro"], c["demo"], c["bullets"], c["bell"], dur - 2.0, dur]
+    order = [0.0, c["problem"], c["intro"], c["demo"], c["bullets"], c["bell"], dur - CUE_TAIL, dur]
     if any(b <= a for a, b in zip(order, order[1:])):
         sys.exit(f"synth.py: the cues of {path} are out of order: {order}")
     return dur, c
@@ -174,8 +186,8 @@ def main(out_path, timeline_path):
         for bar in range(2):
             for off in (0.0, 2.5 * BEAT):
                 t = k * CHORD + bar * BAR + off
-                if cue["problem"] <= t < DURATION - 1:
-                    add(mix, basses[root], t, 0.22 * level(t, [(cue["problem"], 0.5), (cue["demo"], 1.0), (DURATION - 3, 1.0), (DURATION, 0.0)]))
+                if cue["problem"] <= t < DURATION - BASS_STOP:
+                    add(mix, basses[root], t, 0.22 * level(t, [(cue["problem"], 0.5), (cue["demo"], 1.0), (DURATION - BASS_FADE, 1.0), (DURATION, 0.0)]))
 
     # --- plucks: eighth-note arpeggio, from the intro on ------------------------------
     plucks = {}
@@ -183,12 +195,12 @@ def main(out_path, timeline_path):
         notes = CHORDS[k % 4][0]
         for step in range(16):
             t = k * CHORD + step * BEAT / 2
-            if t < cue["intro"] or t >= DURATION - 1.5:
+            if t < cue["intro"] or t >= DURATION - PLUCK_STOP:
                 continue
             m = notes[ARP[step % 8]] + 12
             if m not in plucks:
                 plucks[m] = pluck(hz(m))
-            g = 0.075 * level(t, [(cue["intro"], 0.5), (cue["demo"], 1.0), (cue["bullets"], 1.25), (cue["bell"], 1.1), (DURATION - 2, 0.5), (DURATION, 0.0)])
+            g = 0.075 * level(t, [(cue["intro"], 0.5), (cue["demo"], 1.0), (cue["bullets"], 1.25), (cue["bell"], 1.1), (DURATION - PLUCK_FADE, 0.5), (DURATION, 0.0)])
             add(mix, plucks[m], t, g, pan=0.35 * math.sin(t * 0.9))
 
     # --- a very light pulse under the demos: kick on every beat, hat on the off-beat ---
@@ -204,13 +216,13 @@ def main(out_path, timeline_path):
     add(mix, bell, cue["bell"], 0.09, pan=-0.2)
     add(mix, pluck(hz(88), 3.0), cue["bell"] + 0.6, 0.07, pan=0.2)
 
-    # --- master fade (in 0.8 s, out 2.6 s), soft clip, 16 bit -------------------------
+    # --- master fade (MASTER_FADE_IN / MASTER_FADE_OUT), soft clip, 16 bit -------------------------
     peak = max(abs(v) for v in mix) or 1.0
     scale = 0.7 / peak
     pcm = array.array("h")
     for i in range(N):
         t = i / SR
-        f = smooth(t / 0.8) * smooth((DURATION - t) / 2.6)
+        f = smooth(t / MASTER_FADE_IN) * smooth((DURATION - t) / MASTER_FADE_OUT)
         for c in (0, 1):
             v = mix[2 * i + c] * scale * f
             v = math.tanh(v * 1.2) / 1.2

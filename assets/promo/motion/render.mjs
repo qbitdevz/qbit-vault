@@ -70,6 +70,9 @@ await evalJs('init()', true);
 await evalJs('document.fonts.ready.then(()=>true)', true);
 await evalJs('Promise.all([...document.images].map(i=>i.decode().catch(()=>0))).then(()=>true)', true);
 
+// What `done` reports when ffmpeg has no exit code (a real exit code is >= 0).
+const FFMPEG_NOT_STARTED = -1;   // the spawn itself failed ('error' event), or no code and no signal
+const FFMPEG_KILLED = -2;        // ffmpeg was ended by a signal
 let ffStatus = 0;
 if (args.shot) { // one still frame, for checks
   await evalJs(`render(${Number(args.only)})`);
@@ -78,7 +81,7 @@ if (args.shot) { // one still frame, for checks
 } else {
   const ff = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(fps), '-c:v', 'png', '-i', '-', '-c:v', 'ffv1', '-pix_fmt', 'bgra', args.out], { stdio: ['pipe', 'inherit', 'inherit'] });
   // ffmpeg's exit status decides the render: a dead encoder (bad pipe, disk full) is an error.
-  const done = new Promise((r) => { ff.on('error', () => r(-1)); ff.on('close', (code, sig) => r(code ?? (sig ? -2 : -1))); });
+  const done = new Promise((r) => { ff.on('error', () => r(FFMPEG_NOT_STARTED)); ff.on('close', (code, sig) => r(code ?? (sig ? FFMPEG_KILLED : FFMPEG_NOT_STARTED))); });
   ff.stdin.on('error', () => {}); // EPIPE when ffmpeg died: its exit code is reported below
   const n = Math.ceil(end * fps);
   for (let f = 0; f < n; f++) {

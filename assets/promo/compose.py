@@ -30,6 +30,7 @@ TARGET_TOTAL = 59.8
 MAX_SPEED = 1.35
 MIN_TOTAL, MAX_TOTAL = 55.0, 62.0   # what a timeline (and so a video) may last, seconds
 MUSIC_TAIL = 1.0                    # the music runs this long past the end of the video
+BASS_LEAD = 0.8                     # the bass comes in this long after the problem scene starts
 BELL_LEAD = 0.2                     # the bell and the end of the pulse come this early before the outro
 # The caption "It only gets the public key" (s5b) is put up this long BEFORE the agent's
 # answer shows on screen: the answer arrives with the mark s5_result, and the caption has
@@ -115,11 +116,11 @@ def timeline(rec, fmt, out):
     tl["music"] = {
         "duration": round(tl["end"] + MUSIC_TAIL, 3),
         "cues": {
-            "problem": round(tl["problem"][0] + 0.8, 3),   # the bass comes in under the problem
+            "problem": round(tl["problem"][0] + BASS_LEAD, 3),   # the bass comes in under the problem
             "intro": tl["intro"][0],
-            "demo": tl["s3"][0],                           # the pulse starts with the first real demo
+            "demo": tl["s3"][0],                                 # the pulse starts with the first real demo
             "bullets": tl["bullets"][0],
-            "bell": round(tl["outro"][0] - BELL_LEAD, 3),  # the pulse ends and the bell rings
+            "bell": round(tl["outro"][0] - BELL_LEAD, 3),        # the pulse ends and the bell rings
         },
     }
     json.dump(tl, open(out, "w"), indent=1)
