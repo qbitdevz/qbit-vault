@@ -1,0 +1,107 @@
+package keychain
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/qbitdevz/qbit-vault/internal/lockfile"
+	"github.com/qbitdevz/qbit-vault/internal/perm"
+)
+
+// ErrUnlockDeclined means the unlock dialog another process was showing ended
+// without a key: the user cancelled it, or it did not end within the wait
+// (odd/tasks/unlock-dialog-once.md S1). The caller opened no dialog of its own.
+var ErrUnlockDeclined = errors.New("keychain: the unlock dialog that was open ended without a key")
+
+// defaultDialogWait is how long a caller waits for another process's unlock
+// dialog when Options.DialogWait is not set: the default prompt timeout.
+const defaultDialogWait = 5 * time.Minute
+
+// gatePoll is the pause between attempts to take the gate. A var for tests.
+var gatePoll = 25 * time.Millisecond
+
+func unlockLockName(vaultID string) string { return vaultID + ".unlocking" }
+
+// gate is the right to show the unlock dialog of one vault home.
+type gate struct {
+	release func()
+	// waited: another process held the gate first.
+	waited bool
+	// declined: while this caller waited, the dialog it waited for was
+	// cancelled (the cooldown marker changed).
+	declined bool
+}
+
+// openGate takes the cross-process gate of the unlock dialog of home: an
+// flock-style lock on <home>/run/<vault id>.unlocking that the OS releases
+// when its holder dies. While another process holds it, the caller waits
+// (telling Options.OnDialogWait once), bounded by Options.DialogWait and
+// Options.Context, and returns holding the gate. A gate that cannot be had at
+// all (no run directory, an unwritable home) fails open: the caller goes on
+// without one, as before the gate existed, and the returned release is a no-op.
+func openGate(home, vaultID string, opts Options) (gate, error) {
+	open := gate{release: func() {}}
+	if home == "" {
+		return open, nil
+	}
+	dir := filepath.Join(home, "run")
+	if os.MkdirAll(dir, 0o700) != nil || perm.EnsureDir(dir) != nil {
+		return open, nil
+	}
+	path := filepath.Join(dir, unlockLockName(vaultID))
+	release, ok, err := lockfile.TryFlock(path)
+	if err != nil {
+		return open, nil
+	}
+	if ok {
+		return gate{release: release}, nil
+	}
+	if opts.OnDialogWait != nil {
+		opts.OnDialogWait()
+	}
+	before := markerStamp(home, vaultID, opts)
+	wait := opts.DialogWait
+	if wait <= 0 {
+		wait = defaultDialogWait
+	}
+	ctx := opts.Context
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	deadline := time.NewTimer(wait)
+	defer deadline.Stop()
+	tick := time.NewTicker(gatePoll)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return open, ctx.Err()
+		case <-deadline.C:
+			return open, ErrUnlockDeclined
+		case <-tick.C:
+		}
+		release, ok, err := lockfile.TryFlock(path)
+		if err != nil {
+			return open, nil
+		}
+		if ok {
+			return gate{release: release, waited: true, declined: markerStamp(home, vaultID, opts) != before}, nil
+		}
+	}
+}
+
+// markerStamp is the content of the cooldown marker, "" when there is none:
+// a cancel that happened while a caller waited changes it, whatever the clocks
+// say.
+func markerStamp(home, vaultID string, opts Options) string {
+	var s string
+	for _, dir := range cooldownDirs(home, opts) {
+		if at, ok := readMarker(filepath.Join(dir, cooldownName(vaultID))); ok {
+			s += at.UTC().Format(time.RFC3339Nano) + ";"
+		}
+	}
+	return s
+}

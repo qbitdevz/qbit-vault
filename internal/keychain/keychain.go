@@ -5,6 +5,7 @@
 package keychain
 
 import (
+	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -71,6 +72,14 @@ type Options struct {
 	Passphrase      PassphraseFunc
 	ForcePassphrase bool
 	CacheTTL        time.Duration
+
+	// Context ends the wait for another process's unlock dialog; nil never
+	// ends it. DialogWait bounds that wait (default 5 minutes: the prompt
+	// timeout). OnDialogWait, when set, is told once that this caller waits
+	// instead of opening a dialog of its own (dialoglock.go).
+	Context      context.Context
+	DialogWait   time.Duration
+	OnDialogWait func()
 
 	backend Backend // test seam: replaces the OS backend
 	getenv  func(string) string
@@ -265,6 +274,20 @@ func Unlock(home, vaultID string, opts Options) (secret.Secret, Mode, error) {
 	if opts.Passphrase == nil {
 		return secret.Secret{}, "", ErrUnavailable
 	}
+	// One unlock dialog per vault home at a time, whatever the process. A
+	// caller that waited for another one takes the key it cached; one that
+	// finds the dialog was cancelled opens none (unlock-dialog-once S1).
+	g, err := openGate(home, vaultID, opts)
+	if err != nil {
+		return secret.Secret{}, "", err
+	}
+	defer g.release()
+	if key, ok := cacheGet(opts, vaultID); ok {
+		return key, ModePassphrase, nil
+	}
+	if g.declined {
+		return secret.Secret{}, "", ErrUnlockDeclined
+	}
 	pass, err := askPassphrase(opts.Passphrase, false)
 	if err != nil {
 		return secret.Secret{}, "", err
@@ -314,6 +337,21 @@ func Refresh(home, vaultID string, opts Options) (key secret.Secret, mode Mode, 
 	}
 	if opts.Passphrase == nil {
 		return secret.Secret{}, "", false, time.Time{}, ErrUnavailable
+	}
+	g, err := openGate(home, vaultID, opts)
+	if err != nil {
+		return secret.Secret{}, "", false, time.Time{}, err
+	}
+	defer g.release()
+	if g.waited {
+		// The dialog this call waited for is the one that refreshes the
+		// cache: take its key rather than ask again.
+		if key, exp, ok := cacheGetUntil(opts, vaultID); ok {
+			return key, ModePassphrase, true, exp, nil
+		}
+		if g.declined {
+			return secret.Secret{}, "", false, time.Time{}, ErrUnlockDeclined
+		}
 	}
 	pass, err := askPassphrase(opts.Passphrase, false)
 	if err != nil {
