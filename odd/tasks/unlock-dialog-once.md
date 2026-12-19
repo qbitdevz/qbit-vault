@@ -59,6 +59,18 @@ per process, so it cannot help across processes.
   only when its file changed during the wait. Item 2: `Stage` and `Staged` (rekey, remote key swap, finishRekey) ask
   under the same gate. Item 4: a wait that ends with the dialog still open is `ErrUnlockTimeout` (agent: `vault_locked`
   `the unlock dialog that was open was not answered in time`, with its own hint; terminal: the prompt timeout's
-  outcome), not a cancel; CONTRACT.md is not changed (it is byte-pinned; this message is not part of it yet, say so in
-  the next contract revision). Item 5: with `Options.CanAsk` false the caller does not wait. Item 3 (no cache: dialogs
+  outcome), not a cancel; the parent then documented that case in CONTRACT.md (bde41fb), where the text is now
+  quoted. Item 5: with `Options.CanAsk` false the caller does not wait. Item 3 (no cache: dialogs
   serialised) stays documented in L5.
+- L7. Native review advisories. (1) The marker, outcome and cache baselines are read BEFORE the first attempt on the
+  lock (`baseline` in dialoglock.go), so a holder that finishes between that attempt and the wait is still seen (seam
+  `afterBusy`; tests TestUnlockHolderCancelsBetweenTheFirstTryAndTheWait and the Refresh twin, RED before). (2) A
+  cancel or timeout of ANY gated dialog, a terminal command's too, is left for the waiters as
+  `<home>/run/<vault id>.unlock-outcome` (a time, written by the holder through `Options.Cancelled`, removed by a
+  successful unlock; separate from the agent cooldown marker, whose rules are unchanged: a terminal's cancel still
+  starts no cooldown). An agent waiter answers the documented cooldown `vault_locked`, a terminal waiter `cancelled`.
+  Known wrinkle: after a TERMINAL cancel that message says the dialog will not open for 60 seconds, which only holds
+  for the callers that waited. (3) No byte-pin or hash test of CONTRACT.md exists: the tests that read it
+  (internal/refusal/refusal_test.go) check the refusal types, optional fields and hint rows by content, and they pass
+  with bde41fb; nothing to update. (4) The process test no longer sleeps: the dialog stays open until the test has
+  seen the dialog log and one notice per other process, then releases it through a file.
