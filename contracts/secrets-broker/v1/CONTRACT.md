@@ -447,11 +447,12 @@ Hints by type (`dump_command` takes its hint from its `rule`, below):
 | `contract_mismatch` | Update qbit-vault; the user runs 'qbit-vault sync' and restarts the agent. |
 | `internal` | Report it; the user can run 'qbit-vault doctor'. |
 
-Nineteen cases replace the hint of their type with another fixed text:
+Twenty cases replace the hint of their type with another fixed text:
 
 - `grant_required` when a grant exists but does not apply here (another directory, or an earlier value): `A grant exists but does not apply here; call secret_request to ask the user for a new one.`
 - `vault_locked` when `exec` or `list` could show no unlock dialog (the `message` is the 1.4.0 text that names `qbit-vault unlock`): `No unlock dialog could be shown; ask the user to run 'qbit-vault unlock' in their terminal, then retry.`
 - `vault_locked` when the user cancelled (or let time out) the unlock dialog an agent call opened and another call would open it within the next 60 seconds, from any qbit-vault process of the same user and vault home (the `message` is `the user cancelled the unlock dialog; it will not open again for 60 seconds. Ask the user before retrying.`; still retryable, and flagged over MCP like every other `vault_locked`): `The user cancelled the unlock dialog. Stop and ask the user in the chat before calling a QBit Vault tool again; do not retry in a loop.` The 60 seconds start at the cancel, no call in that time opens the dialog, and a successful unlock by any path ends them. Commands the user runs at a terminal are never held back.
+- `vault_locked` when another qbit-vault process of the same user and vault home was already showing the unlock dialog, the call waited for it (one dialog at a time), and that dialog was still open when the wait ended (the `message` is `the unlock dialog that was open was not answered in time`; still retryable): `The unlock dialog that was open was not answered in time. Stop and ask the user in the chat before calling a QBit Vault tool again; do not retry in a loop.`
 - `internal` for a held vault (`vault is busy`): `Another qbit-vault command holds the vault; retry in a moment.`
 - `internal` for an invalid request field (`invalid request: <field>`): `Fix the request and call again.`
 - `internal` for an `as: "ssh-agent"` secret whose value is not an SSH private key (the `message` is `NAME is not an SSH private key`, the `name` is `NAME`): `The value stored under that name is not an SSH private key. Ask the user to run 'qbit-vault ssh-keygen NAME' or 'qbit-vault ssh-import NAME --file PATH'; never ask for the key in the chat.`
