@@ -52,7 +52,7 @@ func newRekey(g *globals) *cobra.Command {
 				return err
 			}
 			defer next.Wipe()
-			opts := keychain.Options{Passphrase: g.askPassphrase}
+			opts := g.keychainOptions(g.askPassphrase)
 			if err := keychain.Stage(s.home, id, s.key, next, opts); err != nil {
 				return promptFail(err, "")
 			}

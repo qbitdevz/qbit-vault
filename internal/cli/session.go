@@ -162,7 +162,7 @@ func (g *globals) openRecovering(home, id string, key secret.Secret) (*vault.Vau
 // It reports false, changing nothing, when no key is staged or the staged key
 // cannot be read. The caller owns the returned key.
 func (g *globals) finishRekey(home, id string, cur secret.Secret) (secret.Secret, bool) {
-	opts := keychain.Options{Passphrase: g.passphraseSource()}
+	opts := g.keychainOptions(g.passphraseSource())
 	if has, err := keychain.HasStaged(home, id, opts); err != nil || !has {
 		return secret.Secret{}, false
 	}
@@ -208,6 +208,9 @@ func mapErr(err error, name string) error {
 	case errors.Is(err, prompt.ErrCancelled):
 		return errCancelled
 	case errors.Is(err, prompt.ErrTimeout):
+		return errTimedOut
+	case errors.Is(err, keychain.ErrUnlockTimeout):
+		// The dialog another process showed was still open when the wait ended.
 		return errTimedOut
 	case errors.Is(err, keychain.ErrUnlockDeclined):
 		// The dialog another process showed was cancelled (or never ended).

@@ -409,6 +409,17 @@ func (b *tty) WithLocale(loc i18n.Locale) Backend {
 
 func (*tty) Name() string { return TerminalName }
 
+// Available reports whether a terminal can be opened to ask on, without
+// asking anything.
+func (b *tty) Available() bool {
+	t, err := b.open()
+	if err != nil {
+		return false
+	}
+	_ = t.Close()
+	return true
+}
+
 // styled reports whether the terminal takes ANSI bold: it says so itself (a
 // real terminal that understands the sequences) and NO_COLOR is not set to a
 // value (https://no-color.org).

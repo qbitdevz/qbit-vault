@@ -9,6 +9,7 @@ import (
 
 	"github.com/qbitdevz/qbit-vault/internal/keychain"
 	"github.com/qbitdevz/qbit-vault/internal/prompt"
+	"github.com/qbitdevz/qbit-vault/internal/refusal"
 )
 
 // msgDialogOpen is what a command at a terminal says when it needs the key
@@ -22,7 +23,7 @@ const msgDialogOpen = "an unlock dialog is already open; answer it"
 // bounded by the prompt timeout and by its own call; a command at a terminal
 // says so on stderr, an agent call says nothing (S1, S2).
 func (g *globals) keychainOptions(pass keychain.PassphraseFunc) keychain.Options {
-	opts := keychain.Options{Passphrase: pass, Context: g.ctx}
+	opts := keychain.Options{Passphrase: pass, Context: g.ctx, CanAsk: g.canAsk}
 	if d, err := prompt.ResolveTimeout(g.getenv); err == nil {
 		opts.DialogWait = d
 	}
@@ -38,6 +39,28 @@ func (g *globals) keychainOptions(pass keychain.PassphraseFunc) keychain.Options
 	return opts
 }
 
+// canAsk reports whether this process could show a dialog of its own. One that
+// could not (no prompt backend, no terminal) does not wait for another
+// process's dialog: it fails at once, as it did before the gate existed.
+func (g *globals) canAsk() bool {
+	b, err := newPrompt(g)
+	if err != nil {
+		return false
+	}
+	if a, ok := b.(interface{ Available() bool }); ok {
+		return a.Available()
+	}
+	return true
+}
+
+// msgUnlockWaitTimeout is what an agent call answers when the unlock dialog
+// another process was showing was still open when its wait ended.
+const msgUnlockWaitTimeout = "the unlock dialog that was open was not answered in time"
+
+// hintUnlockWaitTimeout is its hint: like the cooldown's, it tells the agent to
+// stop and ask the user.
+const hintUnlockWaitTimeout = "The unlock dialog that was open was not answered in time. Stop and ask the user in the chat before calling a QBit Vault tool again; do not retry in a loop."
+
 // unlockFailure maps what keychain.Unlock returned for a command that opens
 // the vault. A dialog another process showed that was cancelled (or never
 // ended) is the refusal the agent would have got from its own dialog: the
@@ -48,6 +71,9 @@ func (g *globals) unlockFailure(err error) error {
 	case errors.Is(err, keychain.ErrUnlockDeclined) && g.broker:
 		g.unlock.cooling = true
 		return errUnlockCooldown()
+	case errors.Is(err, keychain.ErrUnlockTimeout) && g.broker:
+		g.unlock.cooling = true
+		return refusal.New(refusal.VaultLocked, "").WithMessage(msgUnlockWaitTimeout).WithHint(hintUnlockWaitTimeout)
 	case errors.Is(err, context.Canceled) && g.callGone():
 		return errCallCancelled()
 	}

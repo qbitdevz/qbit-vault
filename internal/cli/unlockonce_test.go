@@ -326,3 +326,49 @@ func TestUnlockDialogOnceAcrossProcesses(t *testing.T) {
 		t.Fatalf("%d dialogs opened and %d processes told to wait, want 1 and %d", lines, told, n-1)
 	}
 }
+
+// A command that has no way to ask does not wait behind another process's
+// dialog: it fails at once with the error it always gave.
+func TestUnlockCommandWithoutBackendDoesNotWait(t *testing.T) {
+	w := passphraseWorld(t)
+	withUnlockCache(t)
+	b := newOnceDialog(nil)
+	old := newPrompt
+	newPrompt = func(g *globals) (prompt.Backend, error) { // only the agent's process has a dialog
+		if g.broker {
+			return b, nil
+		}
+		return nil, prompt.ErrNoTerminal
+	}
+	t.Cleanup(func() { newPrompt = old; b.answer() })
+	wait := agentCallers(t, w, 1, b)
+	start := time.Now()
+	var out, errb syncBuf
+	stdinOverride = strings.NewReader("")
+	t.Cleanup(func() { stdinOverride = nil })
+	code := execute([]string{"--home", w.home, "unlock"}, &out, &errb, envFrom(nil))
+	if code != exitcode.Usage || out.String() != "" || errb.String() != usageErr("no controlling terminal available") || time.Since(start) > 2*time.Second {
+		t.Fatalf("code=%d out=%q err=%q after %v", code, out.String(), errb.String(), time.Since(start))
+	}
+	b.answer()
+	if err := wait()[0]; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A call whose wait for another dialog timed out is told so, not that the user
+// cancelled; a terminal command gets the prompt timeout's own outcome.
+func TestUnlockWaitTimeoutIsNotACancel(t *testing.T) {
+	agent := &globals{getenv: envFrom(nil), broker: true}
+	err := agent.unlockFailure(keychain.ErrUnlockTimeout)
+	var rf refusal.Refusal
+	if !errors.As(err, &rf) || rf.Type != refusal.VaultLocked || rf.Message != "the unlock dialog that was open was not answered in time" || !strings.Contains(rf.Hint, "ask the user") {
+		t.Fatalf("agent: %#v", err)
+	}
+	if !agent.unlock.cooling || strings.Contains(rf.Message, "cancelled") {
+		t.Fatalf("cooling=%v message=%q", agent.unlock.cooling, rf.Message)
+	}
+	if got := (&globals{getenv: envFrom(nil)}).unlockFailure(keychain.ErrUnlockTimeout); got != errTimedOut {
+		t.Fatalf("terminal: %v, want the prompt timeout's outcome", got)
+	}
+}

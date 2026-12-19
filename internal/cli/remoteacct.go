@@ -557,7 +557,7 @@ func (j *joining) finish(ctx context.Context) error {
 		}
 	}
 	if !sameSecret(j.s.key, j.mk) { // a vault that already uses the account key (a join run again) skips the swap
-		opts := keychain.Options{Passphrase: j.g.askPassphrase}
+		opts := j.g.keychainOptions(j.g.askPassphrase)
 		if err := keychain.Stage(home, id, j.s.key, j.mk, opts); err != nil {
 			return promptFail(err, "")
 		}
