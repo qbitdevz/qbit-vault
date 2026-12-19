@@ -404,8 +404,8 @@ func TestUnlockCancelledAtTheTerminalDeclinesTheAgentThatWaited(t *testing.T) {
 		t.Fatalf("terminal: code=%d err=%q", code, errb.String())
 	}
 	var rf refusal.Refusal
-	if err := <-agent; !errors.As(err, &rf) || rf.Type != refusal.VaultLocked || rf.Message != wantCooldownMessage {
-		t.Fatalf("agent: %v, want the documented vault_locked", err)
+	if err := <-agent; !errors.As(err, &rf) || rf.Type != refusal.VaultLocked || rf.Message != msgUnlockWaitDeclined || rf.Hint != hintUnlockWaitDeclined {
+		t.Fatalf("agent: %v, want the documented vault_locked with no cooldown promise", err)
 	}
 	if b.st.asked.Load() != 1 {
 		t.Fatalf("%d dialogs opened, want 1", b.st.asked.Load())

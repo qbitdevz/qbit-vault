@@ -74,3 +74,9 @@ per process, so it cannot help across processes.
   (internal/refusal/refusal_test.go) check the refusal types, optional fields and hint rows by content, and they pass
   with bde41fb; nothing to update. (4) The process test no longer sleeps: the dialog stays open until the test has
   seen the dialog log and one notice per other process, then releases it through a file.
+- L8. Second native review advisories (parent). The L7 wrinkle is fixed: an agent call that waited behind a dialog
+  that a command at the terminal showed, and that was cancelled or timed out, now gets `vault_locked` with the message
+  `the unlock dialog that was open was cancelled or not answered` and no 60-second promise (no cooldown starts then);
+  the cooldown message stays for an agent dialog's cancel (the marker is active). CONTRACT.md documents the case
+  (twenty-one hint cases). `TestUserGaveUp` covers the timeout branch of `userGaveUp` (cancel and timeout count,
+  other failures do not); `TestUnlockCancelledAtTheTerminalDeclinesTheAgentThatWaited` asserts the new message and hint.

@@ -59,6 +59,14 @@ func (g *globals) canAsk() bool {
 	return true
 }
 
+// msgUnlockWaitDeclined is what an agent call answers when the unlock dialog a
+// command at the terminal was showing was cancelled or timed out while it
+// waited: unlike an agent's own cancel, that starts no 60-second cooldown.
+const msgUnlockWaitDeclined = "the unlock dialog that was open was cancelled or not answered"
+
+// hintUnlockWaitDeclined is its hint.
+const hintUnlockWaitDeclined = "The unlock dialog that was open was cancelled or not answered. Stop and ask the user in the chat before calling a QBit Vault tool again; do not retry in a loop."
+
 // msgUnlockWaitTimeout is what an agent call answers when the unlock dialog
 // another process was showing was still open when its wait ended.
 const msgUnlockWaitTimeout = "the unlock dialog that was open was not answered in time"
@@ -76,7 +84,12 @@ func (g *globals) unlockFailure(err error) error {
 	switch {
 	case errors.Is(err, keychain.ErrUnlockDeclined) && g.broker:
 		g.unlock.cooling = true
-		return errUnlockCooldown()
+		if g.unlockHeldBack() {
+			return errUnlockCooldown()
+		}
+		// The dialog was a terminal command's, cancelled or timed out: no
+		// cooldown was started, so do not promise one.
+		return refusal.New(refusal.VaultLocked, "").WithMessage(msgUnlockWaitDeclined).WithHint(hintUnlockWaitDeclined)
 	case errors.Is(err, keychain.ErrUnlockTimeout) && g.broker:
 		g.unlock.cooling = true
 		return refusal.New(refusal.VaultLocked, "").WithMessage(msgUnlockWaitTimeout).WithHint(hintUnlockWaitTimeout)
