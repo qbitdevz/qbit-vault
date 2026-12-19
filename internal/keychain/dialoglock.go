@@ -26,6 +26,10 @@ var (
 // dialog when Options.DialogWait is not set: the default prompt timeout.
 const defaultDialogWait = 5 * time.Minute
 
+// afterBusy is a test seam that runs after the first attempt to take the gate
+// failed and before the caller starts to wait, where the holder can finish.
+var afterBusy = func() {}
+
 // gatePoll is the pause between attempts to take the gate. A var for tests.
 var gatePoll = 25 * time.Millisecond
 
@@ -70,6 +74,10 @@ func openGate(home, vaultID string, opts Options) (gate, error) {
 		return open, nil
 	}
 	path := filepath.Join(dir, unlockLockName(vaultID))
+	// What the dialog we may find open leaves behind is compared with what was
+	// there before this first try, so a holder that finishes between the try
+	// and the wait is still seen.
+	before := baseline{marker: markerStamp(home, vaultID, opts), outcome: outcomeStamp(home, vaultID), cache: cacheStamp(opts, vaultID)}
 	release, ok, err := lockfile.TryFlock(path)
 	if err != nil {
 		return open, nil
@@ -77,6 +85,7 @@ func openGate(home, vaultID string, opts Options) (gate, error) {
 	if ok {
 		return gate{release: release}, nil
 	}
+	afterBusy()
 	// A process that could show no dialog of its own does not wait for one:
 	// it goes on without the gate and fails as it did before the gate existed.
 	if opts.CanAsk != nil && !opts.CanAsk() {
@@ -87,7 +96,6 @@ func openGate(home, vaultID string, opts Options) (gate, error) {
 	}
 	gateWaiting.Add(1)
 	defer gateWaiting.Add(-1)
-	before, cacheBefore := markerStamp(home, vaultID, opts), cacheStamp(opts, vaultID)
 	wait := opts.DialogWait
 	if wait <= 0 {
 		wait = defaultDialogWait
@@ -115,9 +123,10 @@ func openGate(home, vaultID string, opts Options) (gate, error) {
 		if ok {
 			// A marker that is gone is a successful unlock (it removes the
 			// marker), not a cancel: only a marker written or rewritten counts.
-			after := markerStamp(home, vaultID, opts)
-			cache := cacheStamp(opts, vaultID)
-			return gate{release: release, waited: true, declined: after != "" && after != before, fresh: cache != "" && cache != cacheBefore}, nil
+			// The same goes for the outcome stamp of a dialog that was
+			// cancelled, which any holder leaves, a terminal command's too.
+			after := baseline{marker: markerStamp(home, vaultID, opts), outcome: outcomeStamp(home, vaultID), cache: cacheStamp(opts, vaultID)}
+			return gate{release: release, waited: true, declined: after.cancelledSince(before), fresh: after.cache != "" && after.cache != before.cache}, nil
 		}
 	}
 }
@@ -133,4 +142,13 @@ func markerStamp(home, vaultID string, opts Options) string {
 		}
 	}
 	return s
+}
+
+// baseline is what a dialog leaves behind, read at one moment.
+type baseline struct{ marker, outcome, cache string }
+
+// cancelledSince reports whether a cancel was written after b0: a marker or an
+// outcome stamp that exists and differs from before.
+func (b baseline) cancelledSince(b0 baseline) bool {
+	return (b.marker != "" && b.marker != b0.marker) || (b.outcome != "" && b.outcome != b0.outcome)
 }

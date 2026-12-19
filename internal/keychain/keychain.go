@@ -83,6 +83,10 @@ type Options struct {
 	// CanAsk, when set, says whether this process could show a dialog of its
 	// own; one that could not does not wait for another's and fails at once.
 	CanAsk func() bool
+	// Cancelled, when set, says whether an error of the passphrase source is
+	// the user giving up (a cancel or a timeout): the outcome is then left for
+	// the callers that wait for this dialog (dialoglock.go).
+	Cancelled func(error) bool
 
 	backend Backend // test seam: replaces the OS backend
 	getenv  func(string) string
@@ -293,6 +297,7 @@ func Unlock(home, vaultID string, opts Options) (secret.Secret, Mode, error) {
 	}
 	pass, err := askPassphrase(opts.Passphrase, false)
 	if err != nil {
+		askedOutcome(home, vaultID, opts, err)
 		return secret.Secret{}, "", err
 	}
 	defer pass.Wipe()
@@ -302,6 +307,7 @@ func Unlock(home, vaultID string, opts Options) (secret.Secret, Mode, error) {
 	}
 	// The user unlocked: no agent call is held back any more (S2).
 	ClearUnlockCancelled(home, vaultID, opts)
+	clearOutcome(home, vaultID)
 	cachePut(opts, vaultID, key)
 	return key, ModePassphrase, nil
 }
@@ -360,6 +366,7 @@ func Refresh(home, vaultID string, opts Options) (key secret.Secret, mode Mode, 
 	}
 	pass, err := askPassphrase(opts.Passphrase, false)
 	if err != nil {
+		askedOutcome(home, vaultID, opts, err)
 		return secret.Secret{}, "", false, time.Time{}, err
 	}
 	defer pass.Wipe()
@@ -367,6 +374,7 @@ func Refresh(home, vaultID string, opts Options) (key secret.Secret, mode Mode, 
 		return secret.Secret{}, "", false, time.Time{}, err
 	}
 	ClearUnlockCancelled(home, vaultID, opts)
+	clearOutcome(home, vaultID)
 	if cacheDir(opts) == "" {
 		return key, ModePassphrase, false, time.Time{}, nil
 	}
