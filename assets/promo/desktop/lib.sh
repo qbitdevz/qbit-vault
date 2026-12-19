@@ -19,12 +19,13 @@ export LANG=C.UTF-8 LC_ALL=C.UTF-8
 export OUT=${OUT:-/out}   # exported: the terminals' bashrc logs the exit status of every command here
 T0=
 MARKS=$OUT/marks.txt
-STEP=                    # the last mark: says where a failure happened
+STEP=                    # the last mark() name: says where a failure happened (fail() prints it)
 DLG_OPENED=0 DLG_CLOSED=0
 FFPID=
 
 now() { date +%s.%N; }
-# mark NAME: logs the seconds since the first recorded frame.
+# mark NAME: logs the seconds since the first recorded frame. It also sets STEP (the
+# global above) to NAME, so a later fail() says after which mark it happened.
 mark() { STEP=$1; awk -v a="$(now)" -v b="$T0" -v n="$1" 'BEGIN{printf "%.3f %s\n", a-b, n}' >>"$MARKS"; }
 
 # ---- failures ----------------------------------------------------------------
@@ -155,11 +156,14 @@ dlg_geom() { # absolute position and size of the dialog's client area
   GX=$(sed -n 's/.*Absolute upper-left X: *//p' <<<"$w"); GY=$(sed -n 's/.*Absolute upper-left Y: *//p' <<<"$w")
   GW=$(sed -n 's/.*Width: *//p' <<<"$w"); GH=$(sed -n 's/.*Height: *//p' <<<"$w")
 }
+# Size of the bottom right corner of the dialog that dlg_buttons grabs (at most; less if the dialog is smaller):
+BTN_GRAB_W=640   # the buttons fit in 640 px: two of ~190 px with the margins, even with a long label
+BTN_GRAB_H=150   # the button row (68 px at GDK_SCALE=2) and the margin under it fit in 150 px
 # dlg_buttons: finds the buttons of the dialog by looking at its pixels, not at fixed
 # offsets. A GTK dialog (zenity) puts its buttons in a row at the very bottom, right
 # aligned, the OK button last; the label of a button depends on the language (OK /
 # Aceptar), so its width does too. Everything above that row is separated from it by the
-# empty background of the dialog, so: grab the bottom right (at most 640x150 px) of the dialog, take the first
+# empty background of the dialog, so: grab the bottom right (at most BTN_GRAB_W x BTN_GRAB_H px) of the dialog, take the first
 # band of rows with any ink above the empty margin at the bottom (the buttons), and in
 # the middle row of that band the runs of ink separated by a gap are the buttons.
 # Leaves BTN_Y (centre row), BTN_H and BTN_X[] (centre columns, left to right), all in
@@ -167,7 +171,7 @@ dlg_geom() { # absolute position and size of the dialog's client area
 # buttons 188x68 px, 16 px between the buttons and from the right and the bottom edges.)
 dlg_buttons() {
   dlg_geom
-  local h=150 w=640 r   # the buttons fit in 640 px: two of ~190 px with the margins, even with a long label
+  local h=$BTN_GRAB_H w=$BTN_GRAB_W r
   [ "$h" -le "$GH" ] || h=$GH
   [ "$w" -le "$GW" ] || w=$GW
   local x0=$(( GX + GW - w )) y0=$(( GY + GH - h ))
