@@ -31,6 +31,11 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic("cannot create a throwaway user home")
 	}
+	// Tests that run the go command (go build, go test) must keep the real
+	// module and build caches: under the throwaway home, go would download
+	// every module again and leave a read-only module cache that RemoveAll
+	// cannot delete.
+	pinGoDirs()
 	for _, k := range []string{"USERPROFILE", "HOME"} {
 		if err := os.Setenv(k, home); err != nil {
 			panic("cannot isolate the user home")
@@ -50,6 +55,39 @@ func TestMain(m *testing.M) {
 		vault.SetWalkStopForTesting(tmp)
 	}
 	code := m.Run()
-	_ = os.RemoveAll(home)
+	removeAllWritable(home)
 	os.Exit(code)
+}
+
+// pinGoDirs sets GOPATH, GOMODCACHE and GOCACHE to where the go command finds
+// them under the real user home, unless they are set already.
+func pinGoDirs() {
+	if os.Getenv("GOPATH") == "" {
+		if h, err := os.UserHomeDir(); err == nil {
+			_ = os.Setenv("GOPATH", filepath.Join(h, "go"))
+		}
+	}
+	if os.Getenv("GOMODCACHE") == "" {
+		gopath := filepath.SplitList(os.Getenv("GOPATH"))
+		if len(gopath) > 0 && gopath[0] != "" {
+			_ = os.Setenv("GOMODCACHE", filepath.Join(gopath[0], "pkg", "mod"))
+		}
+	}
+	if os.Getenv("GOCACHE") == "" {
+		if c, err := os.UserCacheDir(); err == nil {
+			_ = os.Setenv("GOCACHE", filepath.Join(c, "go-build"))
+		}
+	}
+}
+
+// removeAllWritable deletes dir even when it holds read-only directories (a
+// go module cache does).
+func removeAllWritable(dir string) {
+	_ = filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+		if err == nil && d.IsDir() {
+			_ = os.Chmod(p, 0o700)
+		}
+		return nil
+	})
+	_ = os.RemoveAll(dir)
 }
