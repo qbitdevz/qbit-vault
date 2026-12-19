@@ -52,3 +52,13 @@ per process, so it cannot help across processes.
 - L5. Known limit (S3): where there is no unlock cache (no memory-backed runtime dir) dialogs are serialised, not
   coalesced. A cancelled dialog of a terminal command writes no marker (cooldown rules unchanged), so an agent call
   that waited behind it opens its own dialog afterwards, one at a time.
+- L6. Independent verifier (/tmp/qbv-unlock-fix.md). B1: a waiter treated the cooldown marker being REMOVED (every
+  successful unlock removes it) as a cancel, so with no unlock cache a waiter behind an answered dialog got a false
+  "cancelled"; now only a marker written or rewritten during the wait is a cancel (regression
+  TestUnlockStaleMarkerNoCacheWaiterIsNotDeclined, RED before the fix). Item 1: `unlock` takes the cache after a wait
+  only when its file changed during the wait. Item 2: `Stage` and `Staged` (rekey, remote key swap, finishRekey) ask
+  under the same gate. Item 4: a wait that ends with the dialog still open is `ErrUnlockTimeout` (agent: `vault_locked`
+  `the unlock dialog that was open was not answered in time`, with its own hint; terminal: the prompt timeout's
+  outcome), not a cancel; CONTRACT.md is not changed (it is byte-pinned; this message is not part of it yet, say so in
+  the next contract revision). Item 5: with `Options.CanAsk` false the caller does not wait. Item 3 (no cache: dialogs
+  serialised) stays documented in L5.
