@@ -302,7 +302,8 @@ bindings.yaml    planned: implicit bindings (user-editable; not created or read 
 dumpguard.yaml   optional: extra refused command patterns (the defaults are compiled in; never created)
 config.yaml      planned: ttl defaults, prompt backend override, update check opt-out (no loader yet; not created)
 usage.enc        last use of each record on this device (AEAD, never synced)
-run/             only while a command runs: secret files and the SSH agent socket (0700 directories, STORAGE.md § Run directory)
+run/             secret files and the SSH agent socket while a command runs (0700 directories, STORAGE.md § Run directory); the unlock dialog files
+                 <vault id>.unlocking, .unlock-outcome and .cancelled (STORAGE.md § Master key)
 backups/<ts>/    encrypted vault snapshots and agent-config snapshots
 state.json       installed hosts, versions, registration receipts (for sync/uninstall), device id, remote state
 remote/          device.enc, base.enc (only when the vault syncs)

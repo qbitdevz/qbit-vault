@@ -2,7 +2,7 @@
 
 Sliced so every PR stays ≤ 400 changed lines (the review budget), each with code + tests + docs. Phases are sequential; slices within a phase are mostly parallelizable. IDs refer to `docs/PRD.md`.
 
-**Status.** *done* = built, tested and merged to `main` (evidence: commit hashes from `odd/tasks/*.md`); *dropped* = removed from scope by a recorded decision; *moved* = scheduled in another phase; *not built* = not implemented. Releases are published from the `v*` tags (`CHANGELOG.md`): archives for Linux, macOS and Windows, `checksums.txt`, the two installers, a build-provenance attestation and the server image `ghcr.io/qbitdevz/qbit-vault-server`. 1.0.0 is the first stable release and 1.15.0 the current one. **Not built:** the npm package and the Homebrew formula. Built since 1.0.0: `qbit-vault update`, the Pi / Gentle Shell extension (`qbit-vault-pi`, git tags `pi-v*`), Minisign-signed checksums (`odd/tasks/minisign.md`), secret files, the all-projects grant, the SSH keys feature, and the prompt helper with `session-id` for headless hosts (sections below).
+**Status.** *done* = built, tested and merged to `main` (evidence: commit hashes from `odd/tasks/*.md`); *dropped* = removed from scope by a recorded decision; *moved* = scheduled in another phase; *not built* = not implemented. Releases are published from the `v*` tags (`CHANGELOG.md`): archives for Linux, macOS and Windows, `checksums.txt`, the two installers, a build-provenance attestation and the server image `ghcr.io/qbitdevz/qbit-vault-server`. 1.0.0 is the first stable release and 1.15.2 the current one. **Not built:** the npm package and the Homebrew formula. Built since 1.0.0: unlocking a passphrase vault from an agent call (one dialog at a time), `qbit-vault update`, the Pi / Gentle Shell extension (`qbit-vault-pi`, git tags `pi-v*`), Minisign-signed checksums (`odd/tasks/minisign.md`), secret files, the all-projects grant, the SSH keys feature, and the prompt helper with `session-id` for headless hosts (sections below).
 
 | Phase | Status |
 | --- | --- |
@@ -17,6 +17,7 @@ Sliced so every PR stays ≤ 400 changed lines (the review budget), each with co
 | Secret files | done, 1.8.0 (`odd/tasks/secret-files.md`) |
 | All-projects grant | done, 1.11.0 (`odd/tasks/all-projects-grant.md`) |
 | Prompt helper and `session-id` (headless hosts) | done, 1.14.0 |
+| Unlock from an agent call | done: the agent call opens the unlock dialog itself (`secret_request` and `secret_manage` 1.1.0, `secret_exec` and `secret_list` 1.4.0), a cancelled dialog is not reopened for 60 s (1.13.0), and one unlock dialog is open per vault home however many sessions need the key (1.15.2) (`odd/tasks/unlock-zero-friction.md`, `odd/tasks/unlock-cooldown.md`, `odd/tasks/unlock-dialog-once.md`) |
 | SSH keys | done: `ssh-keygen` 1.13.0; the per-command SSH agent, `ssh-import`, `ssh-list`, `ssh-export`, `ssh-rm` and agent-requested keys 1.15.0 (`odd/tasks/ssh-keygen.md`, `odd/tasks/ssh-keys.md`) |
 
 ## Phase 0 — alignment (no code)
@@ -115,7 +116,7 @@ Done:
 
 - GoReleaser archives for Linux, macOS and Windows (amd64 and arm64), `checksums.txt`, GitHub build provenance (`gh attestation verify`), the release workflow on `v*` tags, and `scripts/install.sh` / `install.ps1` (SHA-256 verified, in-place upgrade; both are release assets and are tested in CI on Linux, macOS and Windows). `odd/tasks/public-launch.md`.
 - The server image `ghcr.io/qbitdevz/qbit-vault-server`, published by the release workflow, and `deploy/compose.image.yaml`.
-- The three Docker batteries (sync, hosts, install from scratch; all on Linux), the unit suite and the leak grep in CI on Linux, macOS and Windows.
+- The five Docker batteries (sync, hosts, install from scratch, upgrade from published releases, one unlock dialog per vault home; all on Linux; `TESTING.md` Tier 2), the unit suite and the leak grep in CI on Linux, macOS and Windows.
 - Post-launch fixes and the documentation pass (`odd/tasks/post-launch.md`), the demo assets (`assets/demo/`, `assets/screenshots/`) and the README.
 - Release 1.0.0, the first stable one (an immutable tag; see AGENTS.md § Conventions).
 
