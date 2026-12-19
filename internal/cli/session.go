@@ -61,9 +61,9 @@ func (g *globals) openSession() (*session, error) {
 	if err != nil {
 		return nil, mapErr(err, "")
 	}
-	key, mode, err := keychain.Unlock(home, id, keychain.Options{Passphrase: g.passphraseSource()})
+	key, mode, err := keychain.Unlock(home, id, g.keychainOptions(g.passphraseSource()))
 	if err != nil {
-		return nil, mapErr(err, "")
+		return nil, g.unlockFailure(err)
 	}
 	if g.unlock.asked {
 		g.recordUnlock()
@@ -209,6 +209,9 @@ func mapErr(err error, name string) error {
 		return errCancelled
 	case errors.Is(err, prompt.ErrTimeout):
 		return errTimedOut
+	case errors.Is(err, keychain.ErrUnlockDeclined):
+		// The dialog another process showed was cancelled (or never ended).
+		return errCancelled
 	case errors.Is(err, prompt.ErrTrailingInput), errors.Is(err, prompt.ErrBadTimeout):
 		return usageError{err.Error()}
 	case errors.Is(err, prompt.ErrTooLarge):

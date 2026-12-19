@@ -102,7 +102,13 @@ func concurrentUnlocks(t *testing.T, home string, n int, opts Options, d *slowDi
 	case <-time.After(5 * time.Second):
 		t.Fatal("no dialog opened")
 	}
-	time.Sleep(200 * time.Millisecond)
+	deadline := time.Now().Add(5 * time.Second)
+	for DialogGateWaiting() < n-1 {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d callers at the gate, want %d", DialogGateWaiting(), n-1)
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
 	return func() []unlockResult { wg.Wait(); return res }
 }
 

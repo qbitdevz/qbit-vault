@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 
 	"github.com/qbitdevz/qbit-vault/internal/lockfile"
@@ -22,6 +23,15 @@ const defaultDialogWait = 5 * time.Minute
 
 // gatePoll is the pause between attempts to take the gate. A var for tests.
 var gatePoll = 25 * time.Millisecond
+
+// gateWaiting is how many callers are inside openGate, waiting for another
+// process's (or call's) unlock dialog.
+var gateWaiting atomic.Int32
+
+// DialogGateWaiting is how many callers wait at the unlock gate behind a
+// dialog that is open. Tests use it to know that a call waits behind a dialog
+// without sleeping.
+func DialogGateWaiting() int { return int(gateWaiting.Load()) }
 
 func unlockLockName(vaultID string) string { return vaultID + ".unlocking" }
 
@@ -62,6 +72,8 @@ func openGate(home, vaultID string, opts Options) (gate, error) {
 	if opts.OnDialogWait != nil {
 		opts.OnDialogWait()
 	}
+	gateWaiting.Add(1)
+	defer gateWaiting.Add(-1)
 	before := markerStamp(home, vaultID, opts)
 	wait := opts.DialogWait
 	if wait <= 0 {

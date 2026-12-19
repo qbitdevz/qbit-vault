@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/qbitdevz/qbit-vault/internal/exitcode"
+	"github.com/qbitdevz/qbit-vault/internal/keychain"
 	"github.com/qbitdevz/qbit-vault/internal/prompt"
 	"github.com/qbitdevz/qbit-vault/internal/prompt/prompttest"
 	"github.com/qbitdevz/qbit-vault/internal/secret"
@@ -344,9 +345,12 @@ func TestUnlockCooldownWaitingCallsGetTheRefusal(t *testing.T) {
 		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"secret_exec","arguments":{"command":"echo hi","secrets":[{"name":"TOKEN","from":"A"}]}}}`)
 	waitChan(t, st.opened, "the first dialog")
 	deadline := time.Now().Add(5 * time.Second)
-	for prompt.DialogsWaiting() < 2 {
+	// The calls wait at the cross-process gate (unlock-dialog-once) or, where
+	// they got past it, for the in-process turn.
+	waiting := func() int { return prompt.DialogsWaiting() + keychain.DialogGateWaiting() }
+	for waiting() < 2 {
 		if time.Now().After(deadline) {
-			t.Fatalf("%d calls waiting, want 2", prompt.DialogsWaiting())
+			t.Fatalf("%d calls waiting, want 2", waiting())
 		}
 		time.Sleep(5 * time.Millisecond)
 	}

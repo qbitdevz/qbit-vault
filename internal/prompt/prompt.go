@@ -262,15 +262,26 @@ func systemEnv(getenv func(string) string) Env {
 	return Env{GOOS: runtime.GOOS, Getenv: getenv, LookPath: exec.LookPath, Interactive: interactiveSession, SystemRoot: systemRoot, facts: lstatFacts}
 }
 
+// ResolveTimeout is how long a prompt waits for the user: EnvTimeout when set
+// (a duration within MinTimeout and MaxTimeout, else ErrBadTimeout), else
+// DefaultTimeout.
+func ResolveTimeout(getenv func(string) string) (time.Duration, error) {
+	v := getenv(EnvTimeout)
+	if v == "" {
+		return DefaultTimeout, nil
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d < MinTimeout || d > MaxTimeout {
+		return 0, fmt.Errorf("%w: %s must be a duration between %s and %s", ErrBadTimeout, EnvTimeout, MinTimeout, MaxTimeout)
+	}
+	return d, nil
+}
+
 // SelectWith is Select over an Env, for tests.
 func SelectWith(e Env) (Backend, error) {
-	timeout := DefaultTimeout
-	if v := e.Getenv(EnvTimeout); v != "" {
-		d, err := time.ParseDuration(v)
-		if err != nil || d < MinTimeout || d > MaxTimeout {
-			return nil, fmt.Errorf("%w: %s must be a duration between %s and %s", ErrBadTimeout, EnvTimeout, MinTimeout, MaxTimeout)
-		}
-		timeout = d
+	timeout, err := ResolveTimeout(e.Getenv)
+	if err != nil {
+		return nil, err
 	}
 	run := e.run
 	if run == nil {

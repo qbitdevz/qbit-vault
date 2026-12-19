@@ -86,7 +86,7 @@ func newRestore(g *globals) *cobra.Command {
 					return err
 				}
 			}
-			key, _, err := keychain.Unlock(home, id, keychain.Options{Passphrase: g.unlockPassphrase})
+			key, _, err := keychain.Unlock(home, id, g.keychainOptions(g.unlockPassphrase))
 			if err != nil {
 				return mapErr(err, "")
 			}
