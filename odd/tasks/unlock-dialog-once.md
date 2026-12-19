@@ -34,8 +34,8 @@ per process, so it cannot help across processes.
 
 | ID | Title | Specs | Route | Risk | Commit |
 | --- | --- | --- | --- | --- | --- |
-| T1 | flock primitive in internal/lockfile | S1 | worker | 3 | |
-| T2 | keychain unlock gate, CLI wiring, tests, docs | S1-S5 | worker | 4 | |
+| T1 | flock primitive in internal/lockfile | S1 | worker | 3 | 5052d43 |
+| T2 | keychain unlock gate, CLI wiring, tests, docs | S1-S5 | worker | 4 | 8ce7145 (gate), fc72ab1 (process tests), 53fdfc1 (CLI wiring), docs commit |
 
 ## Log
 
@@ -47,3 +47,8 @@ per process, so it cannot help across processes.
   every caller is covered and the agent's cooldown check (after the gate) sees a cancel that happened while it waited.
   The holder keeps the lock until the key is cached or the marker written; a waiter then re-reads the cache. A cancel
   is told from a crashed holder by the marker's content changing during the wait (no clock involved).
+- L4. Existing test `TestUnlockCooldownWaitingCallsGetTheRefusal` counted calls waiting for the in-process dialog
+  turn; they now wait at the gate first, so it also counts `keychain.DialogGateWaiting()`. Its checks are unchanged.
+- L5. Known limit (S3): where there is no unlock cache (no memory-backed runtime dir) dialogs are serialised, not
+  coalesced. A cancelled dialog of a terminal command writes no marker (cooldown rules unchanged), so an agent call
+  that waited behind it opens its own dialog afterwards, one at a time.
