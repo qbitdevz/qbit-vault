@@ -4,6 +4,10 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [1.15.2] - 2026-12-19
+
+With several agent sessions open, a locked vault now asks you to unlock it once, not once per session: only one unlock dialog is open per vault home at a time, and every caller waiting for it goes on when you answer.
+
 ### Fixed
 
 - With several agent sessions open (each its own `qbit-vault mcp`), a locked passphrase vault opened one unlock dialog per process, and the extra dialogs stayed open after you had unlocked it. Now only one unlock dialog is open per vault home at a time: the other callers, agent or command, wait for it and use the key it unlocked (or get the usual `vault_locked` after a cancel). `qbit-vault unlock` run while a dialog is open says `an unlock dialog is already open; answer it` and waits for it. A lock the operating system releases when its holder dies, `<home>/run/<vault id>.unlocking`, keeps a crashed dialog from blocking anyone. A caller that waited for a dialog that was answered never reports a cancel (a long-expired cancel marker is removed by that unlock); a dialog you cancel at a terminal is not reopened at once by the calls that were waiting for it; one that waited too long is told the dialog was not answered in time, not that you cancelled it.
