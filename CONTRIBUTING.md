@@ -8,7 +8,7 @@ Thanks for helping. QBit Vault is a secrets broker, so the bar is correctness an
 2. Read the spec for the area you touch: [docs/PRD.md](docs/PRD.md), [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [contracts/secrets-broker/v1/CONTRACT.md](contracts/secrets-broker/v1/CONTRACT.md). When code and spec disagree, fix the code or propose a spec change in the same pull request.
 3. For anything bigger than a small fix, open an issue first so the approach can be agreed.
 
-Security problems go through [SECURITY.md](SECURITY.md), never a public issue.
+Security problems go through [SECURITY.md](SECURITY.md), never a public issue. Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
 
 ## Development
 
@@ -28,6 +28,7 @@ End-to-end batteries (Docker; they never touch your real home or keychain):
 bash e2e/install-test.sh   # install from scratch and the whole agent flow
 bash e2e/docker-test.sh    # sync between devices through qbit-vault-server
 bash e2e/hosts-test.sh     # host registration, hooks and MCP
+bash e2e/upgrade-test.sh   # upgrade from published releases (needs network)
 ```
 
 Never run the `qbit-vault` binary against your real home while developing: tests isolate it, and the batteries run in containers. Test fixtures that stand for secrets start with `TESTSECRET_`, so a leak is easy to find.

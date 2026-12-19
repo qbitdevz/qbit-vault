@@ -31,9 +31,10 @@ qbit-vault/                     (module github.com/qbitdevz/qbit-vault)
 │   ├── vault/                  encrypted store, layers, envelope users, atomic writes, backups,
 │   │                           schema 2 body, restore, rekey, sync state files, the local usage file
 │   ├── envelope/               AEAD envelope shared by vault.enc, grants.enc and remote files
-│   ├── keychain/               OS keychain or passphrase-wrapped key (key.enc), unlock cache
+│   ├── keychain/               OS keychain or passphrase-wrapped key (key.enc), unlock cache, the cancel cooldown and the
+│   │                           one-unlock-dialog-per-vault-home lock
 │   ├── perm/                   owner-only permissions (POSIX modes, Windows DACL)
-│   ├── lockfile/               cross-process lock files
+│   ├── lockfile/               cross-process lock files, and a flock-style lock the OS releases when its holder dies
 │   ├── secret/                 Secret type that redacts on every output path
 │   ├── refusal/, exitcode/     typed contract refusals and exit codes
 │   ├── grants/                 grant model, TTL, scope evaluation, prompt tokens
@@ -69,12 +70,14 @@ qbit-vault/                     (module github.com/qbitdevz/qbit-vault)
 ├── docs/                       README (the index), PRD, ARCHITECTURE, CLI, STORAGE, REMOTE_SYNC, THREAT_MODEL, TESTING,
 │                               AGENT_INTEGRATIONS, GENTLE_SHELL_EXTENSION, PROMPT_HELPER, NAMING, INSTALL, ROADMAP, PROPOSAL
 ├── e2e/                        Docker batteries: docker-test.sh (sync), hosts-test.sh (hosts),
-│                               install-test.sh (install from scratch); helpers leakscan/, mcpclient/, proxy/
+│                               install-test.sh (install from scratch), upgrade-test.sh (upgrade from published
+│                               releases); helpers leakscan/, mcpclient/, proxy/
 ├── design/                     identity and TUI artboards (HTML), system.md (tokens), system.html
 ├── assets/brand/               banner, mark and icon SVGs, terminal marks (.ans), term-mark.py
 ├── assets/demo/, screenshots/  VHS tapes (cli, tui, ssh) and scripts (`make.sh`) that record the README GIFs and the TUI
 │                               screenshot from the real binary on a throwaway demo vault (fake values); the permission dialog
 │                               screenshot is a capture of the real Windows dialog
+├── assets/promo/               the promo videos: a scripted desktop in Docker records the real binary (make.sh, README)
 ├── tools/leakgrep/             CI leak grep over captured test output
 ├── tools/release-sign/         release signer: keygen and sign checksums.txt with Minisign (env seed; not in the binary)
 ├── .agents/skills/contribution-review/   how an agent reviews a PR or triages issues for the
