@@ -71,7 +71,8 @@ qbit-vault/                     (module github.com/qbitdevz/qbit-vault)
 │                               AGENT_INTEGRATIONS, GENTLE_SHELL_EXTENSION, PROMPT_HELPER, NAMING, INSTALL, ROADMAP, PROPOSAL
 ├── e2e/                        Docker batteries: docker-test.sh (sync), hosts-test.sh (hosts),
 │                               install-test.sh (install from scratch), upgrade-test.sh (upgrade from published
-│                               releases); helpers leakscan/, mcpclient/, proxy/
+│                               releases), unlock-once-test.sh (one unlock dialog per vault home); helpers leakscan/,
+│                               mcpclient/, proxy/
 ├── design/                     identity and TUI artboards (HTML), system.md (tokens), system.html
 ├── assets/brand/               banner, mark and icon SVGs, terminal marks (.ans), term-mark.py
 ├── assets/demo/, screenshots/  VHS tapes (cli, tui, ssh) and scripts (`make.sh`) that record the README GIFs and the TUI

@@ -25,10 +25,11 @@ go test ./...
 End-to-end batteries (Docker; they never touch your real home or keychain):
 
 ```sh
-bash e2e/install-test.sh   # install from scratch and the whole agent flow
-bash e2e/docker-test.sh    # sync between devices through qbit-vault-server
-bash e2e/hosts-test.sh     # host registration, hooks and MCP
-bash e2e/upgrade-test.sh   # upgrade from published releases (needs network)
+bash e2e/install-test.sh       # install from scratch and the whole agent flow
+bash e2e/docker-test.sh        # sync between devices through qbit-vault-server
+bash e2e/hosts-test.sh         # host registration, hooks and MCP
+bash e2e/upgrade-test.sh       # upgrade from published releases (needs network)
+bash e2e/unlock-once-test.sh   # one unlock dialog per vault home (needs network)
 ```
 
 Never run the `qbit-vault` binary against your real home while developing: tests isolate it, and the batteries run in containers. Test fixtures that stand for secrets start with `TESTSECRET_`, so a leak is easy to find.

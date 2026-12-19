@@ -44,7 +44,7 @@ One line per document, grouped by who reads it. The product overview is the [REA
 | [ROADMAP.md](ROADMAP.md) | The delivery plan by phase and what is built, dropped or not built. |
 | [../CONTRIBUTING.md](../CONTRIBUTING.md) and [../AGENTS.md](../AGENTS.md) | How to contribute, and the security invariants and conventions a change must keep. |
 | [../CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md) | The code of conduct (Contributor Covenant 2.1) and how to report a breach. |
-| [../e2e/README.md](../e2e/README.md) | The Docker batteries (sync, hosts, install, upgrade): what each one runs and how to run it. |
+| [../e2e/README.md](../e2e/README.md) | The Docker batteries (sync, hosts, install, upgrade, unlock once): what each one runs and how to run it. |
 | [../CHANGELOG.md](../CHANGELOG.md) | What changed in each release. |
 | [../design/system.md](../design/system.md) | Visual identity and design tokens. |
 | [../assets/demo/README.md](../assets/demo/README.md) | How the README's GIFs and screenshots are recorded (`bash assets/demo/make.sh`). |

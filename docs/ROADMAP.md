@@ -116,7 +116,7 @@ Done:
 
 - GoReleaser archives for Linux, macOS and Windows (amd64 and arm64), `checksums.txt`, GitHub build provenance (`gh attestation verify`), the release workflow on `v*` tags, and `scripts/install.sh` / `install.ps1` (SHA-256 verified, in-place upgrade; both are release assets and are tested in CI on Linux, macOS and Windows). `odd/tasks/public-launch.md`.
 - The server image `ghcr.io/qbitdevz/qbit-vault-server`, published by the release workflow, and `deploy/compose.image.yaml`.
-- The three Docker batteries (sync, hosts, install from scratch; all on Linux), the unit suite and the leak grep in CI on Linux, macOS and Windows.
+- The five Docker batteries (sync, hosts, install from scratch, upgrade from published releases, one unlock dialog per vault home; all on Linux; `TESTING.md` Tier 2), the unit suite and the leak grep in CI on Linux, macOS and Windows.
 - Post-launch fixes and the documentation pass (`odd/tasks/post-launch.md`), the demo assets (`assets/demo/`, `assets/screenshots/`) and the README.
 - Release 1.0.0, the first stable one (an immutable tag; see AGENTS.md § Conventions).
 
