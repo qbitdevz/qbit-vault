@@ -12,10 +12,15 @@ import (
 	"github.com/qbitdevz/qbit-vault/internal/perm"
 )
 
-// ErrUnlockDeclined means the unlock dialog another process was showing ended
-// without a key: the user cancelled it, or it did not end within the wait
-// (odd/tasks/unlock-dialog-once.md S1). The caller opened no dialog of its own.
-var ErrUnlockDeclined = errors.New("keychain: the unlock dialog that was open ended without a key")
+var (
+	// ErrUnlockDeclined means the unlock dialog another process was showing
+	// was cancelled (odd/tasks/unlock-dialog-once.md S1). The caller opened no
+	// dialog of its own.
+	ErrUnlockDeclined = errors.New("keychain: the unlock dialog that was open was cancelled")
+	// ErrUnlockTimeout means the unlock dialog another process was showing was
+	// still open when the caller's wait for it ended.
+	ErrUnlockTimeout = errors.New("keychain: the unlock dialog that was open was not answered in time")
+)
 
 // defaultDialogWait is how long a caller waits for another process's unlock
 // dialog when Options.DialogWait is not set: the default prompt timeout.
@@ -41,8 +46,11 @@ type gate struct {
 	// waited: another process held the gate first.
 	waited bool
 	// declined: while this caller waited, the dialog it waited for was
-	// cancelled (the cooldown marker changed).
+	// cancelled (a cooldown marker was written or rewritten).
 	declined bool
+	// fresh: the unlock cache was written while this caller waited, so what is
+	// in it is the answer of the dialog it waited for, not an older entry.
+	fresh bool
 }
 
 // openGate takes the cross-process gate of the unlock dialog of home: an
@@ -69,12 +77,17 @@ func openGate(home, vaultID string, opts Options) (gate, error) {
 	if ok {
 		return gate{release: release}, nil
 	}
+	// A process that could show no dialog of its own does not wait for one:
+	// it goes on without the gate and fails as it did before the gate existed.
+	if opts.CanAsk != nil && !opts.CanAsk() {
+		return open, nil
+	}
 	if opts.OnDialogWait != nil {
 		opts.OnDialogWait()
 	}
 	gateWaiting.Add(1)
 	defer gateWaiting.Add(-1)
-	before := markerStamp(home, vaultID, opts)
+	before, cacheBefore := markerStamp(home, vaultID, opts), cacheStamp(opts, vaultID)
 	wait := opts.DialogWait
 	if wait <= 0 {
 		wait = defaultDialogWait
@@ -92,7 +105,7 @@ func openGate(home, vaultID string, opts Options) (gate, error) {
 		case <-ctx.Done():
 			return open, ctx.Err()
 		case <-deadline.C:
-			return open, ErrUnlockDeclined
+			return open, ErrUnlockTimeout
 		case <-tick.C:
 		}
 		release, ok, err := lockfile.TryFlock(path)
@@ -100,7 +113,11 @@ func openGate(home, vaultID string, opts Options) (gate, error) {
 			return open, nil
 		}
 		if ok {
-			return gate{release: release, waited: true, declined: markerStamp(home, vaultID, opts) != before}, nil
+			// A marker that is gone is a successful unlock (it removes the
+			// marker), not a cancel: only a marker written or rewritten counts.
+			after := markerStamp(home, vaultID, opts)
+			cache := cacheStamp(opts, vaultID)
+			return gate{release: release, waited: true, declined: after != "" && after != before, fresh: cache != "" && cache != cacheBefore}, nil
 		}
 	}
 }

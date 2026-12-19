@@ -80,6 +80,9 @@ type Options struct {
 	Context      context.Context
 	DialogWait   time.Duration
 	OnDialogWait func()
+	// CanAsk, when set, says whether this process could show a dialog of its
+	// own; one that could not does not wait for another's and fails at once.
+	CanAsk func() bool
 
 	backend Backend // test seam: replaces the OS backend
 	getenv  func(string) string
@@ -343,12 +346,14 @@ func Refresh(home, vaultID string, opts Options) (key secret.Secret, mode Mode, 
 		return secret.Secret{}, "", false, time.Time{}, err
 	}
 	defer g.release()
-	if g.waited {
-		// The dialog this call waited for is the one that refreshes the
-		// cache: take its key rather than ask again.
+	if g.waited && g.fresh {
+		// The dialog this call waited for refreshed the cache: take that key
+		// rather than ask again. An older entry is not an answer to anything.
 		if key, exp, ok := cacheGetUntil(opts, vaultID); ok {
 			return key, ModePassphrase, true, exp, nil
 		}
+	}
+	if g.waited {
 		if g.declined {
 			return secret.Secret{}, "", false, time.Time{}, ErrUnlockDeclined
 		}

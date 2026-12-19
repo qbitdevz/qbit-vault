@@ -135,3 +135,15 @@ func TestUnlockOneDialogForConcurrentCallers(t *testing.T) {
 		t.Fatalf("%d dialogs opened in all, want 1", got)
 	}
 }
+
+// waitAtGate waits until n callers wait at the unlock gate (bounded).
+func waitAtGate(t *testing.T, n int) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for DialogGateWaiting() < n {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d callers at the gate after 5s, want %d", DialogGateWaiting(), n)
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+}

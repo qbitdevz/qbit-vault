@@ -85,8 +85,8 @@ func TestUnlockWaitIsBounded(t *testing.T) {
 	opts.DialogWait = 150 * time.Millisecond
 	start := time.Now()
 	_, _, err := Unlock(home, testID, opts)
-	if !errors.Is(err, ErrUnlockDeclined) {
-		t.Fatalf("err=%v, want ErrUnlockDeclined", err)
+	if !errors.Is(err, ErrUnlockTimeout) || errors.Is(err, ErrUnlockDeclined) {
+		t.Fatalf("err=%v, want ErrUnlockTimeout (not a cancel)", err)
 	}
 	if took := time.Since(start); took < 100*time.Millisecond || took > 3*time.Second {
 		t.Fatalf("waited %v, want about 150ms", took)
@@ -295,5 +295,207 @@ func TestRefreshWaiterGetsTheCancel(t *testing.T) {
 	d.answerNow()
 	if err := <-done; !errors.Is(err, ErrUnlockDeclined) || refreshAsked != 0 {
 		t.Fatalf("err=%v asked=%d, want ErrUnlockDeclined and no dialog", err, refreshAsked)
+	}
+}
+
+// S3, B1: with no unlock cache a waiter behind a dialog that was ANSWERED must
+// not read the successful unlock's removal of an old cooldown marker as a
+// cancel: it asks for itself and gets its key.
+func TestUnlockStaleMarkerNoCacheWaiterIsNotDeclined(t *testing.T) {
+	for _, name := range []string{"Unlock", "Refresh"} {
+		t.Run(name, func(t *testing.T) {
+			cheapKDF(t)
+			noOS(t)
+			home := t.TempDir()
+			setup := cacheOpts(t.TempDir())
+			setup.Passphrase = pass(fixturePass)
+			if _, _, err := Setup(home, testID, setup); err != nil {
+				t.Fatal(err)
+			}
+			d := newSlowDialog()
+			opts := cacheOpts("") // no runtime dir: no cache
+			opts.Passphrase = d.ask
+			MarkUnlockCancelled(home, testID, time.Now().Add(-10*time.Minute), opts) // an old cancel, long out of its 60 s
+			startHolder(t, home, opts, d)
+			done := make(chan error, 1)
+			go func() {
+				if name == "Refresh" {
+					k, _, _, _, err := Refresh(home, testID, opts)
+					k.Wipe()
+					done <- err
+					return
+				}
+				k, _, err := Unlock(home, testID, opts)
+				k.Wipe()
+				done <- err
+			}()
+			waitAtGate(t, 1)
+			d.answerNow()
+			if err := <-done; err != nil {
+				t.Fatalf("the waiter behind an answered dialog got %v", err)
+			}
+			if got := d.asked.Load(); got != 2 {
+				t.Fatalf("%d dialogs, want 2: with no cache the waiter asks for itself", got)
+			}
+		})
+	}
+}
+
+// A holder whose passphrase was wrong leaves no key: the waiter asks itself.
+func TestUnlockHolderWrongPassphraseWaiterAsks(t *testing.T) {
+	home, run, master := lockedVault(t)
+	d := newSlowDialog()
+	var calls atomic.Int32
+	d.answer = func() (secret.Secret, error) {
+		if calls.Add(1) == 1 {
+			return secret.New("passphrase", []byte(fixtureOther)), nil
+		}
+		return secret.New("passphrase", []byte(fixturePass)), nil
+	}
+	opts := cacheOpts(run)
+	opts.Passphrase = d.ask
+	wait := concurrentUnlocks(t, home, 2, opts, d)
+	d.answerNow()
+	var bad, ok int
+	for _, got := range wait() {
+		switch {
+		case errors.Is(got.err, ErrBadPassphrase):
+			bad++
+		case got.err == nil && revealStr(got.key) == revealStr(master):
+			ok++
+		default:
+			t.Errorf("err=%v", got.err)
+		}
+	}
+	if bad != 1 || ok != 1 || d.asked.Load() != 2 {
+		t.Fatalf("bad=%d ok=%d dialogs=%d, want 1, 1 and 2", bad, ok, d.asked.Load())
+	}
+}
+
+// A lock file someone left behind, with the wrong mode, never blocks: the OS
+// lock lives in the handle, not in the file; the file is made owner-only.
+func TestUnlockLeftoverLockFileNeverBlocks(t *testing.T) {
+	home, run, master := lockedVault(t)
+	p := filepath.Join(home, "run", testID+".unlocking")
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte("junk from a crashed holder\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var asked int
+	opts := cacheOpts(run)
+	opts.Passphrase = countingPass(fixturePass, &asked, nil)
+	start := time.Now()
+	got, _, err := Unlock(home, testID, opts)
+	if err != nil || asked != 1 || revealStr(got) != revealStr(master) {
+		t.Fatalf("err=%v asked=%d", err, asked)
+	}
+	if time.Since(start) > time.Second {
+		t.Fatalf("a leftover lock file held the caller for %v", time.Since(start))
+	}
+	if runtime.GOOS != "windows" {
+		if fi, _ := os.Stat(p); fi.Mode().Perm() != 0o600 {
+			t.Fatalf("mode %v, want 0600", fi.Mode().Perm())
+		}
+	}
+}
+
+// A waiting `unlock` takes the cache only when the dialog it waited for wrote
+// it: an entry from before the wait is not that dialog's answer.
+func TestRefreshWaiterIgnoresAnOlderCacheEntry(t *testing.T) {
+	home, run, master := lockedVault(t)
+	// A warm cache from before: the master key, valid for hours.
+	warm := cacheOpts(run)
+	warm.Passphrase = pass(fixturePass)
+	k, _, _, _, err := Refresh(home, testID, warm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k.Wipe()
+	d := newSlowDialog()
+	var calls atomic.Int32
+	d.answer = func() (secret.Secret, error) { // the holder's passphrase is wrong: no new entry
+		if calls.Add(1) == 1 {
+			return secret.New("passphrase", []byte(fixtureOther)), nil
+		}
+		return secret.New("passphrase", []byte(fixturePass)), nil
+	}
+	holder := cacheOpts(run)
+	holder.Passphrase = d.ask
+	hdone := make(chan struct{})
+	t.Cleanup(func() { d.answerNow(); <-hdone })
+	go func() {
+		defer close(hdone)
+		k, _, _, _, _ := Refresh(home, testID, holder)
+		k.Wipe()
+	}()
+	<-d.opened
+	var asked int
+	ropts := cacheOpts(run)
+	ropts.Passphrase = countingPass(fixturePass, &asked, nil)
+	done := make(chan error, 1)
+	var got secret.Secret
+	go func() {
+		var err error
+		got, _, _, _, err = Refresh(home, testID, ropts)
+		done <- err
+	}()
+	waitAtGate(t, 1)
+	d.answerNow()
+	if err := <-done; err != nil || asked != 1 || revealStr(got) != revealStr(master) {
+		t.Fatalf("err=%v asked=%d: the waiter must ask for itself, not take the older entry", err, asked)
+	}
+}
+
+// A process that can show no dialog does not wait for the one that is open: it
+// goes on and fails with its own error, as it did before the gate existed.
+func TestUnlockCallerThatCannotAskDoesNotWait(t *testing.T) {
+	home, run, _ := lockedVault(t)
+	d := newSlowDialog()
+	opts := cacheOpts(run)
+	opts.Passphrase = d.ask
+	startHolder(t, home, opts, d)
+	var told atomic.Int32
+	noTerminal := errors.New("no controlling terminal available")
+	opts.Passphrase = func(bool) (secret.Secret, error) { return secret.Secret{}, noTerminal }
+	opts.CanAsk = func() bool { return false }
+	opts.OnDialogWait = func() { told.Add(1) }
+	opts.DialogWait = 30 * time.Second
+	start := time.Now()
+	_, _, err := Unlock(home, testID, opts)
+	if !errors.Is(err, noTerminal) || time.Since(start) > time.Second || told.Load() != 0 {
+		t.Fatalf("err=%v after %v, told=%d; want its own error at once and no notice", err, time.Since(start), told.Load())
+	}
+}
+
+// The prompts of a rekey (Stage) wait behind an open unlock dialog too.
+func TestStageWaitsBehindTheOpenUnlockDialog(t *testing.T) {
+	home, run, master := lockedVault(t)
+	d := newSlowDialog()
+	opts := cacheOpts(run)
+	opts.Passphrase = d.ask
+	startHolder(t, home, opts, d)
+	next, err := NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer next.Wipe()
+	var asked atomic.Int32
+	sopts := cacheOpts(run)
+	sopts.Passphrase = func(bool) (secret.Secret, error) {
+		asked.Add(1)
+		return secret.New("passphrase", []byte(fixturePass)), nil
+	}
+	done := make(chan error, 1)
+	go func() { done <- Stage(home, testID, master, next, sopts) }()
+	waitAtGate(t, 1)
+	time.Sleep(100 * time.Millisecond)
+	if asked.Load() != 0 {
+		t.Fatal("Stage asked for the passphrase while an unlock dialog was open")
+	}
+	d.answerNow()
+	if err := <-done; err != nil || asked.Load() != 1 {
+		t.Fatalf("err=%v asked=%d", err, asked.Load())
 	}
 }
