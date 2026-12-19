@@ -41,7 +41,7 @@ curl -fsSL https://github.com/qbitdevz/qbit-vault/releases/latest/download/insta
 irm https://github.com/qbitdevz/qbit-vault/releases/latest/download/install.ps1 | iex
 ```
 
-The scripts are assets of every release (`releases/latest/download/…`); the copies in `scripts/` are the same files. The script downloads the release for your system, checks its SHA-256 and installs `qbit-vault` (Linux and macOS: `~/.local/bin`; Windows: added to your `PATH`, open a new terminal). Running it again upgrades in place; to pin a release, set `QBIT_VAULT_VERSION` (for example `v1.15.0`). QBit Vault runs on Linux (WSL2 too), macOS and Windows, on amd64 and arm64. With Go 1.26+ you can use `go install github.com/qbitdevz/qbit-vault/cmd/qbit-vault@latest` instead. Every release also carries a build-provenance attestation you can verify with `gh attestation verify`, and from `v1.4.0` a Minisign signature of `checksums.txt` (`minisign -V -P <key> -m checksums.txt -x checksums.txt.minisig`, key in `defaults/release-key.pub`); the installers verify it when `minisign` is installed and otherwise print the command, and `qbit-vault update` refuses a release without a valid signature. Options and details: [docs/INSTALL.md](docs/INSTALL.md).
+The scripts are assets of every release (`releases/latest/download/…`); the copies in `scripts/` are the same files. The script downloads the release for your system, checks its SHA-256 and installs `qbit-vault` (Linux and macOS: `~/.local/bin`; Windows: added to your `PATH`, open a new terminal). Running it again upgrades in place; to pin a release, set `QBIT_VAULT_VERSION` (for example `v1.15.2`). QBit Vault runs on Linux (WSL2 too), macOS and Windows, on amd64 and arm64. With Go 1.26+ you can use `go install github.com/qbitdevz/qbit-vault/cmd/qbit-vault@latest` instead. Every release also carries a build-provenance attestation you can verify with `gh attestation verify`, and from `v1.4.0` a Minisign signature of `checksums.txt` (`minisign -V -P <key> -m checksums.txt -x checksums.txt.minisig`, key in `defaults/release-key.pub`); the installers verify it when `minisign` is installed and otherwise print the command, and `qbit-vault update` refuses a release without a valid signature. Options and details: [docs/INSTALL.md](docs/INSTALL.md).
 
 ## First 5 minutes
 
@@ -54,7 +54,7 @@ The scripts are assets of every release (`releases/latest/download/…`); the co
   <img src="assets/screenshots/permission-dialog.png" alt="The QBit Vault dialog &quot;Allow use of a secret&quot; on Windows: Claude Code asks to use GITHUB_TOKEN for &quot;run the release script&quot;, with the options Once, Always in this project and Don't allow" width="560">
 </p>
 
-Pick **Once** (preselected) and it asks again next time; pick **Always: in this project** and it stops asking in that repository until you revoke it (`qbit-vault revoke`). Outside a repository, where **Always** cannot apply, the dialog offers **Session** instead: allowed until the agent restarts, at most 12 hours. (Your own `set --grant` question preselects **Session** when it offers it.) The agent never sees the value either way. A secret that does not exist yet is typed right in that dialog.
+Pick **Once** (preselected) and it asks again next time; pick **Always: in this project** and it stops asking in that repository until you revoke it (`qbit-vault revoke`). Outside a repository, where **Always** cannot apply, the dialog offers **Session** instead: allowed until the agent restarts, at most 12 hours. For a global secret that has a `binaries` allowlist it also offers **Always: in all projects**, until you revoke it. (Your own `set --grant` question preselects **Session** when it offers it.) The agent never sees the value either way. A secret that does not exist yet is typed right in that dialog.
 
 You can also store secrets yourself, with a hidden prompt (nothing is echoed or kept in your shell history):
 
@@ -148,7 +148,7 @@ An SSH key is two entries in the vault: `NAME` (the private key, a secret) and `
 | Check that everything is set up | `qbit-vault doctor` |
 | Take back every permission you gave | `qbit-vault revoke --all` |
 | Move a secret between global and this project | `qbit-vault mv NAME --to global` (or `--to project`) |
-| Open a passphrase-protected vault | `qbit-vault unlock` |
+| Open a passphrase-protected vault | `qbit-vault unlock` (an agent that finds it locked opens the same dialog itself, and only one unlock dialog is open at a time, however many agent sessions you run) |
 | Upgrade | `qbit-vault update`, or `u` in the TUI Update section when the header says `update available` (or run the install command again) |
 | Uninstall | `qbit-vault uninstall` (keeps the vault) or `qbit-vault uninstall --purge` (deletes it) |
 
