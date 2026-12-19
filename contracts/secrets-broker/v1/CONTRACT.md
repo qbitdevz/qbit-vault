@@ -1,8 +1,8 @@
 # Contract: `qbit-vault.secrets-broker/v1`
 
-Status: **draft 1.0.0-draft.2** (draft.2: `request` takes several typed fields; `list` reports `kind` and `unlinked_match`; `capabilities` reports field kinds and sync). Frozen on the first stable release; afterwards only additive changes under the same major, published as capability rows (`capabilities: 1.1`, `1.2`, ...). Consumers MUST refuse envelopes whose `contract` major they do not implement.
+Status: **stable** (`capabilities` version `1.1`). Frozen at v1.0.0, the first stable release (the last draft was 1.0.0-draft.2: `request` takes several typed fields; `list` reports `kind` and `unlinked_match`; `capabilities` reports field kinds and sync). Since then only additive changes under the same major: the additive refusal fields raised the `capabilities` version to `1.1` (v1.5.0), and every later addition is a capability row (§ `capabilities` — negotiate) that leaves that version at `1.1`. Consumers MUST refuse envelopes whose `contract` major they do not implement.
 
-This contract defines the only surface through which a host (an agent runtime, its hooks or its extension) talks to the broker. It is transport-independent: the same JSON objects travel over MCP tool calls and over the CLI (`broker --op`, `--json`); the Pi extension (planned, Phase 4) would use the CLI form. The Claude Code hooks do not carry contract traffic.
+This contract defines the only surface through which a host (an agent runtime, its hooks or its extension) talks to the broker. It is transport-independent: the same JSON objects travel over MCP tool calls and over the CLI (`broker --op`, `--json`); the Pi extension (`packages/qbit-vault-pi`) talks to the broker through the same MCP tools. The Claude Code hooks do not carry contract traffic.
 
 ## Envelope
 
