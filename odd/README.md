@@ -62,6 +62,37 @@ Product, interface and launch:
 | [launch-polish.md](tasks/launch-polish.md) | The pre-launch audit and its step-by-step plan |
 | [post-launch.md](tasks/post-launch.md) | Post-launch fixes, the full documentation pass, repository cleanup, demo assets and the 1.0.0 release |
 
+After 1.0.0 (roughly in order of work; the release each shipped in is in CHANGELOG.md):
+
+| File | What it records |
+| --- | --- |
+| [agent-prompts.md](tasks/agent-prompts.md) | Windows dialogs from WSL, the unlock dialog on demand and a robust MCP server (1.1.0) |
+| [self-update.md](tasks/self-update.md) | `qbit-vault update` and the TUI update notice (1.1.0) |
+| [minisign.md](tasks/minisign.md) | Minisign-signed `checksums.txt`, verified by `update` and the installers (1.4.0) |
+| [pi-extension.md](tasks/pi-extension.md) | The Pi / Gentle Shell extension `qbit-vault-pi` v1: `/vault` commands, footer status, paste interception |
+| [output-guard.md](tasks/output-guard.md) | The output and write guard for Claude Code, Codex and Pi: redact tool output, block writes that carry a value |
+| [polish-1.4.1.md](tasks/polish-1.4.1.md) | Small defects closed for a stable 1.4.1: messages, the `sync` summary after `update`, a Pi footer on an older binary |
+| [actionable-refusals.md](tasks/actionable-refusals.md) | Every refusal says which rule stopped the agent and what to do instead (issue #60) |
+| [issues-61-65-dialogs.md](tasks/issues-61-65-dialogs.md) | Issues #61 to #65 (`secret_check`, previous value, last use, jobs) and the dialog minimize and reveal buttons |
+| [dialog-emphasis.md](tasks/dialog-emphasis.md) | Dialogs show what they ask for, the secret's name and the layer, emphasized and first |
+| [unlock-zero-friction.md](tasks/unlock-zero-friction.md) | Every agent tool opens the unlock dialog itself; no message sends the user to a terminal |
+| [project-identity.md](tasks/project-identity.md) | How a project layer is tied to its repository, the relink hint, cross-layer duplicates, the grouped `list` |
+| [repeat-requests.md](tasks/repeat-requests.md) | Stop asking the user to store a credential already given: similar names, the same-value warning |
+| [stale-secrets.md](tasks/stale-secrets.md) | `list`, `doctor` and the TUI name secrets not used for a long time on this device |
+| [hook-block-names.md](tasks/hook-block-names.md) | A blocked message names what matched and what to do (issue #45) |
+| [hook-text-kind.md](tasks/hook-text-kind.md) | A visible `text` entry no longer blocks a prompt |
+| [identifier-entries.md](tasks/identifier-entries.md) | Identifiers stored as secrets block ordinary prompts: `kind`, `reclassify`, `edit --kind` (issue #109) |
+| [secret-files.md](tasks/secret-files.md) | Hand a secret to a command as the path of a private temporary file (`--secret-file`, 1.8.0) |
+| [all-projects-grant.md](tasks/all-projects-grant.md) | The `all_projects` scope: one global secret allowed in every repository (1.11.0) |
+| [audit-2026-12.md](tasks/audit-2026-12.md) | The full audit before the stable version (December 2026) and the fixes it led to |
+| [ssh-keygen.md](tasks/ssh-keygen.md) | Generate an SSH key pair inside the vault (1.13.0) |
+| [unlock-cooldown.md](tasks/unlock-cooldown.md) | A cancelled unlock dialog does not reopen in a loop: the 60-second cooldown (1.13.0) |
+| [issues-118-119.md](tasks/issues-118-119.md) | Agents on a headless host and outside a repository: the prompt helper, `session-id`, clearer refusals (1.14.0) |
+| [ssh-keys.md](tasks/ssh-keys.md) | SSH keys in the vault: import, list, export, remove, and the per-command SSH agent (1.15.0) |
+| [unlock-dialog-once.md](tasks/unlock-dialog-once.md) | One unlock dialog per vault home, however many processes need the key (1.15.2) |
+| [unlock-once-e2e.md](tasks/unlock-once-e2e.md) | The Docker battery that proves the one unlock dialog with the published release binaries |
+| [docs-refresh-1.15.md](tasks/docs-refresh-1.15.md) | The audit and refresh of every document to v1.15.2 |
+
 ## Where to look
 
 | If you want to know | Read |
