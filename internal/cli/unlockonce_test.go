@@ -238,30 +238,50 @@ func TestUnlockCommandWaiterGetsTheCancel(t *testing.T) {
 	}
 }
 
-// S2, S3 with separate processes: four `unlock` commands, one dialog.
+// S2, S3 with separate processes: four `unlock` commands, one dialog. Nothing
+// here depends on timing: the dialog stays open until the test has seen every
+// other process say it waits, and then the test releases it.
 const (
-	envOnceChild = "QBV_CLI_ONCE_CHILD"
-	envOnceHome  = "QBV_CLI_ONCE_HOME"
-	envOnceLog   = "QBV_CLI_ONCE_LOG"
+	envOnceChild   = "QBV_CLI_ONCE_CHILD"
+	envOnceHome    = "QBV_CLI_ONCE_HOME"
+	envOnceLog     = "QBV_CLI_ONCE_LOG"     // one line per dialog that opened
+	envOnceWaiting = "QBV_CLI_ONCE_WAITING" // one line per process that waits behind it
+	envOnceRelease = "QBV_CLI_ONCE_RELEASE" // the user answers when this file exists
 )
 
 // onceChildMain is one `qbit-vault unlock` process with a fake dialog that
-// counts itself in a shared file.
+// counts itself in a shared file and tells the test when it waits.
 func onceChildMain() {
-	logPath := os.Getenv(envOnceLog)
+	logPath, release := os.Getenv(envOnceLog), os.Getenv(envOnceRelease)
 	newPrompt = func(*globals) (prompt.Backend, error) {
-		return fileCounted{Fake: &prompttest.Fake{}, log: logPath}, nil
+		return fileCounted{Fake: &prompttest.Fake{}, log: logPath, release: release}, nil
 	}
-	var out, errb syncBuf
-	code := execute([]string{"--home", os.Getenv(envOnceHome), "unlock"}, &out, &errb, os.Getenv)
+	var out syncBuf
+	errb := &noticeWriter{path: os.Getenv(envOnceWaiting)}
+	code := execute([]string{"--home", os.Getenv(envOnceHome), "unlock"}, &out, errb, os.Getenv)
 	fmt.Print(out.String())
 	fmt.Fprint(os.Stderr, errb.String())
 	os.Exit(code)
 }
 
+// noticeWriter is a stderr that also appends every write to a shared file, so
+// the test sees that a process waits the moment it says so.
+type noticeWriter struct {
+	syncBuf
+	path string
+}
+
+func (w *noticeWriter) Write(p []byte) (int, error) {
+	if f, err := os.OpenFile(w.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
+		_, _ = f.Write(p)
+		_ = f.Close()
+	}
+	return w.syncBuf.Write(p)
+}
+
 type fileCounted struct {
 	*prompttest.Fake
-	log string
+	log, release string
 }
 
 func (f fileCounted) Passphrase(prompt.PassphraseRequest) (secret.Secret, error) {
@@ -271,14 +291,27 @@ func (f fileCounted) Passphrase(prompt.PassphraseRequest) (secret.Secret, error)
 	}
 	_, _ = fmt.Fprintf(l, "%d\n", os.Getpid())
 	_ = l.Close()
-	time.Sleep(1500 * time.Millisecond) // the dialog is open
-	return secret.New("passphrase", []byte(fxPass)), nil
+	for range 6000 { // the dialog is open until the test answers it
+		if _, err := os.Stat(f.release); err == nil {
+			return secret.New("passphrase", []byte(fxPass)), nil
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	os.Exit(5)
+	return secret.Secret{}, nil
+}
+
+// lines is how many lines the file holds (0 when it does not exist yet).
+func lines(path string) int {
+	b, _ := os.ReadFile(path)
+	return strings.Count(string(b), "\n")
 }
 
 func TestUnlockDialogOnceAcrossProcesses(t *testing.T) {
 	w := passphraseWorld(t)
 	withUnlockCache(t)
-	logPath := filepath.Join(t.TempDir(), "dialogs")
+	dir := t.TempDir()
+	logPath, waiting, release := filepath.Join(dir, "dialogs"), filepath.Join(dir, "waiting"), filepath.Join(dir, "release")
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -295,7 +328,8 @@ func TestUnlockDialogOnceAcrossProcesses(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			cmd := exec.Command(exe)
-			cmd.Env = append(os.Environ(), envOnceChild+"=1", envOnceHome+"="+w.home, envOnceLog+"="+logPath)
+			cmd.Env = append(os.Environ(), envOnceChild+"=1", envOnceHome+"="+w.home, envOnceLog+"="+logPath,
+				envOnceWaiting+"="+waiting, envOnceRelease+"="+release)
 			var o, e strings.Builder
 			cmd.Stdout, cmd.Stderr = &o, &e
 			err := cmd.Run()
@@ -305,6 +339,19 @@ func TestUnlockDialogOnceAcrossProcesses(t *testing.T) {
 				res[i].code = ee.ExitCode()
 			}
 		}()
+	}
+	// One dialog is open and every other process says it waits behind it.
+	deadline := time.Now().Add(60 * time.Second)
+	for lines(logPath) < 1 || lines(waiting) < n-1 {
+		if time.Now().After(deadline) {
+			_ = os.WriteFile(release, nil, 0o600)
+			wg.Wait()
+			t.Fatalf("after 60s: %d dialogs open, %d processes waiting, want 1 and %d", lines(logPath), lines(waiting), n-1)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if err := os.WriteFile(release, nil, 0o600); err != nil { // the user answers
+		t.Fatal(err)
 	}
 	wg.Wait()
 	var told int
@@ -318,12 +365,50 @@ func TestUnlockDialogOnceAcrossProcesses(t *testing.T) {
 			t.Errorf("process %d: stderr %q", i, r.err)
 		}
 	}
-	b, err := os.ReadFile(logPath)
-	if err != nil {
-		t.Fatal(err)
+	if opened := lines(logPath); opened != 1 || told != n-1 {
+		t.Fatalf("%d dialogs opened and %d processes told to wait, want 1 and %d", opened, told, n-1)
 	}
-	if lines := strings.Count(string(b), "\n"); lines != 1 || told != n-1 {
-		t.Fatalf("%d dialogs opened and %d processes told to wait, want 1 and %d", lines, told, n-1)
+}
+
+// A dialog a terminal command showed and the user cancelled: the agent call that
+// waited for it gets the refusal and opens no dialog of its own, though the
+// terminal's cancel starts no cooldown.
+func TestUnlockCancelledAtTheTerminalDeclinesTheAgentThatWaited(t *testing.T) {
+	cooldownClock(t)
+	w := passphraseWorld(t)
+	withUnlockCache(t)
+	b := newOnceDialog(prompt.ErrCancelled)
+	useOnceDialog(t, b)
+	var out, errb syncBuf
+	stdinOverride = strings.NewReader("")
+	t.Cleanup(func() { stdinOverride = nil })
+	done := make(chan int, 1)
+	go func() { done <- execute([]string{"--home", w.home, "unlock"}, &out, &errb, envFrom(nil)) }()
+	select {
+	case <-b.st.opened:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the terminal's dialog never opened")
+	}
+	agent := make(chan error, 1)
+	go func() {
+		g := &globals{getenv: envFrom(nil), home: w.home, broker: true, unlock: agentUnlock{names: []string{"A"}}}
+		s, err := g.openSession()
+		if err == nil {
+			s.close()
+		}
+		agent <- err
+	}()
+	waitGate(t, 1)
+	b.answer() // the user cancels at the terminal
+	if code := <-done; code != exitcode.Failure || errb.String() != msgCancelled {
+		t.Fatalf("terminal: code=%d err=%q", code, errb.String())
+	}
+	var rf refusal.Refusal
+	if err := <-agent; !errors.As(err, &rf) || rf.Type != refusal.VaultLocked || rf.Message != wantCooldownMessage {
+		t.Fatalf("agent: %v, want the documented vault_locked", err)
+	}
+	if b.st.asked.Load() != 1 {
+		t.Fatalf("%d dialogs opened, want 1", b.st.asked.Load())
 	}
 }
 

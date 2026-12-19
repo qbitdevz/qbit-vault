@@ -23,7 +23,7 @@ const msgDialogOpen = "an unlock dialog is already open; answer it"
 // bounded by the prompt timeout and by its own call; a command at a terminal
 // says so on stderr, an agent call says nothing (S1, S2).
 func (g *globals) keychainOptions(pass keychain.PassphraseFunc) keychain.Options {
-	opts := keychain.Options{Passphrase: pass, Context: g.ctx, CanAsk: g.canAsk}
+	opts := keychain.Options{Passphrase: pass, Context: g.ctx, CanAsk: g.canAsk, Cancelled: userGaveUp}
 	if d, err := prompt.ResolveTimeout(g.getenv); err == nil {
 		opts.DialogWait = d
 	}
@@ -37,6 +37,12 @@ func (g *globals) keychainOptions(pass keychain.PassphraseFunc) keychain.Options
 		}
 	}
 	return opts
+}
+
+// userGaveUp says an error of a passphrase dialog is the user giving up (a
+// cancel or a timeout): the callers that wait for the dialog are told.
+func userGaveUp(err error) bool {
+	return errors.Is(err, prompt.ErrCancelled) || errors.Is(err, prompt.ErrTimeout)
 }
 
 // canAsk reports whether this process could show a dialog of its own. One that
