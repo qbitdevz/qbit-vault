@@ -132,7 +132,12 @@ def main() -> int:
             return emit(1)
         if r == "eof":
             line["state"] = "eof"
-            p.wait()
+            try:
+                p.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                line["state"] = "eof-no-exit"  # closed its output but did not exit: a failed check
+                p.kill()
+                p.wait()
             return emit(1)
         line["state"] = "answered"
         if "error" in r:

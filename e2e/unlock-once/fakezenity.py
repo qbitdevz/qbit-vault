@@ -13,6 +13,9 @@ of those never meets the correct passphrase kept in `passphrase`:
   log        JSON lines: {"ev":"open"|"close", "id", "t" (µs), "pid", "ppid", ...}
   passphrase the correct passphrase; it never goes in the log
 
+The wrong passphrase of `do=wrong` is $QBV_FAKE_WRONG_PASSPHRASE (set once in the Dockerfile, read by
+scenario.sh for its leak scan; the variable is required, there is no default).
+
 An action is comma-separated key=value pairs, in this order of effect:
   wait=FILE   keep the dialog open until FILE exists (at most 120 s)
   sleep=SEC   keep it open that long (decimals ok; default 0)
@@ -49,8 +52,11 @@ def logline(rec: dict) -> None:
         os.close(fd)
 
 
-def next_action() -> tuple[int, str]:
-    """The id of this dialog and the action scripted for it."""
+def consume_next_action() -> tuple[int, str]:
+    """Take the next dialog's number and its scripted action, REMOVING that action from the queue.
+
+    Each call is one dialog: it increments `seq` and pops the first line of `queue` (or reads
+    `default` when the queue is empty). Serialised across processes by flock on `lock`."""
     with open(os.path.join(D, "lock"), "a+") as lk:
         fcntl.flock(lk, fcntl.LOCK_EX)
         try:
@@ -122,7 +128,7 @@ def main() -> int:
         if a in argv:
             kind = k
     text = next((a[len("--text="):] for a in argv if a.startswith("--text=")), "")
-    dialog_id, act = next_action()
+    dialog_id, act = consume_next_action()
     spec = parse(act)
     me = os.getpid()
     logline({"ev": "open", "id": dialog_id, "t": now(), "pid": me, "ppid": os.getppid(), "kind": kind,
@@ -154,7 +160,7 @@ def main() -> int:
         closed("cancelled")
         return 1
     if do == "wrong":
-        sys.stdout.write("TESTSECRET_wrong_passphrase_00\n")
+        sys.stdout.write(os.environ["QBV_FAKE_WRONG_PASSPHRASE"] + "\n")
         sys.stdout.flush()
         closed("answered-wrong")
         return 0

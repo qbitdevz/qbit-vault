@@ -79,6 +79,7 @@ run_one() { # run_one RELEASE:MODE
   if ((RUN_TIMEOUT > 0)); then limit=(timeout -k 15 "$RUN_TIMEOUT"); fi
   ${limit[@]+"${limit[@]}"} docker run --rm --init --platform "$PLATFORM" --name "$name" --cap-drop ALL --security-opt no-new-privileges:true \
     "$IMAGE" "$v" "$m" >"$WORK/$v-$m.log" 2>&1 || rc=$?
+  printf '%s' "$rc" >"$WORK/$v-$m.rc"
   if [[ $rc -eq 124 ]]; then
     docker rm -f "$name" >/dev/null 2>&1 || true
     printf '\nFAIL  run killed after %ss (QBV_UNLOCK_RUN_TIMEOUT)\n' "$RUN_TIMEOUT" >>"$WORK/$v-$m.log"
@@ -107,10 +108,12 @@ for r in "${runs[@]}"; do
   printf '\n######## %s, %s\n' "$v" "$m"
   cat "$log"
   # a leaked fixture passphrase in the container output fails the run
-  if grep -qE '^[0-9]+ passed, 0 failed$' "$log" && ! grep -qF 'TESTSECRET_passphrase_' "$log"; then
-    SUMMARY+=("PASS  $v ($m): $(grep -E '^[0-9]+ passed' "$log")")
+  # a run passes only when the container exited 0 AND the log says 0 failed
+  rc=$(cat "$WORK/$v-$m.rc" 2>/dev/null || echo missing)
+  if [[ $rc == 0 ]] && grep -qE '^[0-9]+ passed, 0 failed$' "$log" && ! grep -qF 'TESTSECRET_passphrase_' "$log"; then
+    SUMMARY+=("PASS  $v ($m): $(grep -E '^[0-9]+ passed' "$log") (docker run exit $rc)")
   else
-    SUMMARY+=("FAIL  $v ($m): $(grep -E '^[0-9]+ passed' "$log" || echo 'no result line')")
+    SUMMARY+=("FAIL  $v ($m): $(grep -E '^[0-9]+ passed' "$log" || echo 'no result line') (docker run exit $rc)")
     FAILED=1
   fi
 done

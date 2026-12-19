@@ -35,6 +35,7 @@ WORKDIR /home/qbv/work
 ENV HOME=/home/qbv/fresh \
     XDG_RUNTIME_DIR=/dev/shm/qbv-run \
     DISPLAY=:99 \
+    QBV_FAKE_WRONG_PASSPHRASE=TESTSECRET_wrong_passphrase_00 \
     QBIT_VAULT_LOCALE=en \
     NO_COLOR=1 \
     TMPDIR=/tmp

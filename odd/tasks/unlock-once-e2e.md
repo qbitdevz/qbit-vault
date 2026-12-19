@@ -65,3 +65,15 @@ counts, and docs/TESTING.md lists it in Tier 2.
   dialog itself, as a real orphaned dialog would stay on screen (not covered); (d) the audit holds one `unlock` per dialog that
   was answered for an agent and one `refusal` per declined agent call, none per waiter that proceeded.
 - L5. Not covered: Windows and macOS dialogs, OS-keychain mode, a platform with no unlock cache, a real orphaned dialog.
+- L6. Review advisories applied (native review of 5110d17 approved). R3-001: from C2 on every case begins by asserting that
+  `<run>/<id>.unlocking` exists, is empty, 0600 and has the inode recorded when C1 created it (so also before C9 overwrites it).
+  R3-002: C7 no longer kills the holder's dialog: the zenity child stays open as an orphan, a waiter must take the lock and open
+  the next dialog while it is alive (checked in /proc), then the test cleans it up; that single overlap is asserted exactly
+  (dlg_check takes the expected overlap). R3-003: mcpcall's eof branch waits 10 s for the server to exit, else kills it and the
+  state is `eof-no-exit` (a failed check). R3-004: the driver records each `docker run` exit code; a run passes only with exit 0
+  and `N passed, 0 failed` (the summary prints the exit code). R2-002: C4's sub-steps set CASE to C4b/C4c/C4d. R2-003: the wrong
+  passphrase is `QBV_FAKE_WRONG_PASSPHRASE`, set once in the Dockerfile and read by fakezenity.py and the leak scan (required, no
+  default). R2-004: `next_action` is now `consume_next_action` with a docstring saying it pops the queue. R2-005: TESTING.md
+  item 12 has one sub-bullet per case.
+- L7. Re-run: v1.15.2 411 passed, 0 failed (docker run exit 0, twice); v1.15.1 and v1.14.1 C11: 4 dialogs for 4 processes each,
+  15 passed, 0 failed.

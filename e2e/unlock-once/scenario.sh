@@ -30,6 +30,7 @@ F=/home/qbv/fake
 PASSPHRASE=TESTSECRET_passphrase_unlockonce_5d2e
 VALUE=TESTSECRET_value_unlockonce_91af
 NAME=TESTSECRET_NAME
+WRONG=${QBV_FAKE_WRONG_PASSPHRASE:?the image sets QBV_FAKE_WRONG_PASSPHRASE}
 NOTICE='an unlock dialog is already open; answer it'
 MSG_COOLDOWN='the user cancelled the unlock dialog; it will not open again for 60 seconds. Ask the user before retrying.'
 MSG_DECLINED='the unlock dialog that was open was cancelled or not answered'
@@ -116,7 +117,11 @@ dlg_check() {
   n=$(dlg_opens)
   eq "$1: $2 unlock dialog(s) shown" "$n" "$2"
   eq "$1: every dialog asked for the passphrase (a hidden entry)" "$(jq -s '[.[]|select(.ev=="open")|select(.kind=="entry" and .hidden)]|length' "$F/log")" "$n"
-  eq "$1: never two dialogs open at once" "$(dlg_overlaps)" 0
+  if [[ -n ${3:-} ]]; then
+    eq "$1: exactly $3 overlap: the orphan of the killed holder was open when the next dialog opened" "$(dlg_overlaps)" "$3"
+  else
+    eq "$1: never two dialogs open at once" "$(dlg_overlaps)" 0
+  fi
   eq "$1: no dialog left open" "$(dlg_unclosed)" 0
   eq "$1: no unscripted dialog" "$(dlg_unscripted)" 0
   eq "$1: every scripted dialog was shown" "$(grep -c . "$F/queue")" 0
@@ -217,11 +222,20 @@ audit_new() { qbit-vault audit --tail 5000 2>/dev/null </dev/null | tail -n +$((
 audit_eq() { eq "$CASE: audit has $2 $1 event(s) from this case" "$(audit_count "$1")" "$2"; }
 audit_le() { [[ $(audit_count "$1") -le $2 ]] && pass "$CASE: audit has at most $2 $1 event(s) from this case ($(audit_count "$1"))" || fail "$CASE: audit has at most $2 $1 event(s)" "$(audit_count "$1")"; }
 audit_count() { audit_new | awk -v e="$1" '$1 == e' | wc -l; }
+# lock_check LABEL: <run>/<id>.unlocking exists, is empty and 0600, and is the same file (inode) as when the first
+# gate created it: never removed and recreated, never written. LOCK_INODE is set at the end of C1.
+lock_check() {
+  local lk=$RUN/$VAULT_ID.unlocking
+  [[ -n ${LOCK_INODE:-} ]] || return 0
+  eq "$1: the lock file exists, is empty and 0600" "$(stat -c '%s %a' "$lk" 2>/dev/null)" "0 600"
+  eq "$1: the lock file is the same inode (never removed or recreated)" "$(stat -c %i "$lk" 2>/dev/null)" "$LOCK_INODE"
+}
 begin_case() {
   CASE=$1
   R=$WORK/$1
   mkdir -p "$R"
   step "$1: $2"
+  lock_check "$1 (before)"
   guard_backend
   qbit-vault lock >/dev/null 2>&1
   wait_for 10 no_dialog_process || true
@@ -312,6 +326,10 @@ case_c1() {
   eq "C1: ... and opens no dialog" "$(dlg_opens)" 1
   audit_eq unlock 1
   audit_eq refusal 0
+  # the first gate created the lock file; from here every case checks that it is the same file
+  LOCK_INODE=$(stat -c %i "$RUN/$VAULT_ID.unlocking" 2>/dev/null)
+  [[ -n $LOCK_INODE ]] && pass "C1: the first gate created <run>/<id>.unlocking (inode $LOCK_INODE)" || fail "C1: the first gate created <run>/<id>.unlocking"
+  lock_check C1
   end_case 90 "$o"
 }
 
@@ -452,35 +470,39 @@ case_c4() {
   for t in m1 m2 m3; do o+="$(mcp_short $t) "; done
   # a new agent call inside the cooldown opens no dialog
   R=$WORK/C4b
+  CASE=C4b
   mkdir -p "$R"
   burst 1
   wait
   all_answered m1
-  eq "C4: a new agent call in the cooldown gets vault_locked" "$(mcp_type m1)" vault_locked
-  eq "C4: ... with the cooldown message" "$(mcp_msg m1)" "$MSG_COOLDOWN"
-  eq "C4: ... and opened no dialog" "$(dlg_opens)" 1
+  eq "C4b: a new agent call in the cooldown gets vault_locked" "$(mcp_type m1)" vault_locked
+  eq "C4b: ... with the cooldown message" "$(mcp_msg m1)" "$MSG_COOLDOWN"
+  eq "C4b: ... and opened no dialog" "$(dlg_opens)" 1
   o+="| in cooldown: $(mcp_short m1) "
   # a command at the terminal does ask
   R=$WORK/C4c
+  CASE=C4c
   mkdir -p "$R"
   fz_queue 'do=answer'
   term_start t1 qbit-vault list
   wait
   all_answered t1
-  eq "C4: a terminal command asks inside the cooldown (2nd dialog)" "$(dlg_opens)" 2
-  eq "C4: ... and succeeds" "$(term_rc t1)" 0
-  eq "C4: ... with no notice (nothing was open)" "$(term_err t1)" ""
+  eq "C4c: a terminal command asks inside the cooldown (2nd dialog)" "$(dlg_opens)" 2
+  eq "C4c: ... and succeeds" "$(term_rc t1)" 0
+  eq "C4c: ... with no notice (nothing was open)" "$(term_err t1)" ""
   o+="| terminal: $(term_short t1)"
   # the unlock ended the cooldown
   R=$WORK/C4d
+  CASE=C4d
   mkdir -p "$R"
   burst 1
   wait
   all_answered m1
-  eq "C4: after the terminal unlock an agent call works" "$(mcp_ok m1)" true
-  eq "C4: ... with no dialog" "$(dlg_opens)" 2
+  eq "C4d: after the terminal unlock an agent call works" "$(mcp_ok m1)" true
+  eq "C4d: ... with no dialog" "$(dlg_opens)" 2
   audit_eq refusal 4
   audit_eq unlock 0
+  CASE=C4
   DLGS=2
   dlg_check C4-total 2
   end_case 120 "$o"
@@ -600,9 +622,11 @@ case_c7() {
   dpid=$(dlg_pid 1)
   eq "C7: the dialog belongs to the holder" "$(dlg_parent 1)" "$hpid"
   kill -9 "$hpid"
-  # the dialog dies with its session in this model (a real orphan would stay on screen): close it too
-  kill -TERM "$dpid" 2>/dev/null
+  # the holder is dead but its dialog (the zenity child) is NOT killed: it stays open, an orphan, as a real one would.
+  # A waiter must take the lock and open the next dialog while the orphan is alive: the lock descriptor did not leak into it.
   wait_for 20 dlg_open_n 2 || fail "C7: a waiter opened the next dialog after the holder died"
+  [[ -d /proc/$dpid ]] && ! grep -q '^State:.Z' "/proc/$dpid/status" && pass "C7: the orphaned dialog (pid $dpid) was still open when the waiter took the lock" || fail "C7: the orphaned dialog was still open when the waiter took the lock"
+  kill -TERM "$dpid" 2>/dev/null # now clean the orphan up
   wait
   all_answered w1 w2
   eq "C7: the holder's caller saw its server die (eof), no hang" "$(mcp_state h)" eof
@@ -611,7 +635,8 @@ case_c7() {
   local next
   next=$(dlg_parent 2)
   if [[ $next == "$(mcp_pid w1)" || $next == "$(term_pid w2)" ]]; then pass "C7: the second dialog was opened by one waiter (pid $next), not by the dead holder"; else fail "C7: the second dialog was opened by a waiter" "pid $next"; fi
-  dlg_check C7 2
+  # the orphan was open while the second dialog was: exactly that one overlap is expected
+  dlg_check C7 2 1
   audit_eq refusal 0
   audit_le unlock 1
   end_case 90 "holder:$(mcp_short h) agent:$(mcp_short w1) terminal:$(term_short w2)"
@@ -721,7 +746,7 @@ case_c10() {
     case $what in
     "the passphrase") needle=$PASSPHRASE ;;
     "the passphrase in base64") needle=$pb64 ;;
-    "the wrong passphrase") needle=TESTSECRET_wrong_passphrase_00 ;;
+    "the wrong passphrase") needle=$WRONG ;;
     *) needle=$VALUE ;;
     esac
     hits=$(grep -rlaF -- "$needle" "$HOME" "$XDG_RUNTIME_DIR" "$WORK" "$F/log" "$F/queue" 2>/dev/null | head -n 3 | tr '\n' ' ')
