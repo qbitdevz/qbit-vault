@@ -46,7 +46,7 @@ func Stage(home, vaultID string, current, next secret.Secret, opts Options) erro
 	if opts.Passphrase == nil {
 		return ErrUnavailable
 	}
-	pass, err := askPassphrase(opts.Passphrase, false)
+	pass, err := askUnderGate(home, vaultID, opts, false)
 	if err != nil {
 		return err
 	}
@@ -103,7 +103,7 @@ func Staged(home, vaultID string, opts Options) (secret.Secret, error) {
 	if opts.Passphrase == nil {
 		return secret.Secret{}, ErrUnavailable
 	}
-	pass, err := askPassphrase(opts.Passphrase, false)
+	pass, err := askUnderGate(home, vaultID, opts, false)
 	if err != nil {
 		return secret.Secret{}, err
 	}

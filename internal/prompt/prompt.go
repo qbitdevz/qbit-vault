@@ -262,15 +262,26 @@ func systemEnv(getenv func(string) string) Env {
 	return Env{GOOS: runtime.GOOS, Getenv: getenv, LookPath: exec.LookPath, Interactive: interactiveSession, SystemRoot: systemRoot, facts: lstatFacts}
 }
 
+// ResolveTimeout is how long a prompt waits for the user: EnvTimeout when set
+// (a duration within MinTimeout and MaxTimeout, else ErrBadTimeout), else
+// DefaultTimeout.
+func ResolveTimeout(getenv func(string) string) (time.Duration, error) {
+	v := getenv(EnvTimeout)
+	if v == "" {
+		return DefaultTimeout, nil
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d < MinTimeout || d > MaxTimeout {
+		return 0, fmt.Errorf("%w: %s must be a duration between %s and %s", ErrBadTimeout, EnvTimeout, MinTimeout, MaxTimeout)
+	}
+	return d, nil
+}
+
 // SelectWith is Select over an Env, for tests.
 func SelectWith(e Env) (Backend, error) {
-	timeout := DefaultTimeout
-	if v := e.Getenv(EnvTimeout); v != "" {
-		d, err := time.ParseDuration(v)
-		if err != nil || d < MinTimeout || d > MaxTimeout {
-			return nil, fmt.Errorf("%w: %s must be a duration between %s and %s", ErrBadTimeout, EnvTimeout, MinTimeout, MaxTimeout)
-		}
-		timeout = d
+	timeout, err := ResolveTimeout(e.Getenv)
+	if err != nil {
+		return nil, err
 	}
 	run := e.run
 	if run == nil {
@@ -397,6 +408,17 @@ func (b *tty) WithLocale(loc i18n.Locale) Backend {
 }
 
 func (*tty) Name() string { return TerminalName }
+
+// Available reports whether a terminal can be opened to ask on, without
+// asking anything.
+func (b *tty) Available() bool {
+	t, err := b.open()
+	if err != nil {
+		return false
+	}
+	_ = t.Close()
+	return true
+}
 
 // styled reports whether the terminal takes ANSI bold: it says so itself (a
 // real terminal that understands the sequences) and NO_COLOR is not set to a

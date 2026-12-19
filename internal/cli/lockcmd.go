@@ -75,7 +75,7 @@ func newUnlock(g *globals) *cobra.Command {
 			if err != nil {
 				return mapErr(err, "")
 			}
-			key, mode, cached, exp, err := keychain.Refresh(home, id, keychain.Options{Passphrase: g.askPassphrase})
+			key, mode, cached, exp, err := keychain.Refresh(home, id, g.keychainOptions(g.askPassphrase))
 			if err != nil {
 				return promptFail(err, "")
 			}

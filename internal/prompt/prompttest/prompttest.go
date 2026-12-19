@@ -54,6 +54,9 @@ type Fake struct {
 // Name implements prompt.Backend.
 func (*Fake) Name() string { return "fake" }
 
+// Available reports whether the Fake can ask: not when Unavailable is set.
+func (f *Fake) Available() bool { return !f.Unavailable }
+
 func (f *Fake) pop(c Call) (Answer, error) {
 	f.Calls = append(f.Calls, c)
 	if f.Unavailable {

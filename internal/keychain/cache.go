@@ -51,14 +51,20 @@ func cacheDir(opts Options) string {
 // cacheGet returns the cached key. An expired or unreadable entry is deleted
 // and ignored.
 func cacheGet(opts Options, vaultID string) (secret.Secret, bool) {
+	key, _, ok := cacheGetUntil(opts, vaultID)
+	return key, ok
+}
+
+// cacheGetUntil is cacheGet that also says when the entry expires.
+func cacheGetUntil(opts Options, vaultID string) (secret.Secret, time.Time, bool) {
 	dir := cacheDir(opts)
 	if dir == "" {
-		return secret.Secret{}, false
+		return secret.Secret{}, time.Time{}, false
 	}
 	path := filepath.Join(dir, vaultID+".key")
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return secret.Secret{}, false
+		return secret.Secret{}, time.Time{}, false
 	}
 	defer clear(data)
 	var (
@@ -76,9 +82,9 @@ func cacheGet(opts Options, vaultID string) (secret.Secret, bool) {
 	defer clear(raw)
 	if err != nil || len(raw) != keySize || !opts.clock().Before(exp) {
 		_ = os.Remove(path)
-		return secret.Secret{}, false
+		return secret.Secret{}, time.Time{}, false
 	}
-	return secret.New("master", raw), true
+	return secret.New("master", raw), exp, true
 }
 
 // cachePut stores key best-effort; failures are silent because the cache is

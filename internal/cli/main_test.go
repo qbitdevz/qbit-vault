@@ -22,6 +22,9 @@ func TestMain(m *testing.M) {
 		childMain(mode)
 	}
 	keychain.MockInit()
+	if os.Getenv(envOnceChild) != "" {
+		onceChildMain() // a process of TestUnlockDialogOnceAcrossProcesses; never returns
+	}
 	// No test may see the real user home: host adapters edit files such as
 	// ~/.claude.json there. Every test of this binary gets a throwaway one.
 	home, err := os.MkdirTemp("", "qbv-test-home")

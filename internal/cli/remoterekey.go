@@ -99,7 +99,7 @@ func (g *globals) swapKey(s *session, mk secret.Secret) error {
 		if err != nil {
 			return mapErr(err, "")
 		}
-		opts := keychain.Options{Passphrase: g.askPassphrase}
+		opts := g.keychainOptions(g.askPassphrase)
 		if err := keychain.Stage(s.home, id, s.key, mk, opts); err != nil {
 			return promptFail(err, "")
 		}

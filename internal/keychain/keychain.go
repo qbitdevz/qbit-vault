@@ -5,6 +5,7 @@
 package keychain
 
 import (
+	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -71,6 +72,21 @@ type Options struct {
 	Passphrase      PassphraseFunc
 	ForcePassphrase bool
 	CacheTTL        time.Duration
+
+	// Context ends the wait for another process's unlock dialog; nil never
+	// ends it. DialogWait bounds that wait (default 5 minutes: the prompt
+	// timeout). OnDialogWait, when set, is told once that this caller waits
+	// instead of opening a dialog of its own (dialoglock.go).
+	Context      context.Context
+	DialogWait   time.Duration
+	OnDialogWait func()
+	// CanAsk, when set, says whether this process could show a dialog of its
+	// own; one that could not does not wait for another's and fails at once.
+	CanAsk func() bool
+	// Cancelled, when set, says whether an error of the passphrase source is
+	// the user giving up (a cancel or a timeout): the outcome is then left for
+	// the callers that wait for this dialog (dialoglock.go).
+	Cancelled func(error) bool
 
 	backend Backend // test seam: replaces the OS backend
 	getenv  func(string) string
@@ -265,8 +281,23 @@ func Unlock(home, vaultID string, opts Options) (secret.Secret, Mode, error) {
 	if opts.Passphrase == nil {
 		return secret.Secret{}, "", ErrUnavailable
 	}
+	// One unlock dialog per vault home at a time, whatever the process. A
+	// caller that waited for another one takes the key it cached; one that
+	// finds the dialog was cancelled opens none (unlock-dialog-once S1).
+	g, err := openGate(home, vaultID, opts)
+	if err != nil {
+		return secret.Secret{}, "", err
+	}
+	defer g.release()
+	if key, ok := cacheGet(opts, vaultID); ok {
+		return key, ModePassphrase, nil
+	}
+	if g.declined {
+		return secret.Secret{}, "", ErrUnlockDeclined
+	}
 	pass, err := askPassphrase(opts.Passphrase, false)
 	if err != nil {
+		askedOutcome(home, vaultID, opts, err)
 		return secret.Secret{}, "", err
 	}
 	defer pass.Wipe()
@@ -276,6 +307,7 @@ func Unlock(home, vaultID string, opts Options) (secret.Secret, Mode, error) {
 	}
 	// The user unlocked: no agent call is held back any more (S2).
 	ClearUnlockCancelled(home, vaultID, opts)
+	clearOutcome(home, vaultID)
 	cachePut(opts, vaultID, key)
 	return key, ModePassphrase, nil
 }
@@ -315,8 +347,26 @@ func Refresh(home, vaultID string, opts Options) (key secret.Secret, mode Mode, 
 	if opts.Passphrase == nil {
 		return secret.Secret{}, "", false, time.Time{}, ErrUnavailable
 	}
+	g, err := openGate(home, vaultID, opts)
+	if err != nil {
+		return secret.Secret{}, "", false, time.Time{}, err
+	}
+	defer g.release()
+	if g.waited && g.fresh {
+		// The dialog this call waited for refreshed the cache: take that key
+		// rather than ask again. An older entry is not an answer to anything.
+		if key, exp, ok := cacheGetUntil(opts, vaultID); ok {
+			return key, ModePassphrase, true, exp, nil
+		}
+	}
+	if g.waited {
+		if g.declined {
+			return secret.Secret{}, "", false, time.Time{}, ErrUnlockDeclined
+		}
+	}
 	pass, err := askPassphrase(opts.Passphrase, false)
 	if err != nil {
+		askedOutcome(home, vaultID, opts, err)
 		return secret.Secret{}, "", false, time.Time{}, err
 	}
 	defer pass.Wipe()
@@ -324,6 +374,7 @@ func Refresh(home, vaultID string, opts Options) (key secret.Secret, mode Mode, 
 		return secret.Secret{}, "", false, time.Time{}, err
 	}
 	ClearUnlockCancelled(home, vaultID, opts)
+	clearOutcome(home, vaultID)
 	if cacheDir(opts) == "" {
 		return key, ModePassphrase, false, time.Time{}, nil
 	}
