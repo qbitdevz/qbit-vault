@@ -174,6 +174,9 @@ function entropy(s: string): number {
 	return bits;
 }
 
+/** Variables that hold a location, such as a JDK home: an absolute path there is not a secret. */
+const LOCATION_NAME = /_(HOME|DIR|PATH|ROOT)$/;
+
 type Candidate = Match & { index: number; generic: boolean };
 
 /**
@@ -194,16 +197,15 @@ export function findMatches(text: string, patterns: Pattern[]): Match[] {
 			let start = m.index;
 			let end = m.index + m[0].length;
 			let suggest = pattern.suggest;
+			const key = /^[A-Z][A-Z0-9_]*/.exec(m[0])?.[0] ?? "SECRET";
 			if (pattern.entropyMin !== undefined) {
 				const captured = m[1];
 				if (captured === undefined || entropy(captured) < pattern.entropyMin) continue;
+				if (captured.startsWith("/") && LOCATION_NAME.test(key)) continue;
 				start = m.index + m[0].lastIndexOf(captured);
 				end = start + captured.length;
 			}
-			if (suggest.includes("{KEY}")) {
-				const key = /^[A-Z][A-Z0-9_]*/.exec(m[0])?.[0] ?? "SECRET";
-				suggest = suggest.replace("{KEY}", key);
-			}
+			suggest = suggest.replace("{KEY}", key);
 			if (pattern.multiline) {
 				// The header starts a block; take it through its END line, or the end of the text.
 				const close = /-----END [A-Z ]*PRIVATE KEY-----/.exec(text.slice(end));

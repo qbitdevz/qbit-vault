@@ -4,6 +4,10 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Fixed
+
+- The Pi extension no longer takes a directory for a secret: the generic high-entropy pattern skips an absolute path assigned to a name ending in `_HOME`, `_DIR`, `_PATH` or `_ROOT` (a JDK home under `/usr/lib/jvm/`, for example), which dropped messages such as subagent prompts. The same value under any other name, a non-path value under those names and the specific token patterns still match.
+
 ## [1.15.2] - 2026-12-19
 
 With several agent sessions open, a locked vault now asks you to unlock it once, not once per session: only one unlock dialog is open per vault home at a time, and every caller waiting for it goes on when you answer.
