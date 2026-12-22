@@ -119,6 +119,12 @@ describe("secret-patterns.yaml", () => {
 			expect(found[0]).toMatchObject({ id: "generic_assignment_high_entropy", suggest: name, value });
 		});
 
+		it.each([11, 21])("ignores the JDK %i home inside a sentence", (version) => {
+			const home = ["", "usr", "lib", "jvm", `java-${version}-openjdk-amd64`].join("/");
+			const text = `Compile with ${assign("JAVA_HOME", home)} and then run the tests.`;
+			expect(findMatches(text, loadPatterns())).toEqual([]);
+		});
+
 		it("keeps specific patterns matching inside a path assigned to a *_HOME name", () => {
 			const value = `/opt/ghp_${alnum36}`;
 			expect(findMatches(assign("APP_HOME", value), loadPatterns()).map((m) => m.id)).toEqual(["github_pat"]);
