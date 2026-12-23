@@ -35,8 +35,8 @@ const (
 	hookMarker = "qbit-vault hook"
 	// searchMarker is the statusMessage of the Grep|Glob output guard.
 	searchMarker = "qbit-vault search output guard"
-	preTimeout   = 10 // seconds; pre-bash never opens the vault
-	postTimeout  = 30 // seconds; the other hooks open the vault without prompting
+	preTimeout   = 10  // seconds; pre-bash never opens the vault
+	postTimeout  = 180 // seconds; the other hooks may open the unlock dialog, which the user types a passphrase into (odd/tasks/agent-guidance.md S2); the hook gives up on it by itself after 150 s
 )
 
 var errNoUserHome = errors.New("claude-code: the user home directory is unknown")

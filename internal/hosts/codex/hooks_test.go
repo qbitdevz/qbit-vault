@@ -184,3 +184,70 @@ func TestCheckFindsMissingAndDriftedHooks(t *testing.T) {
 		}
 	}
 }
+
+func hookTimeouts(t *testing.T, doc string) map[string]int {
+	t.Helper()
+	var s struct {
+		Hooks map[string][]struct {
+			Hooks []struct {
+				Timeout       int    `json:"timeout"`
+				StatusMessage string `json:"statusMessage"`
+			} `json:"hooks"`
+		} `json:"hooks"`
+	}
+	if err := json.Unmarshal([]byte(doc), &s); err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]int{}
+	for _, list := range s.Hooks {
+		for _, e := range list {
+			for _, h := range e.Hooks {
+				if strings.Contains(h.StatusMessage, "qbit-vault hook") {
+					out[h.StatusMessage] = h.Timeout
+				}
+			}
+		}
+	}
+	return out
+}
+
+// S2 of odd/tasks/agent-guidance.md: both Codex hooks can open the unlock
+// dialog, so they get 180 s, enough to type a passphrase.
+func TestHookTimeoutsLetTheUnlockDialogOpen(t *testing.T) {
+	r := newRig(t)
+	r.apply()
+	got := hookTimeouts(t, r.read(r.hooksFile()))
+	want := map[string]int{"qbit-vault hook post-bash": 180, "qbit-vault hook pre-write": 180}
+	if len(got) != len(want) || got["qbit-vault hook post-bash"] != 180 || got["qbit-vault hook pre-write"] != 180 {
+		t.Fatalf("timeouts %v, want %v", got, want)
+	}
+}
+
+// A hooks.json the previous version wrote (30 s) is drift; the next apply (what
+// `sync` runs) raises it with a snapshot, and a second apply changes nothing.
+func TestSyncRaisesTheTimeoutsOfAnOldCodexInstall(t *testing.T) {
+	r := newRig(t)
+	r.apply()
+	current := r.read(r.hooksFile())
+	old := strings.ReplaceAll(current, `"timeout": 180`, `"timeout": 30`)
+	if old == current {
+		t.Fatalf("no 180 s timeout in:\n%s", current)
+	}
+	r.write(r.hooksFile(), old)
+	if err := checks(r)["hooks"]; !errors.Is(err, hosts.ErrDrift) {
+		t.Fatalf("old timeouts: want drift, got %v", err)
+	}
+	before := r.backups()
+	if res := r.apply(); !res.Changed() {
+		t.Fatal("apply left the old timeouts")
+	}
+	if got := r.read(r.hooksFile()); got != current {
+		t.Fatalf("upgrade result differs from a fresh install:\n%s", got)
+	}
+	if r.backups() <= before {
+		t.Fatal("the upgrade took no snapshot")
+	}
+	if r.apply().Changed() {
+		t.Fatal("second apply wrote")
+	}
+}

@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createGuard } from "../src/guard.js";
+import { createGuard, GUARD_TIMEOUT_MS } from "../src/guard.js";
 import { cleanupFake, everythingShown, FIXTURE, mockCtx, mockPi, ok, useFake } from "./helpers.js";
 
 // A pass-through spy: "not spawned" is checked right after the handler returns.
@@ -27,6 +27,13 @@ function resultEvent(toolName: string, content: unknown[], extra: Record<string,
 	return { type: "tool_result", toolCallId: "c1", toolName, input: {}, content, isError: false, ...extra };
 }
 const callEvent = (toolName: string, input: unknown) => ({ type: "tool_call", toolCallId: "c1", toolName, input });
+
+describe("S2 (agent-guidance): the guard waits for the unlock dialog a hook may open", () => {
+	it("gives the binary 180 s, above the 150 s it spends on the dialog", () => {
+		expect(GUARD_TIMEOUT_MS).toBe(180_000);
+		expect(GUARD_TIMEOUT_MS).toBeGreaterThan(150_000);
+	});
+});
 
 describe("S6 tool_result guard: which tools and which subcommand", () => {
 	it.each([

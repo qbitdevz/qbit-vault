@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -116,17 +117,62 @@ var errSessionLocked = errors.New("vault locked")
 // (a rekey waits to be finished), is errSessionLocked; every other failure is
 // mapped as in openSession.
 func (g *globals) openSessionQuiet() (*session, error) {
+	return g.openSessionWith(keychain.Options{})
+}
+
+// openSessionHook is openSessionQuiet for the hooks that need the vault
+// (odd/tasks/agent-guidance.md S2): a passphrase vault with no cached key opens
+// the same unlock dialog the tools open (agentPassphrase: one dialog per vault
+// home, the 60 s cancel cooldown, QBIT_VAULT_NO_PROMPT_UNLOCK=1 turns it off).
+// It still changes nothing and finishes no rekey. A dialog the user cancels,
+// that times out, is held back or is turned off leaves errSessionLocked, so the
+// hook answers as it did before the dialog existed.
+func (g *globals) openSessionHook() (*session, error) {
+	g.unlock.lockOnCancel = true
+	opts := g.keychainOptions(g.agentPassphrase())
+	// A hook writes nothing on stderr: no "another dialog is open" notice.
+	opts.OnDialogWait = nil
+	failed := false
+	if ask := opts.Passphrase; ask != nil {
+		opts.Passphrase = func(confirm bool) (secret.Secret, error) {
+			p, err := ask(confirm)
+			failed = failed || err != nil
+			return p, err
+		}
+	}
+	s, err := g.openSessionWith(opts)
+	if err != nil && failed && !errors.Is(err, errSessionLocked) {
+		// Whatever ended the dialog (a cancel, a timeout, the cooldown, a
+		// backend that broke) it opened no vault: the hook sees it locked.
+		return nil, errSessionLocked
+	}
+	return s, err
+}
+
+// dialogDidNotUnlock reports whether err is the wait for another process's
+// unlock dialog ending without a key, or the hook's own budget running out.
+func dialogDidNotUnlock(err error) bool {
+	return errors.Is(err, keychain.ErrUnlockDeclined) || errors.Is(err, keychain.ErrUnlockTimeout) ||
+		errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+}
+
+func (g *globals) openSessionWith(opts keychain.Options) (*session, error) {
 	home := g.Home()
 	id, err := vault.ReadID(home)
 	if err != nil {
 		return nil, mapErr(err, "")
 	}
-	key, mode, err := keychain.Unlock(home, id, keychain.Options{})
+	key, mode, err := keychain.Unlock(home, id, opts)
 	switch {
 	case errors.Is(err, keychain.ErrUnavailable), errors.Is(err, keychain.ErrNoKey), errors.Is(err, keychain.ErrBadPassphrase):
 		return nil, errSessionLocked
+	case err != nil && opts.Passphrase != nil && dialogDidNotUnlock(err):
+		return nil, errSessionLocked
 	case err != nil:
 		return nil, mapErr(err, "")
+	}
+	if g.unlock.asked {
+		g.recordUnlock()
 	}
 	v, err := vault.Open(home, key)
 	if err != nil {

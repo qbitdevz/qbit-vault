@@ -57,7 +57,7 @@ func preWriteEvent(t *testing.T, tool string, input map[string]any) string {
 
 func TestHookPostLockedVaultWithholdsTheOutput(t *testing.T) {
 	w := passphraseWorld(t)
-	withBackend(t, answers()) // any prompt would fail the call
+	withBackend(t, answers(cancel())) // the unlock dialog the hook opens is cancelled
 	ev := postBashEvent(t, "k="+hkA)
 	for _, c := range []struct {
 		args []string
@@ -281,7 +281,7 @@ func TestHookPreWriteCannotCheck(t *testing.T) {
 		return preWriteEvent(t, "Write", map[string]any{"file_path": "/p/x", "content": "k=" + hkA})
 	}
 	w := passphraseWorld(t)
-	withBackend(t, answers())
+	withBackend(t, answers(cancel()))
 	for _, host := range []string{"claude", "codex"} {
 		code, out, errs := w.run(ev(t), "hook", "pre-write", "--host", host)
 		if code != 0 || errs != "" || out != wantDeny(uncheckedLocked) {
@@ -327,7 +327,7 @@ func TestHookGuardLeakBattery(t *testing.T) {
 		capture(w.run(preWriteEvent(t, "Write", map[string]any{"file_path": "/p/x", "content": hkA + hkB}), "hook", "pre-write", "--host", host))
 	}
 	p := passphraseWorld(t)
-	withBackend(t, answers())
+	withBackend(t, answers(cancel()))
 	for _, host := range []string{"claude", "pi", "codex"} {
 		capture(p.run(postBashEvent(t, "k="+hkA), "hook", "post-bash", "--host", host))
 		capture(p.run(preWriteEvent(t, "Edit", map[string]any{"new_string": hkA}), "hook", "pre-write", "--host", host))

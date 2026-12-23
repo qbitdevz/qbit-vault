@@ -8,7 +8,7 @@
             "type": "command",
             "command": "/opt/qbit/bin/qbit-vault hook post-bash --host codex",
             "commandWindows": "& '/opt/qbit/bin/qbit-vault' hook post-bash --host codex",
-            "timeout": 30,
+            "timeout": 180,
             "statusMessage": "qbit-vault hook post-bash"
           }
         ]
@@ -22,7 +22,7 @@
             "type": "command",
             "command": "/opt/qbit/bin/qbit-vault hook pre-write --host codex",
             "commandWindows": "& '/opt/qbit/bin/qbit-vault' hook pre-write --host codex",
-            "timeout": 30,
+            "timeout": 180,
             "statusMessage": "qbit-vault hook pre-write"
           }
         ]

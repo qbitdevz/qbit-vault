@@ -18,7 +18,10 @@ import { run } from "./qbitvault.js";
  * with a fixed reason; the reason never comes from an error text.
  */
 
-const GUARD_TIMEOUT_MS = 30_000;
+// A hook of a locked vault opens the unlock dialog the tools open (odd/tasks/agent-guidance.md S2), so the
+// user needs time to type the passphrase. The binary ends that dialog by itself after 150 s and answers; this
+// is the last resort and stays above it.
+export const GUARD_TIMEOUT_MS = 180_000;
 // A tool result can carry up to 1 MiB of structuredContent next to the content; the answer holds both.
 const MAX_ANSWER_BYTES = 16 * 1024 * 1024;
 

@@ -607,3 +607,91 @@ func TestFailedUpgradeLeavesSettingsAsTheyWere(t *testing.T) {
 		t.Fatalf("a failed apply changed settings.json:\n%s", got)
 	}
 }
+
+// hookTimeouts maps each qbit-vault hook (by its statusMessage) to the timeout
+// Claude Code gives it, in seconds.
+func hookTimeouts(t *testing.T, doc string) map[string]int {
+	t.Helper()
+	var s struct {
+		Hooks map[string][]struct {
+			Hooks []struct {
+				Timeout       int    `json:"timeout"`
+				StatusMessage string `json:"statusMessage"`
+			} `json:"hooks"`
+		} `json:"hooks"`
+	}
+	if err := json.Unmarshal([]byte(doc), &s); err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]int{}
+	for _, list := range s.Hooks {
+		for _, e := range list {
+			for _, h := range e.Hooks {
+				if strings.Contains(h.StatusMessage, "qbit-vault") {
+					out[h.StatusMessage] = h.Timeout
+				}
+			}
+		}
+	}
+	return out
+}
+
+// S2 of odd/tasks/agent-guidance.md: the hooks that can open the unlock dialog
+// get 180 s, enough to type a passphrase; pre-bash never needs the vault.
+func TestHookTimeoutsLetTheUnlockDialogOpen(t *testing.T) {
+	r := newRig(t)
+	r.apply()
+	got := hookTimeouts(t, r.read(r.settings()))
+	want := map[string]int{
+		"qbit-vault hook pre-bash":       10,
+		"qbit-vault hook post-bash":      180,
+		"qbit-vault hook post-read":      180,
+		"qbit-vault search output guard": 180,
+		"qbit-vault hook pre-write":      180,
+		"qbit-vault hook user-prompt":    180,
+	}
+	if len(got) != len(want) {
+		t.Fatalf("timeouts %v, want %v", got, want)
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Fatalf("%s: timeout %d, want %d (all: %v)", k, got[k], v, got)
+		}
+	}
+}
+
+// A settings file the previous version wrote (30 s hooks) is drift, and the
+// next apply (what `sync` runs) raises the timeouts with a snapshot, leaving
+// everything else as it was; a second apply changes nothing.
+func TestSyncRaisesTheTimeoutsOfAnOldInstall(t *testing.T) {
+	r := newRig(t)
+	r.apply()
+	current := r.read(r.settings())
+	old := strings.ReplaceAll(current, `"timeout": 180`, `"timeout": 30`)
+	if old == current {
+		t.Fatalf("no 180 s timeout in:\n%s", current)
+	}
+	r.write(r.settings(), old)
+	if err := checks(r)["hooks"]; !errors.Is(err, hosts.ErrDrift) {
+		t.Fatalf("old timeouts: want drift, got %v", err)
+	}
+	if r.read(r.settings()) != old {
+		t.Fatal("check wrote")
+	}
+	before := r.backups()
+	if res := r.apply(); !res.Changed() {
+		t.Fatal("apply left the old timeouts")
+	}
+	if got := r.read(r.settings()); got != current {
+		t.Fatalf("upgrade result differs from a fresh install:\n%s", got)
+	}
+	if r.backups() <= before {
+		t.Fatal("the upgrade took no snapshot")
+	}
+	if err := checks(r)["hooks"]; err != nil {
+		t.Fatalf("not repaired: %v", err)
+	}
+	if r.apply().Changed() {
+		t.Fatal("second apply wrote")
+	}
+}

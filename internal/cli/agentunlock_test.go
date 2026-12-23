@@ -385,23 +385,25 @@ func TestAgentExecAndListWithoutDialogSayNoDialogCouldBeShown(t *testing.T) {
 	}
 }
 
-// Hooks never prompt: pre-bash does not open the vault, post-bash withholds
-// the output and user-prompt fails open, each with a fixed note.
-func TestHooksNeverAskThePassphrase(t *testing.T) {
+// S2 of odd/tasks/agent-guidance.md replaced "hooks never ask the passphrase":
+// pre-bash never needs the vault and opens no dialog; post-bash and user-prompt
+// open the unlock dialog (hookunlock_test.go has the whole rule), and a dialog
+// the user cancels leaves each with its fixed locked note.
+func TestHooksAskThePassphraseExceptPreBash(t *testing.T) {
 	w := lockedWorld(t)
-	f := withBackend(t, answers(val(fxPass), val(fxPass), val(fxPass)))
+	f := withBackend(t, answers(cancel(), val(fxPass)))
 	pre := `{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls"}}`
 	if code, out, errs := w.run(pre, "hook", "pre-bash"); code != 0 || out != "" || errs != "" {
 		t.Fatalf("pre-bash code=%d out=%q err=%q", code, out, errs)
 	}
+	if len(f.Calls) != 0 {
+		t.Fatalf("pre-bash opened a dialog: %+v", f.Calls)
+	}
 	if code, out, errs := w.run(postBashEvent(t, "k=v"), "hook", "post-bash"); code != 0 || out != wantWithheldMsg(withheldLocked) || errs != "" {
 		t.Fatalf("post-bash code=%d out=%q err=%q", code, out, errs)
 	}
-	if code, out, errs := w.run(`{"hook_event_name":"UserPromptSubmit","prompt":"hi"}`, "hook", "user-prompt"); code != 0 || out != wantHookLockedPrompt || errs != "" {
-		t.Fatalf("user-prompt code=%d out=%q err=%q", code, out, errs)
-	}
-	if len(f.Calls) != 0 {
-		t.Fatalf("a hook opened a dialog: %+v", f.Calls)
+	if len(f.Calls) != 1 || f.Calls[0].Kind != "passphrase" {
+		t.Fatalf("post-bash calls=%+v, want the unlock dialog", f.Calls)
 	}
 }
 

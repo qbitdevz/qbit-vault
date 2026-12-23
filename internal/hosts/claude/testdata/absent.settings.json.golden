@@ -26,7 +26,7 @@
               "hook",
               "pre-write"
             ],
-            "timeout": 30,
+            "timeout": 180,
             "statusMessage": "qbit-vault hook pre-write"
           }
         ]
@@ -43,7 +43,7 @@
               "hook",
               "post-bash"
             ],
-            "timeout": 30,
+            "timeout": 180,
             "statusMessage": "qbit-vault hook post-bash"
           }
         ]
@@ -58,7 +58,7 @@
               "hook",
               "post-read"
             ],
-            "timeout": 30,
+            "timeout": 180,
             "statusMessage": "qbit-vault hook post-read"
           }
         ]
@@ -73,7 +73,7 @@
               "hook",
               "post-read"
             ],
-            "timeout": 30,
+            "timeout": 180,
             "statusMessage": "qbit-vault search output guard"
           }
         ]
@@ -89,7 +89,7 @@
               "hook",
               "user-prompt"
             ],
-            "timeout": 30,
+            "timeout": 180,
             "statusMessage": "qbit-vault hook user-prompt"
           }
         ]

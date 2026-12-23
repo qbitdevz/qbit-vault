@@ -14,8 +14,9 @@ const (
 	userPromptSubmit = "UserPromptSubmit"
 )
 
-// Source gives the redactor over the stored values. It must never prompt: a
-// vault it cannot read without one is ErrLocked. A nil redactor with a nil
+// Source gives the redactor over the stored values. It may open the unlock
+// dialog of a locked passphrase vault, bounded below the host's timeout; a
+// vault it still cannot read is ErrLocked. A nil redactor with a nil
 // error means there is nothing to redact (no vault yet). The hook wipes the
 // redactor when done.
 type Source func() (*redact.Redactor, error)
