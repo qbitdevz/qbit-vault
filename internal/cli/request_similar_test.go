@@ -32,7 +32,7 @@ func TestRequestPickListsSimilarGlobalName(t *testing.T) {
 		t.Fatalf("pick question = %+v", q)
 	}
 	req := f.Calls[1].Request
-	if f.Calls[1].Kind != "secret" || len(req.Similar) != 0 {
+	if f.Calls[1].Kind != "secret" {
 		t.Fatalf("form request=%+v", req)
 	}
 	for _, loc := range []i18n.Locale{i18n.En, i18n.Es} {
@@ -60,7 +60,7 @@ func TestRequestPickListsSimilarNameOfThisRepository(t *testing.T) {
 	if q.Kind != "choose" || strings.Join(q.Options, "|") != "Use DOKPLOY_URL (project shop-api)|Use TEC5_DOKPLOY_URL (all projects)|It is new" {
 		t.Fatalf("pick question = %+v", q)
 	}
-	if f.Calls[2].Kind != "secret" || len(f.Calls[2].Request.Similar) != 0 {
+	if f.Calls[2].Kind != "secret" {
 		t.Fatalf("form request=%+v", f.Calls[2].Request)
 	}
 }
@@ -85,7 +85,7 @@ func TestRequestDoesNotOfferUnrelatedNamesOfAnotherProject(t *testing.T) {
 				t.Fatalf("code=%d out=%s", code, out)
 			}
 			for _, c := range f.Calls {
-				if len(c.Request.Similar) != 0 || strings.Contains(strings.Join(c.Options, "|"), "AWS_REGION") {
+				if strings.Contains(strings.Join(c.Options, "|"), "AWS_REGION") {
 					t.Fatalf("an unrelated name was offered: %+v", c)
 				}
 			}
@@ -114,14 +114,9 @@ func TestRequestFormWithoutSimilarNamesIsUnchanged(t *testing.T) {
 		t.Fatalf("code=%d out=%s", code, out)
 	}
 	req := f.Calls[0].Request
-	if len(req.Similar) != 0 {
-		t.Fatalf("similar=%q", req.Similar)
-	}
-	plain := req
-	plain.Similar = nil
 	for _, loc := range []i18n.Locale{i18n.En, i18n.Es} {
 		h := prompt.HeaderIn(loc, req)
-		if h != prompt.HeaderIn(loc, plain) || strings.Contains(strings.ToLower(h), "similar") || strings.Contains(h, "parecido") {
+		if strings.Contains(strings.ToLower(h), "similar") || strings.Contains(h, "parecido") {
 			t.Fatalf("form changed:\n%s", h)
 		}
 	}
@@ -175,7 +170,7 @@ func TestRequestDeclinedNamesTheSimilarStoredNames(t *testing.T) {
 					t.Fatalf("pick questions = %q, %q", f.Calls[0].Options, f.Calls[1].Options)
 				}
 				for _, c := range f.Calls[2:5] {
-					if c.Kind != "secret" || len(c.Request.Similar) != 0 {
+					if c.Kind != "secret" {
 						t.Fatalf("box = %+v", c)
 					}
 				}

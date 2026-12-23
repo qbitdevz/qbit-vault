@@ -256,21 +256,111 @@ func (v *Vault) MoveWithGrants(name string, from, to Layer, overwrite bool, ed G
 		}
 		var err error
 		res, err = v.editGrantsLocked(ed, func(ed GrantsEditor, body []byte) ([]byte, int, error) {
-			total := 0
-			for _, l := range []Layer{from, to} {
-				out, n, err := dropNames(ed, body, names, l.Key())
-				if err != nil {
-					return nil, 0, err
-				}
-				if out != nil {
-					body = out
-				}
-				total += n
+			return dropMoved(ed, body, []movedNames{{names, from, to}})
+		})
+		return err
+	})
+	return res, err
+}
+
+// movedNames is a record that moved from one layer to another and every name
+// its grants were stored under (itself and its aliases).
+type movedNames struct {
+	names    []string
+	from, to Layer
+}
+
+// dropMoved drops the grants of each moved record in both its layers. It
+// returns a nil body when nothing was dropped.
+func dropMoved(ed GrantsEditor, body []byte, moved []movedNames) ([]byte, int, error) {
+	total := 0
+	for _, m := range moved {
+		for _, l := range []Layer{m.from, m.to} {
+			out, n, err := dropNames(ed, body, m.names, l.Key())
+			if err != nil {
+				return nil, 0, err
 			}
-			if total == 0 {
-				return nil, 0, nil
+			if out != nil {
+				body = out
 			}
-			return body, total, nil
+			total += n
+		}
+	}
+	if total == 0 {
+		return nil, 0, nil
+	}
+	return body, total, nil
+}
+
+// MoveItem is one record MoveManyAndPut moves: its name and the layer it is in.
+type MoveItem struct {
+	Name string
+	From Layer
+}
+
+// MoveError is the failure of one move of MoveManyAndPut: the record's name
+// and the cause (ErrNotFound, ErrPaused or ExistsError). A failure of the new
+// values is not a MoveError.
+type MoveError struct {
+	Name string
+	Err  error
+}
+
+func (e MoveError) Error() string { return "vault: move " + e.Name + ": " + e.Err.Error() }
+func (e MoveError) Unwrap() error { return e.Err }
+
+// MoveManyAndPut moves every item to the layer to (never overwriting, as Move)
+// and stores the new values in putLayer (as PutMissing) in ONE locked vault
+// write, then drops the grants of every moved name in both layers in one
+// grants write, as MoveWithGrants does. All or nothing: the first check that
+// fails (a missing record, a paused layer, a clash, a name stored since the
+// caller looked) writes nothing and changes no grant. names may be empty.
+func (v *Vault) MoveManyAndPut(moves []MoveItem, to, putLayer Layer, names []string, recs map[string]Record, ed GrantsEditor) (GrantsResult, error) {
+	if len(names) > 0 || len(recs) > 0 {
+		if err := checkPutMissing(putLayer, names, recs); err != nil {
+			return GrantsResult{}, err
+		}
+	}
+	for _, m := range moves {
+		if err := checkName(m.Name); err != nil {
+			return GrantsResult{}, err
+		}
+		if err := checkLayer(m.From); err != nil {
+			return GrantsResult{}, err
+		}
+	}
+	if err := checkLayer(to); err != nil {
+		return GrantsResult{}, err
+	}
+	var (
+		res   GrantsResult
+		moved []movedNames
+	)
+	err := v.locked(true, func() error {
+		if err := v.mutateLocked(func(b *body) error {
+			moved = moved[:0]
+			for _, m := range moves {
+				mn := movedNames{names: []string{m.Name}, from: m.From, to: to}
+				if w, ok := b.secrets(m.From, false)[m.Name]; ok {
+					mn.names = append(mn.names, w.Aliases...)
+				}
+				if err := moveIn(b, m.Name, m.From, to, false); err != nil {
+					return MoveError{Name: m.Name, Err: err}
+				}
+				if !m.From.same(to) {
+					moved = append(moved, mn)
+				}
+			}
+			if len(names) == 0 {
+				return nil
+			}
+			return putMissingIn(b, putLayer, names, recs)
+		}); err != nil {
+			return err
+		}
+		var err error
+		res, err = v.editGrantsLocked(ed, func(ed GrantsEditor, body []byte) ([]byte, int, error) {
+			return dropMoved(ed, body, moved)
 		})
 		return err
 	})

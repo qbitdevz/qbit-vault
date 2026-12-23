@@ -178,7 +178,8 @@ func similarStored(v *vault.Vault, cwd string, fresh []*asked) similarSet {
 		wipeEntries(entries)
 	}
 	if others, err := v.OtherProjectRecords(cwd); err == nil {
-		set.addOthers(others, fresh)
+		// An entry whose move is certain to be refused is not offered.
+		set.addOthers(others, fresh, func(o vault.OtherProjectRecord) bool { return moveBlocked(v, cwd, o.Name, o.Layer) == nil })
 	}
 	return set
 }
@@ -210,8 +211,9 @@ func (s similarSet) addVisible(entries []vault.Entry, fresh []*asked) {
 }
 
 // addOthers adds the entries of other projects that look like each new name,
-// or have its very name (it does not resolve here).
-func (s similarSet) addOthers(others []vault.OtherProjectRecord, fresh []*asked) {
+// or have its very name (it does not resolve here), when movable says its move
+// to the global layer can happen.
+func (s similarSet) addOthers(others []vault.OtherProjectRecord, fresh []*asked, movable func(vault.OtherProjectRecord) bool) {
 	for _, a := range fresh {
 		want := tokensOf(a.f.Name)
 		n := 0
@@ -221,6 +223,9 @@ func (s similarSet) addOthers(others []vault.OtherProjectRecord, fresh []*asked)
 			}
 			have := tokensOf(o.Name)
 			if !strings.EqualFold(o.Name, a.f.Name) && !similarTokens(want, have) && !similarByAbbreviation(want, have, o.Description) {
+				continue
+			}
+			if !movable(o) {
 				continue
 			}
 			n++
