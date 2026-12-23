@@ -96,6 +96,17 @@ var (
 	hookUnlockBudget  = 150 * time.Second
 )
 
+// errHookBudget is the cause of a hook whose unlock budget ran out, as opposed
+// to a client that gave up (the cause the unlock cooldown tells apart).
+var errHookBudget = errors.New("the hook ran out of time")
+
+// hookBudgetEnded reports whether ctx ended because the budget of a hook's
+// unlock ran out. A dialog it ended was open until the user let it time out,
+// so it starts the cancel cooldown like a dialog that timed out on its own.
+func hookBudgetEnded(ctx context.Context) bool {
+	return ctx != nil && ctx.Err() != nil && errors.Is(context.Cause(ctx), errHookBudget)
+}
+
 // hostHook is the globals of one hook run (odd/tasks/agent-guidance.md S2): the
 // agent unlock dialog names host as the one that needs the vault, the whole
 // unlock is bounded by hookUnlockBudget and the dialog by hookDialogTimeout.
@@ -108,7 +119,7 @@ func (g *globals) hostHook(host hook.Host) (*globals, context.CancelFunc) {
 	if parent == nil {
 		parent = context.Background()
 	}
-	ctx, cancel := context.WithTimeout(parent, hookUnlockBudget)
+	ctx, cancel := context.WithTimeoutCause(parent, hookUnlockBudget, errHookBudget)
 	c.ctx = ctx
 	base := g.getenv
 	c.getenv = func(k string) string {

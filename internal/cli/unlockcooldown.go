@@ -40,9 +40,13 @@ func (g *globals) unlockHeldBack() bool {
 
 // startUnlockCooldown records that the user cancelled (or let time out) the
 // unlock dialog of an agent call. A client that gave up on its call is not
-// the user's answer and starts nothing.
+// the user's answer and starts nothing; a hook whose own budget ended the
+// dialog is not a client giving up: nobody answered, as in a timeout.
 func (g *globals) startUnlockCooldown(err error) {
-	if g.callGone() || !(errors.Is(err, prompt.ErrCancelled) || errors.Is(err, prompt.ErrTimeout)) {
+	if g.callGone() && !hookBudgetEnded(g.ctx) {
+		return
+	}
+	if !(errors.Is(err, prompt.ErrCancelled) || errors.Is(err, prompt.ErrTimeout)) {
 		return
 	}
 	home := g.Home()

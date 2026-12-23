@@ -289,3 +289,37 @@ func TestHookDialogEndsWithTheBudget(t *testing.T) {
 		t.Fatalf("%d unlock records after a dialog nobody answered", n)
 	}
 }
+
+// S2 (T2b): a dialog the hook's own budget ended is a dialog the user let
+// time out: the next 60 seconds no hook opens another one and each gives the
+// locked answer of a timed-out dialog; the 60th second opens it again.
+func TestHookBudgetEndStartsTheUnlockCooldown(t *testing.T) {
+	advance := cooldownClock(t)
+	w := lockedWorld(t)
+	old := hookUnlockBudget
+	hookUnlockBudget = 200 * time.Millisecond
+	t.Cleanup(func() { hookUnlockBudget = old })
+	st := &holdState{opened: make(chan struct{}, 8), release: make(chan struct{})}
+	oldPrompt := newPrompt
+	newPrompt = func(*globals) (prompt.Backend, error) { return holdBackend{st: st}, nil }
+	first := hookCases()[0]
+	code, out, errs := w.run(first.ev(t), first.args...)
+	newPrompt = oldPrompt
+	hookUnlockBudget = old
+	if code != 0 || errs != "" || out != first.locked(t) || st.dialogs != 1 {
+		t.Fatalf("the hook whose dialog the budget ended: code=%d out=%q err=%q dialogs=%d", code, out, errs, st.dialogs)
+	}
+	advance(59 * time.Second)
+	for _, c := range hookCases() {
+		f := withBackend(t, answers(val(fxPass)))
+		code, out, errs := w.run(c.ev(t), c.args...)
+		if code != 0 || errs != "" || out != c.locked(t) || len(f.Calls) != 0 {
+			t.Fatalf("%s while cooling: code=%d out=%q err=%q calls=%+v", c.name, code, out, errs, f.Calls)
+		}
+	}
+	advance(time.Second)
+	f := withBackend(t, answers(val(fxPass)))
+	if code, out, errs := w.run(first.ev(t), first.args...); code != 0 || errs != "" || out != first.unlocked(t) || len(f.Calls) != 1 {
+		t.Fatalf("after 60 s: code=%d out=%q err=%q calls=%+v", code, out, errs, f.Calls)
+	}
+}
