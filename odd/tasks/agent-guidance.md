@@ -100,3 +100,11 @@ credentials (Cloudflare, Dokploy) it asks for them again under another name or l
   bytes), verifier probes + reverse alias order pinned, CONTRACT.md honest about faults after the write. Native review
   approved (non-blocking: the post-write fault path has no automated test; the verifier reproduced it by hand).
   Skill: check `secret_list` after an `internal` request refusal.
+- L10. 2026-12-23. Final checks on fe82963+: gofmt/vet clean, `go test ./...` 36 ok, Pi typecheck + 220 passed.
+  `e2e/hosts-test.sh` 154/8 on the branch AND on origin/main: pre-existing `uninstall --purge` refusal of `<home>/run`
+  (unlock locks, cooldown markers, runner dirs). Fixed in 3161676 (run/ accepted only when every entry has a shape
+  qbit-vault writes), native review approved; e2e hosts 162 passed, 0 failed. e2e expectation for `--unlock` fe82963.
+  Not run: install, upgrade, sync, unlock-once Docker batteries. Pending user decisions: push, PRs (chained slices
+  below), the Pi extension version bump and pi-v* release (guard passes `--unlock`, 180 s timeout).
+  Slices: (1) T1 025e52e; (2) T2 16624f5 + T2c 644fdd7 + fe82963 + T2b b431450; (3) T3 7b1a9de; (4) T4 9ab3f0b;
+  (5) T4b 7a5c717 + T4c 2e79e7f + T4d fef4cbf; (6) docs 502fae8, 6dcaa8d, c9ae7b4, 4413f63, f6da85c; (7) purge fix 3161676.
