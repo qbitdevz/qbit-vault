@@ -446,3 +446,17 @@ func TestSkillUsesThePickedStoredName(t *testing.T) {
 		}
 	}
 }
+
+// S3 of odd/tasks/agent-guidance.md (T4b): a move that cannot happen or a name
+// asked twice changes nothing, and the skill says so in the internal row.
+func TestSkillExplainsTheMoveRefusals(t *testing.T) {
+	s := string(skill.Content)
+	for _, want := range []string{
+		"NAME is asked twice in this request; nothing was moved or stored",
+		"tell the user why and ask again once, asking for each name once",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("skill does not say %q", want)
+		}
+	}
+}
