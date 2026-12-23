@@ -192,6 +192,20 @@ type ListResult struct {
 	Cooldowns []Cooldown
 	// Unlinked is a synced project layer this repository could link.
 	Unlinked *UnlinkedMatch
+	// OtherProjects names what is stored in other projects' layers (never
+	// resolvable from here). Empty is omitted from the response.
+	OtherProjects []OtherProject
+}
+
+// OtherProject is one secret stored in a project layer that is not the
+// caller's: by name only (CONTRACT.md § list, other_projects). It has no
+// grant and no value, and it is not in `secrets`: from this directory the name
+// still does not resolve.
+type OtherProject struct {
+	Name        string `json:"name"`
+	Kind        string `json:"kind"`
+	Description string `json:"description"`
+	Project     string `json:"project"`
 }
 
 // Policy is the normative block of `list` (R-API-06).
@@ -214,6 +228,9 @@ type ListResponse struct {
 	Project       *Project       `json:"project"`
 	Secrets       []SecretMeta   `json:"secrets"`
 	UnlinkedMatch *UnlinkedMatch `json:"unlinked_match"`
+	// OtherProjects is optional and additive: absent when no other project
+	// layer holds anything.
+	OtherProjects []OtherProject `json:"other_projects,omitempty"`
 	Policy        Policy         `json:"policy"`
 }
 

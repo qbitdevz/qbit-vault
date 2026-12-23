@@ -142,7 +142,8 @@ hook pre-bash: same reference scan + dumpguard; returns updatedInput with
 ### Flow E — agent proposes a management action
 
 ```
-model ──secret_list()──▶ broker ──▶ {project, secrets (with layer), policy}
+model ──secret_list()──▶ broker ──▶ {project, secrets (with layer), other_projects (names of secrets stored in
+                                      other projects: no value, no grant, not usable from here), policy}
 model ──secret_manage(move, DATABASE_URL, layer: global, to: project, reason)──▶ host
 host ──confirmation prompt (today: the broker's own prompt backend, native dialog or terminal;
         planned: Pi ctx.ui.custom or `qbit-vault prompt --confirm`)──▶ user
