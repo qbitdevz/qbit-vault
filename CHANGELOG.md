@@ -4,6 +4,10 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [1.16.0] - 2026-12-23
+
+The agent no longer stops at a locked vault or asks again for a credential you already stored: a hook or a tool opens the unlock dialog for you, `secret_list` names what you stored in your other projects, and before asking for a new value the dialog lets you pick the stored one (moving it to the global layer when it lives in another project) or say it is new.
+
 `init` and `sync` now suggest the Pi / Gentle Shell extension 0.2.5 (git tag `pi-v0.2.5`, pushed at release): the output and write guard waits up to 180 s and passes `--unlock`, so a locked vault opens the unlock dialog from the guard too; 0.2.4 keeps working with this binary and answers at once.
 
 ### Fixed
@@ -606,7 +610,8 @@ First public release. The `v0.1.0-beta.1` tag exists but its release job failed 
 
 - Redaction now also catches the Go 1.26 JSON encoding of a value that contains invalid UTF-8.
 
-[Unreleased]: https://github.com/qbitdevz/qbit-vault/compare/v1.15.2...HEAD
+[Unreleased]: https://github.com/qbitdevz/qbit-vault/compare/v1.16.0...HEAD
+[1.16.0]: https://github.com/qbitdevz/qbit-vault/compare/v1.15.2...v1.16.0
 [1.15.2]: https://github.com/qbitdevz/qbit-vault/compare/v1.15.1...v1.15.2
 [1.15.1]: https://github.com/qbitdevz/qbit-vault/compare/v1.15.0...v1.15.1
 [1.15.0]: https://github.com/qbitdevz/qbit-vault/compare/v1.14.1...v1.15.0
