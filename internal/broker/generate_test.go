@@ -90,7 +90,7 @@ func TestRequestGenerateIsValidated(t *testing.T) {
 // capabilities reports ssh_generate only for a backend that offers it, after
 // ssh_agent and before exec_jobs.
 func TestCapabilitiesSSHGenerate(t *testing.T) {
-	base := `{"ok":true,"contract":"qbit-vault.secrets-broker/v1","capabilities":"1.1","ops":["request","list","exec","manage","check","grant","revoke","capabilities"],"layers":["global","project"],"prompt_backends":["zenity","tty"],"field_kinds":["secret","text"],"max_fields":8,"keychain":"secret-service","streaming":true,"sync":false,"refusal_hints":1,"dialog_locale":1,"secret_check":1,"value_revert":1,"last_use":1,"secret_files":1,"all_projects_scope":1,"next_step_not_error":1,"other_project_names":1`
+	base := `{"ok":true,"contract":"qbit-vault.secrets-broker/v1","capabilities":"1.1","ops":["request","list","exec","manage","check","grant","revoke","capabilities"],"layers":["global","project"],"prompt_backends":["zenity","tty"],"field_kinds":["secret","text"],"max_fields":8,"keychain":"secret-service","streaming":true,"sync":false,"refusal_hints":1,"dialog_locale":1,"secret_check":1,"value_revert":1,"last_use":1,"secret_files":1,"all_projects_scope":1,"next_step_not_error":1,"other_project_names":1,"request_pick":1`
 	got := string(Handle(context.Background(), []byte(env("capabilities", "")), &genFake{}, TransportHost))
 	if want := base + `,"ssh_generate":1}` + "\n"; got != want {
 		t.Errorf("generate only:\n got %s\nwant %s", got, want)

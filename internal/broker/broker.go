@@ -66,6 +66,10 @@ const (
 	// of list: the names stored in other projects' layers, never usable from
 	// here (CONTRACT.md § list).
 	OtherProjectNames = 1
+	// RequestPick is the capability row for the `use` field of a `request`
+	// answer: the user may answer a new name with a stored secret, and the
+	// answer then says which stored name to use (CONTRACT.md § request).
+	RequestPick = 1
 	// MaxSecretFiles is the most secrets of one exec that may be `as: file`.
 	MaxSecretFiles = 8
 	// SSHAgent is the capability row for `as: "ssh-agent"` in an exec secret:
@@ -366,6 +370,7 @@ func capabilities(info Info) any {
 		AllProjects    int      `json:"all_projects_scope"`
 		NextStep       int      `json:"next_step_not_error"`
 		OtherNames     int      `json:"other_project_names"`
+		RequestPick    int      `json:"request_pick"`
 		SSHAgent       int      `json:"ssh_agent,omitempty"`
 		SSHGenerate    int      `json:"ssh_generate,omitempty"`
 		ExecJobs       int      `json:"exec_jobs,omitempty"`
@@ -375,7 +380,7 @@ func capabilities(info Info) any {
 		pb = []string{}
 	}
 	c := caps{OK: true, Contract: Contract, Capabilities: Capabilities, Ops: ops, Layers: layers,
-		PromptBackends: pb, FieldKinds: FieldKinds, MaxFields: MaxFields, Keychain: info.Keychain, Streaming: info.Streaming, RefusalHints: RefusalHints, DialogLocale: DialogLocale, SecretCheck: SecretCheck, ValueRevert: ValueRevert, LastUse: LastUse, SecretFiles: SecretFiles, AllProjects: AllProjectsScope, NextStep: NextStepNotError, OtherNames: OtherProjectNames}
+		PromptBackends: pb, FieldKinds: FieldKinds, MaxFields: MaxFields, Keychain: info.Keychain, Streaming: info.Streaming, RefusalHints: RefusalHints, DialogLocale: DialogLocale, SecretCheck: SecretCheck, ValueRevert: ValueRevert, LastUse: LastUse, SecretFiles: SecretFiles, AllProjects: AllProjectsScope, NextStep: NextStepNotError, OtherNames: OtherProjectNames, RequestPick: RequestPick}
 	if info.SSHAgent {
 		c.SSHAgent = SSHAgent
 	}
