@@ -44,6 +44,8 @@ credentials (Cloudflare, Dokploy) it asks for them again under another name or l
 | T2b | A hook whose 150 s budget ends the dialog starts the 60 s cooldown like a timed-out dialog | S2 | worker | 2 | b431450 |
 | T2c | Native review correction of T2: only a registration with `--unlock` opens the dialog | S2 | worker | 2, 5 | 644fdd7 (ec46467) |
 | T4b | Picks move all or nothing; no impossible candidate; refusal name | S3 | worker | 1, 2 | 7a5c717 |
+| T4c | Every pick check inside the one write; grants computed first, vault restored if they cannot be saved | S3 | worker | 1, 4 | 2e79e7f |
+| T4d | Save the grants from a private copy; regression tests; honest post-write failure text | S3 | worker | 1 | |
 | T5 | Leak battery, CONTRACT/THREAT_MODEL/CLI docs, changelog | S1-S5 | inline | none | |
 
 ## Log
@@ -88,3 +90,9 @@ credentials (Cloudflare, Dokploy) it asks for them again under another name or l
   R3-003 Pi test checks only the constant). Cherry-picked as 644fdd7; cli/hook/hosts green. T4b 7a5c717:
   `Vault.MoveManyAndPut` one locked write for all moves and new values, duplicate names refused at pick time,
   impossible candidates not offered, refusal `name` set, dead similar-names form line removed.
+- L8. 2026-12-23. Native review T4 (9ab3f0b) and T4b (7a5c717) approved separately (together over budget). Re-verify
+  of T4b: S3 partial, blocker: a project secret of the picked name set while the permission question is open still
+  moved both records → T4c 2e79e7f (checks inside MoveManyAndPut, paused cwd, grants prepared then restorePair,
+  audit from write ids, push only on change, alias = same name). T4c native review approved (WARNING
+  R3-grants-body-alias-zeroed: `defer clear(gb)` before saving `pending` → T4d) and independent verify S3 met; open:
+  an environment fault after the write leaves the move without a grant (documented in T4d, THREAT_MODEL L56).
