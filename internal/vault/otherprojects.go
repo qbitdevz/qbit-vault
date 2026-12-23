@@ -27,6 +27,9 @@ type OtherProjectRecord struct {
 	Layer     Layer
 	Sensitive bool
 	Binaries  []string
+	// Aliases are the other names of the record in its layer: the moved record
+	// brings them to the global layer.
+	Aliases []string
 }
 
 // OtherProjects returns the entries of every project layer that is not the
@@ -74,6 +77,7 @@ func (v *Vault) OtherProjectRecords(cwd string) ([]OtherProjectRecord, error) {
 					Layer:              Layer{Project: true, Root: root, Label: p.Label},
 					Sensitive:          w.Sensitive,
 					Binaries:           append([]string(nil), w.Binaries...),
+					Aliases:            append([]string(nil), w.Aliases...),
 				})
 			}
 		}

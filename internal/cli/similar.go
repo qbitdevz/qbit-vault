@@ -155,6 +155,9 @@ type candidate struct {
 	other     bool
 	sensitive bool
 	binaries  []string
+	// aliases are the other names of an entry of another project: they move
+	// with it.
+	aliases []string
 }
 
 // similarSet is, for each name asked, what is already stored that may be it.
@@ -232,7 +235,7 @@ func (s similarSet) addOthers(others []vault.OtherProjectRecord, fresh []*asked,
 			l := o.Layer
 			l.Label = oneLine(l.Label)
 			s.cands[a.f.Name] = append(s.cands[a.f.Name], candidate{name: o.Name, desc: o.Description, layer: l, other: true,
-				sensitive: o.Sensitive, binaries: o.Binaries})
+				sensitive: o.Sensitive, binaries: o.Binaries, aliases: o.Aliases})
 		}
 	}
 }

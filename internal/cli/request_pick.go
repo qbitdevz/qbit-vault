@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"context"
 	"errors"
 	"io"
 	"strings"
@@ -69,10 +68,13 @@ func (g *globals) pickStored(ask prompt.Backend, loc i18n.Locale, e broker.Envel
 		}
 		c := cands[i]
 		if c.other {
-			if moving[c.name] {
-				return nil, pickedTwice(c.name)
+			// The record moves with its aliases: they are its names too.
+			for _, n := range append([]string{c.name}, c.aliases...) {
+				if moving[n] {
+					return nil, pickedTwice(n)
+				}
+				moving[n] = true
 			}
-			moving[c.name] = true
 			err = pickOther(v, e.Cwd, a, c)
 		} else {
 			err = pickVisible(v, e.Cwd, a, c)
@@ -201,9 +203,9 @@ func moveItems(fields []*asked) []vault.MoveItem {
 }
 
 // movedPicked is what follows the one write that moved the picked entries: it
-// audits each as the user's move through this dialog, pushes, and reads the
-// moved record's id, which the grant binds to.
-func (g *globals) movedPicked(s *session, cwd string, fields []*asked) error {
+// audits each as the user's move through this dialog and takes the moved
+// record's id from the write (ids), which the grant binds to.
+func (g *globals) movedPicked(fields []*asked, ids map[string]string) {
 	global := vault.Global()
 	for _, a := range fields {
 		if a.moveFrom == nil {
@@ -211,16 +213,6 @@ func (g *globals) movedPicked(s *session, cwd string, fields []*asked) error {
 		}
 		g.record(io.Discard, audit.Record{Event: audit.EventMv, Names: []string{a.picked}, Layer: auditLayer(global),
 			Detail: layerName(*a.moveFrom) + "->" + layerName(global) + "; via request dialog"})
-		rec, l, err := s.v.Resolve(a.picked, cwd)
-		if err != nil {
-			return asRefusal(mapErr(err, a.picked))
-		}
-		rec.Value.Wipe()
-		if l.Project {
-			return moveRefusal(a.picked, vault.ExistsError{Name: a.picked, Alias: true})
-		}
-		a.recordID, a.moveFrom = rec.ID, nil
+		a.recordID, a.moveFrom = ids[a.picked], nil
 	}
-	g.pushAfter(context.Background(), stderrOf(g), s)
-	return nil
 }

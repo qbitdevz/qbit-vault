@@ -51,6 +51,8 @@ type GrantsResult struct {
 	// Removed and Kept are the names a RemoveManyWithGrants removed, and the
 	// ones a RemoveOnlyIf left in place.
 	Removed, Kept []string
+	// IDs are the ids of the records a MoveManyAndPut moved and stored, by name.
+	IDs map[string]string
 }
 
 // grantsCounter reads grants_writes; a missing or malformed value is 0.
@@ -315,7 +317,17 @@ func (e MoveError) Unwrap() error { return e.Err }
 // grants write, as MoveWithGrants does. All or nothing: the first check that
 // fails (a missing record, a paused layer, a clash, a name stored since the
 // caller looked) writes nothing and changes no grant. names may be empty.
-func (v *Vault) MoveManyAndPut(moves []MoveItem, to, putLayer Layer, names []string, recs map[string]Record, ed GrantsEditor) (GrantsResult, error) {
+//
+// here is the project layer of the directory the request comes from (not
+// Project: none). A move is refused inside the write when here is paused
+// (ErrPaused) or holds the moved name or an alias of it, which would hide the
+// moved record from here (MoveError with an Alias ExistsError). The grants edit
+// is computed before the vault is written, so a damaged grants file or a
+// failing editor changes nothing; when saving the grants still fails after the
+// vault was written, the vault and its state are put back as they were (and
+// only if that fails too is the error a GrantsStepError). The ids of the moved
+// and new records, as stored, are in GrantsResult.IDs.
+func (v *Vault) MoveManyAndPut(here Layer, moves []MoveItem, to, putLayer Layer, names []string, recs map[string]Record, ed GrantsEditor) (GrantsResult, error) {
 	if len(names) > 0 || len(recs) > 0 {
 		if err := checkPutMissing(putLayer, names, recs); err != nil {
 			return GrantsResult{}, err
@@ -332,13 +344,28 @@ func (v *Vault) MoveManyAndPut(moves []MoveItem, to, putLayer Layer, names []str
 	if err := checkLayer(to); err != nil {
 		return GrantsResult{}, err
 	}
-	var (
-		res   GrantsResult
-		moved []movedNames
-	)
+	var res GrantsResult
 	err := v.locked(true, func() error {
+		var (
+			moved   []movedNames
+			st      *state
+			aad     AAD
+			pending []byte // the grants body to save once the vault is saved
+		)
+		defer func() { clear(pending) }()
+		preVault, preState := v.st.readPair()
 		if err := v.mutateLocked(func(b *body) error {
-			moved = moved[:0]
+			if len(moves) > 0 && here.Project {
+				if err := b.writable(here); err != nil {
+					return err
+				}
+				own := b.secrets(here, false)
+				for _, m := range moves {
+					if nameTakenIn(own, m.Name) {
+						return MoveError{Name: m.Name, Err: ExistsError{Name: m.Name, Alias: true}}
+					}
+				}
+			}
 			for _, m := range moves {
 				mn := movedNames{names: []string{m.Name}, from: m.From, to: to}
 				if w, ok := b.secrets(m.From, false)[m.Name]; ok {
@@ -351,18 +378,48 @@ func (v *Vault) MoveManyAndPut(moves []MoveItem, to, putLayer Layer, names []str
 					moved = append(moved, mn)
 				}
 			}
-			if len(names) == 0 {
-				return nil
+			if len(names) > 0 {
+				if err := putMissingIn(b, putLayer, names, recs); err != nil {
+					return err
+				}
 			}
-			return putMissingIn(b, putLayer, names, recs)
+			res.IDs = map[string]string{}
+			for _, m := range moves {
+				res.IDs[m.Name] = b.secrets(to, false)[m.Name].ID
+			}
+			for _, n := range names {
+				res.IDs[n] = b.secrets(putLayer, false)[n].ID
+			}
+			if ed != nil && len(moved) > 0 {
+				// Prepared here, saved below: a failure now writes nothing.
+				gb, s, a, reset, err := v.st.loadGrants()
+				if err != nil {
+					return err
+				}
+				defer clear(gb)
+				out, n, err := dropMoved(ed, gb, moved)
+				if err != nil {
+					return err
+				}
+				st, aad, pending = s, a, out
+				res.Changed, res.Reset = n, reset
+			}
+			return nil
 		}); err != nil {
+			res = GrantsResult{}
 			return err
 		}
-		var err error
-		res, err = v.editGrantsLocked(ed, func(ed GrantsEditor, body []byte) ([]byte, int, error) {
-			return dropMoved(ed, body, moved)
-		})
-		return err
+		if pending == nil {
+			return nil
+		}
+		if err := v.st.saveGrants(st, aad, pending); err != nil {
+			res = GrantsResult{}
+			if rerr := v.st.restorePair(preVault, preState); rerr != nil {
+				return GrantsStepError{Err: err}
+			}
+			return err
+		}
+		return nil
 	})
 	return res, err
 }

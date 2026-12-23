@@ -446,12 +446,17 @@ func (b *cliBackend) Request(ctx context.Context, e broker.Envelope, r broker.Re
 		recs[a.f.Name] = vault.Record{Value: secret.New(a.f.Name, a.value), Kind: a.kind, Description: a.f.Description}
 	}
 	moves := moveItems(fields)
-	var werr error
-	switch {
-	case len(moves) > 0:
-		_, werr = s.v.MoveManyAndPut(moves, vault.Global(), layer, names, recs, newGrantsEditor())
-	case len(fresh) > 0:
-		werr = s.v.PutMissing(layer, names, recs)
+	wrote := len(moves) > 0 || len(fresh) > 0
+	here := vault.Layer{}
+	if inProject {
+		here = proj
+	}
+	var (
+		res  vault.GrantsResult
+		werr error
+	)
+	if wrote {
+		res, werr = s.v.MoveManyAndPut(here, moves, vault.Global(), layer, names, recs, newGrantsEditor())
 	}
 	for _, rec := range recs {
 		rec.Value.Wipe()
@@ -470,19 +475,18 @@ func (b *cliBackend) Request(ctx context.Context, e broker.Envelope, r broker.Re
 	case werr != nil:
 		return broker.RequestResponse{}, asRefusal(mapErr(werr, ""))
 	}
-	if err := g.movedPicked(s, e.Cwd, fields); err != nil {
-		return broker.RequestResponse{}, err
-	}
+	// The write is done: what follows cannot fail. Its records come first, and
+	// the ids the grants bind to came out of the write itself, so nothing
+	// resolves again.
+	g.movedPicked(fields, res.IDs)
 	if len(fresh) > 0 {
 		for _, a := range fresh {
-			rec, _, err := s.v.Resolve(a.f.Name, e.Cwd)
-			if err != nil {
-				return broker.RequestResponse{}, asRefusal(mapErr(err, a.f.Name))
-			}
-			rec.Value.Wipe()
-			a.recordID, a.recordName = rec.ID, rec.Name
+			a.recordID, a.recordName = res.IDs[a.f.Name], a.f.Name
 		}
 		g.record(io.Discard, audit.Record{Event: audit.EventCapture, Names: names, Layer: auditLayer(layer), By: "agent", Reason: r.Reason})
+	}
+	if wrote {
+		g.pushAfter(context.Background(), stderrOf(g), s)
 	}
 
 	out := broker.RequestResponse{OK: true}

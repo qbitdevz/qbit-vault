@@ -27,7 +27,7 @@ func TestMoveManyAndPutAppliesEverythingInOneWrite(t *testing.T) {
 	mustPut(t, v, shop, "DOKPLOY_KEY", rec("TESTSECRET_mm_dok"))
 	backups := countBackups(t, home)
 
-	_, err := v.MoveManyAndPut([]MoveItem{{"CF_API_TOKEN", blog}, {"DOKPLOY_KEY", shop}}, Global(), Global(),
+	_, err := v.MoveManyAndPut(Layer{}, []MoveItem{{"CF_API_TOKEN", blog}, {"DOKPLOY_KEY", shop}}, Global(), Global(),
 		[]string{"NEW_KEY"}, map[string]Record{"NEW_KEY": rec("TESTSECRET_mm_new")}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -51,7 +51,7 @@ func TestMoveManyAndPutChangesNothingWhenOneStepFails(t *testing.T) {
 	before := readFile(t, home, "vault.enc")
 
 	// The second move clashes with the first one's name.
-	_, err := v.MoveManyAndPut([]MoveItem{{"CF_API_TOKEN", blog}, {"CF_API_TOKEN", shop}}, Global(), Global(), nil, nil, nil)
+	_, err := v.MoveManyAndPut(Layer{}, []MoveItem{{"CF_API_TOKEN", blog}, {"CF_API_TOKEN", shop}}, Global(), Global(), nil, nil, nil)
 	var me MoveError
 	var exists ExistsError
 	if !errors.As(err, &me) || me.Name != "CF_API_TOKEN" || !errors.As(err, &exists) {
@@ -63,7 +63,7 @@ func TestMoveManyAndPutChangesNothingWhenOneStepFails(t *testing.T) {
 	// A new value that is taken fails after the moves were applied to the body.
 	mustPut(t, v, Global(), "TAKEN", rec("TESTSECRET_mm_taken"))
 	before = readFile(t, home, "vault.enc")
-	_, err = v.MoveManyAndPut([]MoveItem{{"CF_API_TOKEN", blog}}, Global(), Global(), []string{"TAKEN"}, map[string]Record{"TAKEN": rec("TESTSECRET_mm_x")}, nil)
+	_, err = v.MoveManyAndPut(Layer{}, []MoveItem{{"CF_API_TOKEN", blog}}, Global(), Global(), []string{"TAKEN"}, map[string]Record{"TAKEN": rec("TESTSECRET_mm_x")}, nil)
 	if !errors.As(err, &exists) || errors.As(err, &me) {
 		t.Fatalf("err = %v", err)
 	}
