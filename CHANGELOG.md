@@ -4,6 +4,11 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Changed
+
+- A locked vault no longer makes the agent stop and wait for you. The `vault_locked` hint is now `Call secret_list now: it opens the unlock dialog for the user. Do not stop and do not ask the user to unlock; call this tool again once the vault is open.`, and the texts of a withheld output, a blocked edit and an unchecked prompt end with `call secret_list now: it opens the unlock dialog for the user` (`odd/tasks/agent-guidance.md` S1).
+- The agent skill calls `secret_list` before every `secret_request`, matches a stored credential by its description and not only by its name, and asks you in the chat which stored one to use (or whether it is new, global or this project's) before it asks for a value (S5).
+
 ## [1.15.2] - 2026-12-19
 
 With several agent sessions open, a locked vault now asks you to unlock it once, not once per session: only one unlock dialog is open per vault home at a time, and every caller waiting for it goes on when you answer.

@@ -54,14 +54,26 @@ const (
 	reasonInternal = "internal error"
 )
 
+// lockedNext follows a locked reason: the agent calls a tool, which opens the
+// unlock dialog, instead of stopping (S1 of odd/tasks/agent-guidance.md).
+const lockedNext = "; call secret_list now: it opens the unlock dialog for the user"
+
 // withheldText replaces a tool output that could not be checked (S2.2).
 func withheldText(reason string) string {
-	return "output withheld: qbit-vault could not check it for secrets (" + reason + ")"
+	msg := "output withheld: qbit-vault could not check it for secrets (" + reason + ")"
+	if reason == reasonLocked {
+		msg += lockedNext
+	}
+	return msg
 }
 
 // uncheckedEdit is the denial of a write that could not be checked (S3.2).
 func uncheckedEdit(reason string) string {
-	return "qbit-vault could not check this edit for secrets (" + reason + ")"
+	msg := "qbit-vault could not check this edit for secrets (" + reason + ")"
+	if reason == reasonLocked {
+		msg += lockedNext + ", then write again"
+	}
+	return msg
 }
 
 // reasonOf maps a Source failure to its fixed reason.

@@ -17,16 +17,21 @@ import (
 // the real `hook` commands with the event on stdin.
 
 const (
-	withheldFmt   = "output withheld: qbit-vault could not check it for secrets (%s)"
-	uncheckedFmt  = "qbit-vault could not check this edit for secrets (%s)"
-	wantWriteOne  = "This edit would write the value of the stored secret %s to a file, so qbit-vault blocked it. Give the value to the command that needs it with secret_exec instead."
-	wantWriteMany = "This edit would write the value of the stored secrets %s to a file, so qbit-vault blocked it. Give the value to the command that needs it with secret_exec instead."
+	withheldFmt  = "output withheld: qbit-vault could not check it for secrets (%s)"
+	uncheckedFmt = "qbit-vault could not check this edit for secrets (%s)"
+	// The locked texts tell the agent to call secret_list (S1 of odd/tasks/agent-guidance.md).
+	withheldLocked  = "output withheld: qbit-vault could not check it for secrets (vault locked); call secret_list now: it opens the unlock dialog for the user"
+	uncheckedLocked = "qbit-vault could not check this edit for secrets (vault locked); call secret_list now: it opens the unlock dialog for the user, then write again"
+	wantWriteOne    = "This edit would write the value of the stored secret %s to a file, so qbit-vault blocked it. Give the value to the command that needs it with secret_exec instead."
+	wantWriteMany   = "This edit would write the value of the stored secrets %s to a file, so qbit-vault blocked it. Give the value to the command that needs it with secret_exec instead."
 )
 
 // wantWithheldPost is the claude/pi answer for postBashEvent: the message
 // takes the place of the stdout text, every other string is emptied.
-func wantWithheldPost(reason string) string {
-	return `{"hookSpecificOutput":{"hookEventName":"PostToolUse","updatedToolOutput":{"interrupted":false,"isImage":false,"stderr":"","stdout":"` + fmt.Sprintf(withheldFmt, reason) + `"}}}` + "\n"
+func wantWithheldPost(reason string) string { return wantWithheldMsg(fmt.Sprintf(withheldFmt, reason)) }
+
+func wantWithheldMsg(msg string) string {
+	return `{"hookSpecificOutput":{"hookEventName":"PostToolUse","updatedToolOutput":{"interrupted":false,"isImage":false,"stderr":"","stdout":"` + msg + `"}}}` + "\n"
 }
 
 func wantCodexBlock(reason string) string {
@@ -58,12 +63,12 @@ func TestHookPostLockedVaultWithholdsTheOutput(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"hook", "post-bash"}, wantWithheldPost("vault locked")},
-		{[]string{"hook", "post-bash", "--host", "claude"}, wantWithheldPost("vault locked")},
-		{[]string{"hook", "post-bash", "--host", "pi"}, wantWithheldPost("vault locked")},
-		{[]string{"hook", "post-bash", "--host", "codex"}, wantCodexBlock(fmt.Sprintf(withheldFmt, "vault locked"))},
-		{[]string{"hook", "post-read"}, wantWithheldPost("vault locked")},
-		{[]string{"hook", "post-read", "--host", "codex"}, wantCodexBlock(fmt.Sprintf(withheldFmt, "vault locked"))},
+		{[]string{"hook", "post-bash"}, wantWithheldMsg(withheldLocked)},
+		{[]string{"hook", "post-bash", "--host", "claude"}, wantWithheldMsg(withheldLocked)},
+		{[]string{"hook", "post-bash", "--host", "pi"}, wantWithheldMsg(withheldLocked)},
+		{[]string{"hook", "post-bash", "--host", "codex"}, wantCodexBlock(withheldLocked)},
+		{[]string{"hook", "post-read"}, wantWithheldMsg(withheldLocked)},
+		{[]string{"hook", "post-read", "--host", "codex"}, wantCodexBlock(withheldLocked)},
 	} {
 		code, out, errs := w.run(ev, c.args...)
 		if code != 0 || errs != "" || out != c.want {
@@ -279,7 +284,7 @@ func TestHookPreWriteCannotCheck(t *testing.T) {
 	withBackend(t, answers())
 	for _, host := range []string{"claude", "codex"} {
 		code, out, errs := w.run(ev(t), "hook", "pre-write", "--host", host)
-		if code != 0 || errs != "" || out != wantDeny(fmt.Sprintf(uncheckedFmt, "vault locked")) {
+		if code != 0 || errs != "" || out != wantDeny(uncheckedLocked) {
 			t.Fatalf("%s locked: code=%d out=%q err=%q", host, code, out, errs)
 		}
 		noFixtures(t, "deny", out+errs)

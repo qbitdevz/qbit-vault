@@ -399,3 +399,21 @@ func TestSkillCoversSSHListAndHostsWithNoDialog(t *testing.T) {
 		}
 	}
 }
+
+// S5 of odd/tasks/agent-guidance.md: the skill looks before it asks. It calls
+// secret_list before every secret_request, matches a credential by its
+// description and not only by its name, and never reads a locked vault as a
+// missing credential.
+func TestSkillLooksBeforeItAsks(t *testing.T) {
+	s := string(skill.Content)
+	for _, want := range []string{
+		"Call `secret_list` before every `secret_request`, even when you think the name is new",
+		"Match the credential by what it is, not only by its name",
+		"a locked vault never means a credential is missing",
+		"ask the user in the chat which one to use, or whether it is new and global or this project's",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("skill does not say %q", want)
+		}
+	}
+}

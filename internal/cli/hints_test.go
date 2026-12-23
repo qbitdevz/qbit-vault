@@ -22,7 +22,7 @@ const (
 	hintNoGrant       = "Call secret_request for this name to ask the user for a grant, then retry once."
 	hintGrantNotApply = "A grant exists but does not apply here; call secret_request to ask the user for a new one."
 	hintUnknown       = "Call secret_list to see the stored names; if it is missing, call secret_request with fields to ask the user to store it."
-	hintLocked        = "A QBit Vault tool call such as secret_list opens the unlock dialog; call it again once the user has unlocked."
+	hintLocked        = "Call secret_list now: it opens the unlock dialog for the user. Do not stop and do not ask the user to unlock; call this tool again once the vault is open."
 	hintNoDialog      = "No unlock dialog could be shown; ask the user to run 'qbit-vault unlock' in their terminal, then retry."
 )
 
