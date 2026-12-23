@@ -42,6 +42,8 @@ credentials (Cloudflare, Dokploy) it asks for them again under another name or l
 | T3 | `secret_list` names in other projects | S4 | worker | 2, 3 (threat model, contract field) | 7b1a9de |
 | T4 | Pick stored or new in the request dialog; move to global | S3 | worker | 1, 2 (moves a record) | |
 | T2b | A hook whose 150 s budget ends the dialog starts the 60 s cooldown like a timed-out dialog | S2 | worker | 2 | b431450 |
+| T2c | Native review correction of T2: only a registration with `--unlock` opens the dialog | S2 | worker | 2, 5 | |
+| T4b | Picks move all or nothing; no impossible candidate; refusal name | S3 | worker | 1, 2 | |
 | T5 | Leak battery, CONTRACT/THREAT_MODEL/CLI docs, changelog | S1-S5 | inline | none | |
 
 ## Log
@@ -74,3 +76,9 @@ credentials (Cloudflare, Dokploy) it asks for them again under another name or l
   (internal/cli/unlockcooldown.go, the real file of the surface named cooldown.go) starts the cooldown when the budget
   ended the dialog. T5 docs 502fae8 (THREAT_MODEL L54, L55, R28; skill; changelog; Pi README). Slice: the branch is
   past 400 changed lines; publish as chained PRs (T1; T2+T2b; T3; T4; docs), user decides push/PR.
+- L6. 2026-12-23. Independent verify: T2 S2 met, T3 S4 met (no blockers). Native review: T2b approved, T3 approved
+  (13 non-blocking findings), T2 correction_required R4-hook-dialog-vs-old-host-timeout (CRITICAL): with a new binary
+  and an old 30 s registration, a hook waiting for the dialog is killed by the host and fails open → T2c (plan 180
+  correction lines). T4 9ab3f0b verify: S3 partial, blocker: two other-project picks are not all-or-nothing (4a/4b/4c)
+  → T4b. Docs 6dcaa8d (skill `use`, THREAT_MODEL L56, L18). The whole branch exceeds the review budget
+  (lens_context_budget_exceeded): review per commit in detached worktrees.
