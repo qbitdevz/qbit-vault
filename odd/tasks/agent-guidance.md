@@ -45,7 +45,7 @@ credentials (Cloudflare, Dokploy) it asks for them again under another name or l
 | T2c | Native review correction of T2: only a registration with `--unlock` opens the dialog | S2 | worker | 2, 5 | 644fdd7 (ec46467) |
 | T4b | Picks move all or nothing; no impossible candidate; refusal name | S3 | worker | 1, 2 | 7a5c717 |
 | T4c | Every pick check inside the one write; grants computed first, vault restored if they cannot be saved | S3 | worker | 1, 4 | 2e79e7f |
-| T4d | Save the grants from a private copy; regression tests; honest post-write failure text | S3 | worker | 1 | |
+| T4d | Save the grants from a private copy; regression tests; honest post-write failure text | S3 | worker | 1 | fef4cbf |
 | T5 | Leak battery, CONTRACT/THREAT_MODEL/CLI docs, changelog | S1-S5 | inline | none | |
 
 ## Log
@@ -96,3 +96,7 @@ credentials (Cloudflare, Dokploy) it asks for them again under another name or l
   audit from write ids, push only on change, alias = same name). T4c native review approved (WARNING
   R3-grants-body-alias-zeroed: `defer clear(gb)` before saving `pending` → T4d) and independent verify S3 met; open:
   an environment fault after the write leaves the move without a grant (documented in T4d, THREAT_MODEL L56).
+- L9. 2026-12-23. T4d fef4cbf: `pending = bytes.Clone(out)` (RED: an in-place GrantsEditor saved the grants as zero
+  bytes), verifier probes + reverse alias order pinned, CONTRACT.md honest about faults after the write. Native review
+  approved (non-blocking: the post-write fault path has no automated test; the verifier reproduced it by hand).
+  Skill: check `secret_list` after an `internal` request refusal.

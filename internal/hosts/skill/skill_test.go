@@ -460,3 +460,11 @@ func TestSkillExplainsTheMoveRefusals(t *testing.T) {
 		}
 	}
 }
+
+// S3 of odd/tasks/agent-guidance.md (T4d): an internal refusal after a request
+// may come after the write, so the skill checks secret_list before asking again.
+func TestSkillChecksTheListAfterAnInternalRequestRefusal(t *testing.T) {
+	if !strings.Contains(string(skill.Content), "An `internal` refusal of a `secret_request` may come after the vault was written: call `secret_list` before asking again") {
+		t.Error("skill does not say to check secret_list after an internal request refusal")
+	}
+}
