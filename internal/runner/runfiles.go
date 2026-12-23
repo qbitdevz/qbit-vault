@@ -22,6 +22,34 @@ const MaxFiles = 8
 // directories of commands that use secret files.
 const RunSubdir = "run"
 
+// IsRunDirName reports whether name has the shape of a private run directory
+// under <home>/run: 32 lowercase hex digits (newRunDir).
+func IsRunDirName(name string) bool {
+	if len(name) != 32 {
+		return false
+	}
+	_, err := hex.DecodeString(name)
+	return err == nil && strings.ToLower(name) == name
+}
+
+// IsRunFileName reports whether name has the shape of an entry inside a
+// private run directory: a secret file named by its counter (writeFiles), or
+// the SSH agent socket.
+func IsRunFileName(name string) bool {
+	if name == sshAgentSocket {
+		return true
+	}
+	if name == "" {
+		return false
+	}
+	for _, c := range name {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
+}
+
 // Typed failures of the file injection. None contains a path or a value.
 var (
 	ErrTooManyFiles = errors.New("runner: too many secret files")

@@ -2,9 +2,11 @@ package keychain
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -43,6 +45,25 @@ var gateWaiting atomic.Int32
 func DialogGateWaiting() int { return int(gateWaiting.Load()) }
 
 func unlockLockName(vaultID string) string { return vaultID + ".unlocking" }
+
+// IsRunEntry reports whether name has the shape of a file this package keeps
+// in <home>/run: the unlock lock, the cancel marker or the unlock outcome of a
+// vault id, or the temp file of an atomic write of one of them. It reads
+// nothing; `uninstall --purge` uses it to tell these files from a user's own.
+func IsRunEntry(name string) bool {
+	base := name
+	if b, tmp, ok := strings.Cut(name, ".tmp."); ok {
+		if _, err := hex.DecodeString(tmp); err != nil || tmp == "" {
+			return false
+		}
+		base = b
+	}
+	id, _, ok := strings.Cut(base, ".")
+	if !ok || checkID(id) != nil {
+		return false
+	}
+	return base == unlockLockName(id) || base == cooldownName(id) || base == outcomeName(id)
+}
 
 // gate is the right to show the unlock dialog of one vault home.
 type gate struct {
