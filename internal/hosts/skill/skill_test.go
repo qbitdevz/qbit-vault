@@ -432,3 +432,17 @@ func TestSkillCoversHookUnlockAndOtherProjects(t *testing.T) {
 		}
 	}
 }
+
+// S3 of odd/tasks/agent-guidance.md: the skill reads `use` as the stored name
+// the user picked and uses it instead of the name it asked for.
+func TestSkillUsesThePickedStoredName(t *testing.T) {
+	s := string(skill.Content)
+	for _, want := range []string{
+		"the dialog first asks the user to pick a stored one or say it is new",
+		"When the result has `use`, that is the stored name the user picked: use it",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("skill does not say %q", want)
+		}
+	}
+}
