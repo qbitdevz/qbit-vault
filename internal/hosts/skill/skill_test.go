@@ -446,3 +446,25 @@ func TestSkillUsesThePickedStoredName(t *testing.T) {
 		}
 	}
 }
+
+// S3 of odd/tasks/agent-guidance.md (T4b): a move that cannot happen or a name
+// asked twice changes nothing, and the skill says so in the internal row.
+func TestSkillExplainsTheMoveRefusals(t *testing.T) {
+	s := string(skill.Content)
+	for _, want := range []string{
+		"NAME is asked twice in this request; nothing was moved or stored",
+		"tell the user why and ask again once, asking for each name once",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("skill does not say %q", want)
+		}
+	}
+}
+
+// S3 of odd/tasks/agent-guidance.md (T4d): an internal refusal after a request
+// may come after the write, so the skill checks secret_list before asking again.
+func TestSkillChecksTheListAfterAnInternalRequestRefusal(t *testing.T) {
+	if !strings.Contains(string(skill.Content), "An `internal` refusal of a `secret_request` may come after the vault was written: call `secret_list` before asking again") {
+		t.Error("skill does not say to check secret_list after an internal request refusal")
+	}
+}

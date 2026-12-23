@@ -98,6 +98,14 @@ func (e ExistsError) Is(target error) bool { return target == ErrExists }
 // exists in layer (it was stored since the caller looked) nothing is written
 // and the error is ErrExists.
 func (v *Vault) PutMissing(layer Layer, names []string, recs map[string]Record) error {
+	if err := checkPutMissing(layer, names, recs); err != nil {
+		return err
+	}
+	return v.mutate(func(b *body) error { return putMissingIn(b, layer, names, recs) })
+}
+
+// checkPutMissing is the validation of PutMissing, before the vault is opened.
+func checkPutMissing(layer Layer, names []string, recs map[string]Record) error {
 	if len(names) == 0 || len(names) != len(recs) {
 		return errors.New("vault: names and records do not match")
 	}
@@ -109,24 +117,25 @@ func (v *Vault) PutMissing(layer Layer, names []string, recs map[string]Record) 
 			return errors.New("vault: names and records do not match")
 		}
 	}
-	if err := checkLayer(layer); err != nil {
+	return checkLayer(layer)
+}
+
+// putMissingIn is what PutMissing writes into a body: nothing at all when a
+// name is taken in layer.
+func putMissingIn(b *body, layer Layer, names []string, recs map[string]Record) error {
+	if err := b.writable(layer); err != nil {
 		return err
 	}
-	return v.mutate(func(b *body) error {
-		if err := b.writable(layer); err != nil {
+	secrets := b.secrets(layer, true)
+	for _, n := range names {
+		if nameTakenIn(secrets, n) {
+			return ExistsError{Name: n}
+		}
+	}
+	for _, n := range names {
+		if err := putIn(secrets, n, recs[n], false); err != nil {
 			return err
 		}
-		secrets := b.secrets(layer, true)
-		for _, n := range names {
-			if nameTakenIn(secrets, n) {
-				return ExistsError{Name: n}
-			}
-		}
-		for _, n := range names {
-			if err := putIn(secrets, n, recs[n], false); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	}
+	return nil
 }

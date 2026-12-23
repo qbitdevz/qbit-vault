@@ -438,39 +438,55 @@ func (b *cliBackend) Request(ctx context.Context, e broker.Envelope, r broker.Re
 	scope := scopes[i]
 
 	// The entries of other projects the user picked move now, the request being
-	// confirmed: nothing moved if the user cancelled or denied above.
-	if err := g.movePicked(s, e.Cwd, fields); err != nil {
-		return broker.RequestResponse{}, err
+	// confirmed (nothing moved if the user cancelled or denied above), together
+	// with the storing of the new values: one write, so all or nothing.
+	names := namesOf(fresh)
+	recs := make(map[string]vault.Record, len(fresh))
+	for _, a := range fresh {
+		recs[a.f.Name] = vault.Record{Value: secret.New(a.f.Name, a.value), Kind: a.kind, Description: a.f.Description}
 	}
-
+	moves := moveItems(fields)
+	wrote := len(moves) > 0 || len(fresh) > 0
+	here := vault.Layer{}
+	if inProject {
+		here = proj
+	}
+	var (
+		res  vault.GrantsResult
+		werr error
+	)
+	if wrote {
+		res, werr = s.v.MoveManyAndPut(here, moves, vault.Global(), layer, names, recs, newGrantsEditor())
+	}
+	for _, rec := range recs {
+		rec.Value.Wipe()
+	}
+	var (
+		mverr  vault.MoveError
+		exists vault.ExistsError
+	)
+	switch {
+	case errors.As(werr, &mverr):
+		return broker.RequestResponse{}, moveRefusal(mverr.Name, mverr.Err)
+	case errors.As(werr, &exists):
+		// A `set` stored it while the user was answering: it wins.
+		return broker.RequestResponse{}, refusal.New(refusal.Internal, "").
+			WithMessage(exists.Name + " changed while it was being asked; ask again").WithRetryable(true)
+	case werr != nil:
+		return broker.RequestResponse{}, asRefusal(mapErr(werr, ""))
+	}
+	// The write is done: what follows cannot fail. Its records come first, and
+	// the ids the grants bind to came out of the write itself, so nothing
+	// resolves again.
+	g.movedPicked(fields, res.IDs)
 	if len(fresh) > 0 {
-		names := namesOf(fresh)
-		recs := make(map[string]vault.Record, len(fresh))
 		for _, a := range fresh {
-			recs[a.f.Name] = vault.Record{Value: secret.New(a.f.Name, a.value), Kind: a.kind, Description: a.f.Description}
-		}
-		err := s.v.PutMissing(layer, names, recs)
-		for _, rec := range recs {
-			rec.Value.Wipe()
-		}
-		var exists vault.ExistsError
-		if errors.As(err, &exists) {
-			// A `set` stored it while the user was answering: it wins.
-			return broker.RequestResponse{}, refusal.New(refusal.Internal, "").
-				WithMessage(exists.Name + " changed while it was being asked; ask again").WithRetryable(true)
-		}
-		if err != nil {
-			return broker.RequestResponse{}, asRefusal(mapErr(err, ""))
-		}
-		for _, a := range fresh {
-			rec, _, err := s.v.Resolve(a.f.Name, e.Cwd)
-			if err != nil {
-				return broker.RequestResponse{}, asRefusal(mapErr(err, a.f.Name))
-			}
-			rec.Value.Wipe()
-			a.recordID, a.recordName = rec.ID, rec.Name
+			a.recordID, a.recordName = res.IDs[a.f.Name], a.f.Name
 		}
 		g.record(io.Discard, audit.Record{Event: audit.EventCapture, Names: names, Layer: auditLayer(layer), By: "agent", Reason: r.Reason})
+	}
+	if wrote {
+		g.pushAfter(context.Background(), stderrOf(g), s)
 	}
 
 	out := broker.RequestResponse{OK: true}

@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"context"
 	"errors"
 	"io"
 	"strings"
@@ -24,6 +23,9 @@ import (
 // hintMoveRefused is the hint of a refused pick: fixed text, no name.
 const hintMoveRefused = "Nothing was moved or stored. Tell the user why; they can rename or remove the global secret, or accept the origin of the paused project, and you can ask again."
 
+// hintPickTwice is the hint of a request that asks one name twice.
+const hintPickTwice = "Nothing was moved or stored. Ask for each name once, and ask again."
+
 // maxPickDescription is how many characters of a stored description the pick
 // question shows.
 const maxPickDescription = 120
@@ -37,6 +39,7 @@ const maxPickDescription = 120
 func (g *globals) pickStored(ask prompt.Backend, loc i18n.Locale, e broker.Envelope, r broker.RequestRequest, v *vault.Vault, fresh []*asked, set similarSet) ([]*asked, error) {
 	requester := prompt.RequesterIn(loc, hostOf(e.Session), "")
 	var rest []*asked
+	moving := map[string]bool{} // the names picked to move to the global layer
 	for _, a := range fresh {
 		cands := set.cands[a.f.Name]
 		if len(cands) == 0 {
@@ -65,6 +68,13 @@ func (g *globals) pickStored(ask prompt.Backend, loc i18n.Locale, e broker.Envel
 		}
 		c := cands[i]
 		if c.other {
+			// The record moves with its aliases: they are its names too.
+			for _, n := range append([]string{c.name}, c.aliases...) {
+				if moving[n] {
+					return nil, pickedTwice(n)
+				}
+				moving[n] = true
+			}
 			err = pickOther(v, e.Cwd, a, c)
 		} else {
 			err = pickVisible(v, e.Cwd, a, c)
@@ -73,7 +83,21 @@ func (g *globals) pickStored(ask prompt.Backend, loc i18n.Locale, e broker.Envel
 			return nil, err
 		}
 	}
+	// A new name that a pick moves would be stored where the moved record goes.
+	for _, a := range rest {
+		if moving[a.f.Name] {
+			return nil, pickedTwice(a.f.Name)
+		}
+	}
 	return rest, nil
+}
+
+// pickedTwice is the refusal of a request in which two fields end up with one
+// name: two picks of a name (the same record, or two projects' records of it),
+// or a new name that another field picked. Nothing has changed, and the check
+// is made before any value is asked.
+func pickedTwice(name string) error {
+	return refusal.New(refusal.Internal, name).WithMessage(name + " is asked twice in this request; nothing was moved or stored").WithHint(hintPickTwice)
 }
 
 // chooseOne is ask.Choose that gives up when the client ended the call.
@@ -116,20 +140,30 @@ func pickVisible(v *vault.Vault, cwd string, a *asked, c candidate) error {
 	return nil
 }
 
+// moveBlocked reports why name of the project layer from cannot move to the
+// global layer for cwd, or nil: the checks of Move (a missing record, a paused
+// layer, a name or alias of the global layer), and a name this directory
+// already resolves (the moved record would be hidden behind it).
+func moveBlocked(v *vault.Vault, cwd, name string, from vault.Layer) error {
+	if err := v.MoveCheck(name, from, vault.Global()); err != nil {
+		return err
+	}
+	if rec, l, err := v.Resolve(name, cwd); err == nil {
+		rec.Value.Wipe()
+		return vault.ExistsError{Name: name, Alias: l.Project}
+	}
+	return nil
+}
+
 // pickOther makes a the request for the stored name c of another project, which
 // will be moved to the global layer when the request is confirmed. It refuses,
-// before anything is asked or written, a move that cannot happen: the same
-// checks as Move, and a name this directory already resolves (the moved record
-// would be hidden behind it).
+// before anything is asked or written, a move that cannot happen (moveBlocked);
+// the dialog does not offer such an entry, so this is a race.
 func pickOther(v *vault.Vault, cwd string, a *asked, c candidate) error {
-	global := vault.Global()
-	if err := v.MoveCheck(c.name, c.layer, global); err != nil {
+	if err := moveBlocked(v, cwd, c.name, c.layer); err != nil {
 		return moveRefusal(c.name, err)
 	}
-	if rec, l, err := v.Resolve(c.name, cwd); err == nil {
-		rec.Value.Wipe()
-		return moveRefusal(c.name, vault.ExistsError{Name: c.name, Alias: l.Project})
-	}
+	global := vault.Global()
 	from := c.layer
 	a.exists, a.layer, a.sensitive = true, global, c.sensitive
 	a.recordName, a.binaries, a.picked = c.name, c.binaries, c.name
@@ -141,7 +175,7 @@ func pickOther(v *vault.Vault, cwd string, a *asked, c candidate) error {
 // moveRefusal is the refusal of a move to the global layer that cannot happen.
 // The message names the secret only: not the other project, a path or a value.
 func moveRefusal(name string, err error) error {
-	r := refusal.New(refusal.Internal, "").WithHint(hintMoveRefused)
+	r := refusal.New(refusal.Internal, name).WithHint(hintMoveRefused)
 	var exists vault.ExistsError
 	switch {
 	case errors.Is(err, vault.ErrPaused):
@@ -156,33 +190,29 @@ func moveRefusal(name string, err error) error {
 	return asRefusal(mapErr(err, name))
 }
 
-// movePicked moves, in one locked write each, the entries of other projects the
-// user picked to the global layer, now that the whole request is confirmed, and
-// audits each as the user's move through this dialog. It never overwrites. It
-// then reads the moved record's id, which the grant binds to. Nothing is moved
-// when a check fails; a failure after an earlier move leaves that move done
-// (audited and reported by its record).
-func (g *globals) movePicked(s *session, cwd string, fields []*asked) error {
+// moveItems are the entries of other projects the user picked, to move to the
+// global layer once the whole request is confirmed.
+func moveItems(fields []*asked) []vault.MoveItem {
+	var out []vault.MoveItem
+	for _, a := range fields {
+		if a.moveFrom != nil {
+			out = append(out, vault.MoveItem{Name: a.picked, From: *a.moveFrom})
+		}
+	}
+	return out
+}
+
+// movedPicked is what follows the one write that moved the picked entries: it
+// audits each as the user's move through this dialog and takes the moved
+// record's id from the write (ids), which the grant binds to.
+func (g *globals) movedPicked(fields []*asked, ids map[string]string) {
+	global := vault.Global()
 	for _, a := range fields {
 		if a.moveFrom == nil {
 			continue
 		}
-		global := vault.Global()
-		if _, err := s.v.MoveWithGrants(a.picked, *a.moveFrom, global, false, newGrantsEditor()); err != nil {
-			return moveRefusal(a.picked, err)
-		}
 		g.record(io.Discard, audit.Record{Event: audit.EventMv, Names: []string{a.picked}, Layer: auditLayer(global),
 			Detail: layerName(*a.moveFrom) + "->" + layerName(global) + "; via request dialog"})
-		g.pushAfter(context.Background(), stderrOf(g), s)
-		rec, l, err := s.v.Resolve(a.picked, cwd)
-		if err != nil {
-			return asRefusal(mapErr(err, a.picked))
-		}
-		rec.Value.Wipe()
-		if l.Project {
-			return moveRefusal(a.picked, vault.ExistsError{Name: a.picked, Alias: true})
-		}
-		a.recordID, a.moveFrom = rec.ID, nil
+		a.recordID, a.moveFrom = ids[a.picked], nil
 	}
-	return nil
 }

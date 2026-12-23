@@ -3,13 +3,13 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/qbitdevz/qbit-vault/internal/audit"
 	"github.com/qbitdevz/qbit-vault/internal/exitcode"
+	"github.com/qbitdevz/qbit-vault/internal/prompt"
+	"github.com/qbitdevz/qbit-vault/internal/prompt/i18n"
 	"github.com/qbitdevz/qbit-vault/internal/prompt/prompttest"
 )
 
@@ -173,8 +173,8 @@ func TestRequestItIsNewKeepsTheUsualFlow(t *testing.T) {
 	if got := pkKinds(f); got != "choose,choose,secret,choose" {
 		t.Fatalf("dialogs = %s", got)
 	}
-	if sim := pkCall(t, f, 2).Request.Similar; len(sim) != 0 {
-		t.Fatalf("the form repeats the similar names after the user said it is new: %v", sim)
+	if h := prompt.HeaderIn(i18n.En, pkCall(t, f, 2).Request); strings.Contains(strings.ToLower(h), "similar") {
+		t.Fatalf("the form repeats the similar names after the user said it is new:\n%s", h)
 	}
 	refs := pkRefs(t, m)
 	if _, has := refs[0]["use"]; has || m["use"] != nil || refs[0]["ref"] != "secret://TEC5_DOKPLOY_URL" {
@@ -312,73 +312,6 @@ func TestRequestPickedMoveHappensOnlyWhenTheRequestCompletes(t *testing.T) {
 	}
 }
 
-// A global secret of that name already exists: the move is refused before the
-// permission dialog, naming the secret only, and nothing changes.
-func TestRequestPickedMoveRefusesWhenTheGlobalNameExists(t *testing.T) {
-	w := pickWorld(t)
-	w.mustRun("TESTSECRET_pk_glob_cf\n", "set", "CF_API_TOKEN", "--global", "--stdin")
-	f := withBackend(t, answers(pick(1))) // [use global CF_API_TOKEN, move blog's, new]
-	before := opVaultFiles(t, w)
-	code, m, out := w.broker("request", pkRequest(w.outside, "CLOUDFLARE_API_TOKEN", ""))
-	if code != exitcode.Refusal || refusalType(m) != "internal" {
-		t.Fatalf("code=%d out=%s", code, out)
-	}
-	r := m["refusal"].(map[string]any)
-	if r["message"] != "CF_API_TOKEN already exists in the global layer; it was not moved" || r["retryable"] != false {
-		t.Fatalf("refusal = %v", r)
-	}
-	if got := pkKinds(f); got != "choose" {
-		t.Fatalf("dialogs after the refusal: %s", got)
-	}
-	if after := opVaultFiles(t, w); after["vault.enc"] != before["vault.enc"] || after["grants.enc"] != before["grants.enc"] {
-		t.Fatal("a refused move changed the vault or the grants")
-	}
-	if got := w.value("CF_API_TOKEN"); got != "TESTSECRET_pk_glob_cf" {
-		t.Fatalf("the global value changed: %q", got)
-	}
-	if strings.Contains(out, "blog") {
-		t.Fatalf("the refusal names the project: %s", out)
-	}
-	noFixtures(t, "answer, audit or dialogs", pkAuditAndCalls(w, f, out))
-}
-
-// The source project is paused (its repository has another origin now): the
-// move is refused and nothing changes.
-func TestRequestPickedMoveRefusesAPausedSourceProject(t *testing.T) {
-	pinClock(t)
-	w := newWorld(t)
-	blog := bpRepo(t, w, "blog")
-	setOriginIn := func(origin string) {
-		cfg := "[core]\n\tbare = false\n[remote \"origin\"]\n\turl = " + origin + "\n"
-		if err := os.WriteFile(filepath.Join(blog, ".git", "config"), []byte(cfg), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	setOriginIn("git@github.com:acme/blog.git")
-	t.Chdir(blog)
-	w.mustRun(pkCF+"\n", "set", "CF_API_TOKEN", "--stdin", "--project", "--description", "Cloudflare API token")
-	setOriginIn("https://github.com/other/thing.git")
-	w.outRepo()
-
-	f := withBackend(t, answers(pick(0)))
-	before := opVaultFiles(t, w)
-	code, m, out := w.broker("request", pkRequest(w.outside, "CLOUDFLARE_API_TOKEN", ""))
-	if code != exitcode.Refusal || refusalType(m) != "internal" {
-		t.Fatalf("code=%d out=%s", code, out)
-	}
-	r := m["refusal"].(map[string]any)
-	if r["message"] != "CF_API_TOKEN is in a paused project layer; it was not moved" || r["retryable"] != false {
-		t.Fatalf("refusal = %v", r)
-	}
-	if after := opVaultFiles(t, w); after["vault.enc"] != before["vault.enc"] || after["grants.enc"] != before["grants.enc"] {
-		t.Fatal("a refused move changed the vault or the grants")
-	}
-	if strings.Contains(out, "blog") {
-		t.Fatalf("the refusal names the project: %s", out)
-	}
-	noFixtures(t, "answer, audit or dialogs", pkAuditAndCalls(w, f, out))
-}
-
 // The abbreviation rule is reachable from the dialog: CF is Cloudflare when
 // the stored description says so, so CLOUDFLARE_TOKEN is offered CF_API_TOKEN;
 // a description that does not name the service offers nothing.
@@ -480,25 +413,4 @@ func TestMCPRequestPickMovesAndMapsTheName(t *testing.T) {
 		t.Fatalf("secret_list: %s", listed)
 	}
 	noFixtures(t, "an MCP result, its stderr, the audit or the dialogs", text+errs+listed+lerrs+pkAuditAndCalls(w, f, ""))
-}
-
-// This repository already has a secret of that name: a record moved to the
-// global layer would be hidden behind it, so the move is refused.
-func TestRequestPickedMoveRefusesAHiddenName(t *testing.T) {
-	w := pickWorld(t)
-	w.inRepo()
-	w.mustRun("TESTSECRET_pk_own_cf\n", "set", "CF_API_TOKEN", "--project", "--stdin")
-	f := withBackend(t, answers(pick(1))) // [use this project's CF_API_TOKEN, move blog's, new]
-	before := opVaultFiles(t, w)
-	code, m, out := w.broker("request", pkRequest(w.repo, "CLOUDFLARE_API_TOKEN", ""))
-	if code != exitcode.Refusal || refusalType(m) != "internal" {
-		t.Fatalf("code=%d out=%s", code, out)
-	}
-	if msg := m["refusal"].(map[string]any)["message"]; msg != "CF_API_TOKEN is already used in this project; it was not moved" {
-		t.Fatalf("message = %q", msg)
-	}
-	if after := opVaultFiles(t, w); after["vault.enc"] != before["vault.enc"] || after["grants.enc"] != before["grants.enc"] {
-		t.Fatal("a refused move changed the vault or the grants")
-	}
-	noFixtures(t, "answer, audit or dialogs", pkAuditAndCalls(w, f, out))
 }

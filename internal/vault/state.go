@@ -230,6 +230,28 @@ func (s *store) savePair(vaultBytes, stateBytes []byte) error {
 	return pruneBackups(filepath.Join(s.home, "backups"), s.keep)
 }
 
+// readPair is the bytes of vault.enc and state.json as they are now (nil for
+// one that cannot be read), the pre-image restorePair puts back.
+func (s *store) readPair() (vaultBytes, stateBytes []byte) {
+	vaultBytes, _ = os.ReadFile(filepath.Join(s.home, vaultFile))
+	stateBytes, _ = os.ReadFile(filepath.Join(s.home, stateFile))
+	return vaultBytes, stateBytes
+}
+
+// restorePair puts back the files readPair read, state.json first: a crash
+// between the two leaves a vault ahead of its counter, which load accepts,
+// never one behind it. It has no snapshot of its own: the write it undoes made
+// one of the same pair. Without a pre-image it fails and changes nothing.
+func (s *store) restorePair(vaultBytes, stateBytes []byte) error {
+	if vaultBytes == nil || stateBytes == nil {
+		return errors.New("vault: no pre-image to restore")
+	}
+	if err := replaceFile(s.home, stateFile, stateBytes); err != nil {
+		return err
+	}
+	return replaceFile(s.home, vaultFile, vaultBytes)
+}
+
 // save encrypts plaintext as the next write: it bumps the counter, writes
 // vault.enc, then state.json. The caller keeps ownership of plaintext.
 func (s *store) save(plaintext []byte) error {

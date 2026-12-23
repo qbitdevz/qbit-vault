@@ -42,8 +42,10 @@ credentials (Cloudflare, Dokploy) it asks for them again under another name or l
 | T3 | `secret_list` names in other projects | S4 | worker | 2, 3 (threat model, contract field) | 7b1a9de |
 | T4 | Pick stored or new in the request dialog; move to global | S3 | worker | 1, 2 (moves a record) | |
 | T2b | A hook whose 150 s budget ends the dialog starts the 60 s cooldown like a timed-out dialog | S2 | worker | 2 | b431450 |
-| T2c | Native review correction of T2: only a registration with `--unlock` opens the dialog | S2 | worker | 2, 5 | |
-| T4b | Picks move all or nothing; no impossible candidate; refusal name | S3 | worker | 1, 2 | |
+| T2c | Native review correction of T2: only a registration with `--unlock` opens the dialog | S2 | worker | 2, 5 | 644fdd7 (ec46467) |
+| T4b | Picks move all or nothing; no impossible candidate; refusal name | S3 | worker | 1, 2 | 7a5c717 |
+| T4c | Every pick check inside the one write; grants computed first, vault restored if they cannot be saved | S3 | worker | 1, 4 | 2e79e7f |
+| T4d | Save the grants from a private copy; regression tests; honest post-write failure text | S3 | worker | 1 | fef4cbf |
 | T5 | Leak battery, CONTRACT/THREAT_MODEL/CLI docs, changelog | S1-S5 | inline | none | |
 
 ## Log
@@ -82,3 +84,19 @@ credentials (Cloudflare, Dokploy) it asks for them again under another name or l
   correction lines). T4 9ab3f0b verify: S3 partial, blocker: two other-project picks are not all-or-nothing (4a/4b/4c)
   → T4b. Docs 6dcaa8d (skill `use`, THREAT_MODEL L56, L18). The whole branch exceeds the review budget
   (lens_context_budget_exceeded): review per commit in detached worktrees.
+- L7. 2026-12-23. T2c ec46467 (174 correction lines of 180) in the review worktree; native review of T2 approved
+  after the targeted validator (non-blocking R3-001 old-timeout skew, now covered by `--unlock`; R3-002 user-prompt
+  with `--unlock` asks on every prompt while locked: by design, the user is at the keyboard, a cancel gives 60 s;
+  R3-003 Pi test checks only the constant). Cherry-picked as 644fdd7; cli/hook/hosts green. T4b 7a5c717:
+  `Vault.MoveManyAndPut` one locked write for all moves and new values, duplicate names refused at pick time,
+  impossible candidates not offered, refusal `name` set, dead similar-names form line removed.
+- L8. 2026-12-23. Native review T4 (9ab3f0b) and T4b (7a5c717) approved separately (together over budget). Re-verify
+  of T4b: S3 partial, blocker: a project secret of the picked name set while the permission question is open still
+  moved both records → T4c 2e79e7f (checks inside MoveManyAndPut, paused cwd, grants prepared then restorePair,
+  audit from write ids, push only on change, alias = same name). T4c native review approved (WARNING
+  R3-grants-body-alias-zeroed: `defer clear(gb)` before saving `pending` → T4d) and independent verify S3 met; open:
+  an environment fault after the write leaves the move without a grant (documented in T4d, THREAT_MODEL L56).
+- L9. 2026-12-23. T4d fef4cbf: `pending = bytes.Clone(out)` (RED: an in-place GrantsEditor saved the grants as zero
+  bytes), verifier probes + reverse alias order pinned, CONTRACT.md honest about faults after the write. Native review
+  approved (non-blocking: the post-write fault path has no automated test; the verifier reproduced it by hand).
+  Skill: check `secret_list` after an `internal` request refusal.
