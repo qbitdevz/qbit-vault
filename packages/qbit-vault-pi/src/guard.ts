@@ -40,7 +40,7 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 
 /** Runs one hook and reduces what happened to pass, the parsed answer, or a failure with a fixed reason. */
 async function check(sub: string, event: unknown, ctx: ExtensionContext, timeoutMs: number): Promise<Verdict> {
-	const result = await run(["hook", sub, "--host", "pi"], {
+	const result = await run(["hook", sub, "--host", "pi", "--unlock"], {
 		stdin: JSON.stringify(event),
 		timeoutMs,
 		cwd: ctx.cwd,

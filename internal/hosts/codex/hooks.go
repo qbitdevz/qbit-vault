@@ -119,7 +119,7 @@ func hookEdits(exe string) ([]filemerge.JSONEdit, error) {
 	var edits []filemerge.JSONEdit
 	for _, d := range defs {
 		marker := "qbit-vault hook " + d.sub
-		args := " hook " + d.sub + " --host codex"
+		args := " hook " + d.sub + " --host codex --unlock"
 		edits = append(edits, filemerge.JSONEdit{
 			Path:   []string{"hooks", d.event},
 			Marker: marker,

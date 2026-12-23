@@ -44,32 +44,32 @@ func hookCases() []hookCase {
 	}
 	denied := func(*testing.T) string { return wantDeny(fmt.Sprintf(wantWriteOne, "A")) }
 	return []hookCase{
-		{"post-bash claude", []string{"hook", "post-bash"},
+		{"post-bash claude", []string{"hook", "post-bash", "--unlock"},
 			func(t *testing.T) string { return postBashEvent(t, "k="+fxAgentValue) },
 			func(t *testing.T) string { return postBashWant(t, "k=[REDACTED:A]", 1) },
 			func(*testing.T) string { return wantWithheldMsg(withheldLocked) }, "Claude Code"},
-		{"post-bash pi", []string{"hook", "post-bash", "--host", "pi"},
+		{"post-bash pi", []string{"hook", "post-bash", "--host", "pi", "--unlock"},
 			func(t *testing.T) string { return postBashEvent(t, "k="+fxAgentValue) },
 			func(t *testing.T) string { return postBashWant(t, "k=[REDACTED:A]", 1) },
 			func(*testing.T) string { return wantWithheldMsg(withheldLocked) }, "Pi"},
-		{"post-bash codex", []string{"hook", "post-bash", "--host", "codex"},
+		{"post-bash codex", []string{"hook", "post-bash", "--host", "codex", "--unlock"},
 			func(t *testing.T) string { return postBashEvent(t, "k="+fxAgentValue) },
 			func(*testing.T) string {
 				return `{"decision":"block","reason":"{\"interrupted\":false,\"isImage\":false,\"stderr\":\"\",\"stdout\":\"k=[REDACTED:A]\"}"}` + "\n"
 			},
 			func(*testing.T) string { return wantCodexBlock(withheldLocked) }, "Codex"},
-		{"post-read", []string{"hook", "post-read"}, postRead,
+		{"post-read", []string{"hook", "post-read", "--unlock"}, postRead,
 			func(*testing.T) string {
 				return `{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"qbit-vault redacted 1 occurrence(s) of stored secrets","updatedToolOutput":{"file":{"content":"1\tk=[REDACTED:A]","filePath":"/p/x","numLines":1},"type":"text"}}}` + "\n"
 			},
 			func(*testing.T) string {
 				return `{"hookSpecificOutput":{"hookEventName":"PostToolUse","updatedToolOutput":{"file":{"content":"` + withheldLocked + `","filePath":"","numLines":1},"type":""}}}` + "\n"
 			}, "Claude Code"},
-		{"pre-write", []string{"hook", "pre-write"}, write, denied,
+		{"pre-write", []string{"hook", "pre-write", "--unlock"}, write, denied,
 			func(*testing.T) string { return wantDeny(uncheckedLocked) }, "Claude Code"},
-		{"pre-write codex", []string{"hook", "pre-write", "--host", "codex"}, write, denied,
+		{"pre-write codex", []string{"hook", "pre-write", "--host", "codex", "--unlock"}, write, denied,
 			func(*testing.T) string { return wantDeny(uncheckedLocked) }, "Codex"},
-		{"user-prompt", []string{"hook", "user-prompt"},
+		{"user-prompt", []string{"hook", "user-prompt", "--unlock"},
 			func(*testing.T) string {
 				ev, _ := json.Marshal(map[string]any{"hook_event_name": "UserPromptSubmit", "prompt": "my key is " + fxAgentValue})
 				return string(ev)
@@ -108,11 +108,33 @@ func TestHooksOpenTheUnlockDialogOfALockedVault(t *testing.T) {
 	}
 }
 
+// R4 (native review): only a registration that opts in with --unlock opens the
+// dialog; one written before the hook timeouts grew (no flag, 30 s) keeps the
+// immediate locked answer, so the host never kills a hook that waits on a dialog.
+func TestHooksWithoutUnlockOpenNoDialogAndAnswerAtOnce(t *testing.T) {
+	for _, c := range hookCases() {
+		t.Run(c.name, func(t *testing.T) {
+			var args []string
+			for _, a := range c.args {
+				if a != "--unlock" {
+					args = append(args, a)
+				}
+			}
+			w := lockedWorld(t)
+			f := withBackend(t, answers(val(fxPass)))
+			code, out, errs := w.run(c.ev(t), args...)
+			if code != 0 || errs != "" || out != c.locked(t) || len(f.Calls) != 0 || len(w.auditUnlocks()) != 0 {
+				t.Fatalf("code=%d out=%q\nwant=%q err=%q calls=%+v", code, out, c.locked(t), errs, f.Calls)
+			}
+		})
+	}
+}
+
 // Events with nothing to check still do not ask the vault, so no dialog.
 func TestHooksWithNothingToCheckOpenNoDialog(t *testing.T) {
 	w := lockedWorld(t)
 	f := withBackend(t, answers(val(fxPass)))
-	if code, out, errs := w.run(postBashEvent(t, ""), "hook", "post-bash"); code != 0 || out != "" || errs != "" {
+	if code, out, errs := w.run(postBashEvent(t, ""), "hook", "post-bash", "--unlock"); code != 0 || out != "" || errs != "" {
 		t.Fatalf("post-bash code=%d out=%q err=%q", code, out, errs)
 	}
 	pre := `{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls"}}`
@@ -248,7 +270,7 @@ func TestHookDialogIsBoundedBelowTheHostTimeout(t *testing.T) {
 			return old(g)
 		}
 		env := map[string]string{prompt.EnvTimeout: c.env}
-		w.runEnv(env, postBashEvent(t, "k="+fxAgentValue), "hook", "post-bash")
+		w.runEnv(env, postBashEvent(t, "k="+fxAgentValue), "hook", "post-bash", "--unlock")
 		newPrompt = old
 		if seen != c.want {
 			t.Errorf("PROMPT_TIMEOUT=%q: the dialog backend saw %q, want %q", c.env, seen, c.want)
@@ -272,7 +294,7 @@ func TestHookDialogEndsWithTheBudget(t *testing.T) {
 	var out, errs string
 	go func() {
 		defer close(done)
-		code, out, errs = w.run(postBashEvent(t, "k="+fxAgentValue), "hook", "post-bash")
+		code, out, errs = w.run(postBashEvent(t, "k="+fxAgentValue), "hook", "post-bash", "--unlock")
 	}()
 	ctx, cancelWait := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancelWait()

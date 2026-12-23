@@ -71,8 +71,8 @@ func TestRegistersTheCodexGuards(t *testing.T) {
 	r := newRig(t)
 	r.apply()
 	want := []hookCmd{
-		{"PostToolUse", "Bash", fakeExe + " hook post-bash --host codex", "& '" + fakeExe + "' hook post-bash --host codex", "qbit-vault hook post-bash"},
-		{"PreToolUse", "apply_patch", fakeExe + " hook pre-write --host codex", "& '" + fakeExe + "' hook pre-write --host codex", "qbit-vault hook pre-write"},
+		{"PostToolUse", "Bash", fakeExe + " hook post-bash --host codex --unlock", "& '" + fakeExe + "' hook post-bash --host codex --unlock", "qbit-vault hook post-bash"},
+		{"PreToolUse", "apply_patch", fakeExe + " hook pre-write --host codex --unlock", "& '" + fakeExe + "' hook pre-write --host codex --unlock", "qbit-vault hook pre-write"},
 	}
 	es := readHooks(t, r.read(r.hooksFile()))
 	if len(es) != len(want) {
@@ -167,7 +167,7 @@ func TestCheckFindsMissingAndDriftedHooks(t *testing.T) {
 	}
 	doc := r.read(r.hooksFile())
 	for name, edited := range map[string]string{
-		"flag removed":  strings.Replace(doc, " --host codex", "", 1),
+		"flag removed":  strings.Replace(doc, " --host codex --unlock", "", 1),
 		"matcher moved": strings.Replace(doc, `"apply_patch"`, `"Bash"`, 1),
 		"file emptied":  "{}\n",
 	} {

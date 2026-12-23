@@ -383,7 +383,7 @@ func readHooks(t *testing.T, doc string) []hookEntry {
 func countHook(es []hookEntry, event, matcher, sub string) int {
 	n := 0
 	for _, e := range es {
-		if e.event == event && e.matcher == matcher && len(e.args) == 2 && e.args[0] == "hook" && e.args[1] == sub {
+		if e.event == event && e.matcher == matcher && e.args[0] == "hook" && e.args[1] == sub && (len(e.args) == 2) == (sub == "pre-bash") && (sub == "pre-bash" || e.args[2] == "--unlock") {
 			n++
 		}
 	}

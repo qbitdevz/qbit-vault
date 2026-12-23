@@ -399,7 +399,7 @@ func TestHooksAskThePassphraseExceptPreBash(t *testing.T) {
 	if len(f.Calls) != 0 {
 		t.Fatalf("pre-bash opened a dialog: %+v", f.Calls)
 	}
-	if code, out, errs := w.run(postBashEvent(t, "k=v"), "hook", "post-bash"); code != 0 || out != wantWithheldMsg(withheldLocked) || errs != "" {
+	if code, out, errs := w.run(postBashEvent(t, "k=v"), "hook", "post-bash", "--unlock"); code != 0 || out != wantWithheldMsg(withheldLocked) || errs != "" {
 		t.Fatalf("post-bash code=%d out=%q err=%q", code, out, errs)
 	}
 	if len(f.Calls) != 1 || f.Calls[0].Kind != "passphrase" {

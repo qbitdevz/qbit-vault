@@ -24,7 +24,8 @@ import (
 // cannot be checked. Only post-bash, post-read, pre-write and user-prompt read
 // the vault; a passphrase vault that is locked opens the unlock dialog the tools
 // open (hookUnlockBudget), and a dialog that does not unlock leaves that
-// answer. --host picks the output protocol.
+// answer. --host picks the output protocol. Only --unlock opens that dialog: an
+// older registration (30 s host timeout, no flag) answers at once.
 func newHookCmd(g *globals) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "hook",
@@ -32,8 +33,9 @@ func newHookCmd(g *globals) *cobra.Command {
 		Args:  noArgs,
 		RunE:  func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 	}
-	add := func(use, short string, run func(in io.Reader, out, errOut io.Writer) int) {
-		cmd.AddCommand(&cobra.Command{
+	var unlock bool
+	add := func(use, short string, hasFlag bool, run func(in io.Reader, out, errOut io.Writer) int) {
+		c := &cobra.Command{
 			Use:   use,
 			Short: short,
 			Args:  noArgs,
@@ -43,9 +45,13 @@ func newHookCmd(g *globals) *cobra.Command {
 				}
 				return nil
 			},
-		})
+		}
+		if hasFlag {
+			c.Flags().BoolVar(&unlock, "unlock", false, "open the unlock dialog of a locked vault")
+		}
+		cmd.AddCommand(c)
 	}
-	add("pre-bash", "PreToolUse on Bash/PowerShell: refuse user-only qbit-vault commands", hook.RunPreBash)
+	add("pre-bash", "PreToolUse on Bash/PowerShell: refuse user-only qbit-vault commands", false, hook.RunPreBash)
 	addHost := func(use, short string, run func(in io.Reader, out, errOut io.Writer, host hook.Host) int) {
 		var host string
 		c := &cobra.Command{
@@ -64,23 +70,24 @@ func newHookCmd(g *globals) *cobra.Command {
 			},
 		}
 		c.Flags().StringVar(&host, "host", "claude", "output protocol: claude, codex or pi")
+		c.Flags().BoolVar(&unlock, "unlock", false, "open the unlock dialog of a locked vault")
 		cmd.AddCommand(c)
 	}
 	addHost("post-bash", "PostToolUse on Bash/PowerShell: redact stored secret values from the output",
 		func(in io.Reader, out, errOut io.Writer, host hook.Host) int {
-			return hook.RunPostWith(in, out, errOut, g.hookSource(host), host)
+			return hook.RunPostWith(in, out, errOut, g.hookSource(host, unlock), host)
 		})
 	addHost("post-read", "PostToolUse on Read, Grep and Glob: redact stored secret values from the result",
 		func(in io.Reader, out, errOut io.Writer, host hook.Host) int {
-			return hook.RunPostWith(in, out, errOut, g.hookSource(host), host)
+			return hook.RunPostWith(in, out, errOut, g.hookSource(host, unlock), host)
 		})
 	addHost("pre-write", "PreToolUse on file writes and edits: refuse content that carries a stored secret value",
 		func(in io.Reader, out, errOut io.Writer, host hook.Host) int {
-			return hook.RunPreWrite(in, out, errOut, g.promptSource(host), host)
+			return hook.RunPreWrite(in, out, errOut, g.promptSource(host, unlock), host)
 		})
-	add("user-prompt", "UserPromptSubmit: block a prompt that carries a secret",
+	add("user-prompt", "UserPromptSubmit: block a prompt that carries a secret", true,
 		func(in io.Reader, out, errOut io.Writer) int {
-			return hook.RunUserPrompt(in, out, errOut, g.userPromptSource())
+			return hook.RunUserPrompt(in, out, errOut, g.userPromptSource(unlock))
 		})
 	return cmd
 }
@@ -143,8 +150,8 @@ func (g *globals) hostHook(host hook.Host) (*globals, context.CancelFunc) {
 // active grant, which `exec` redacts too; shorter values without a grant are
 // left alone because redacting a few characters would mangle ordinary text.
 // The values are wiped before it returns; the redactor holds its own copies.
-func (g *globals) hookSource(host hook.Host) hook.Source {
-	return func() (*redact.Redactor, error) { return g.buildHookRedactor(host, true, false) }
+func (g *globals) hookSource(host hook.Host, unlock bool) hook.Source {
+	return func() (*redact.Redactor, error) { return g.buildHookRedactor(host, unlock, true, false) }
 }
 
 // promptSource is hookSource for the pre-write hook: it leaves out `text`
@@ -153,8 +160,8 @@ func (g *globals) hookSource(host hook.Host) hook.Source {
 // blocking it would block ordinary prompts. Output redaction keeps it.
 //
 // The pre-write guard matches every value as a substring.
-func (g *globals) promptSource(host hook.Host) hook.Source {
-	return func() (*redact.Redactor, error) { return g.buildHookRedactor(host, false, false) }
+func (g *globals) promptSource(host hook.Host, unlock bool) hook.Source {
+	return func() (*redact.Redactor, error) { return g.buildHookRedactor(host, unlock, false, false) }
 }
 
 // userPromptSource is promptSource for the user-prompt hook alone: a value
@@ -162,18 +169,22 @@ func (g *globals) promptSource(host hook.Host) hook.Source {
 // ordinary word stored as a secret does not block every prompt that contains
 // it inside a longer word (issue #87). Longer values match as before. Only
 // Claude Code installs this hook, which carries no --host.
-func (g *globals) userPromptSource() hook.Source {
-	return func() (*redact.Redactor, error) { return g.buildHookRedactor(hook.HostClaude, false, true) }
+func (g *globals) userPromptSource(unlock bool) hook.Source {
+	return func() (*redact.Redactor, error) { return g.buildHookRedactor(hook.HostClaude, unlock, false, true) }
 }
 
-func (g *globals) buildHookRedactor(host hook.Host, withText, wholeWordShort bool) (*redact.Redactor, error) {
+func (g *globals) buildHookRedactor(host hook.Host, unlock, withText, wholeWordShort bool) (*redact.Redactor, error) {
 	hg, release := g.hostHook(host)
 	defer release()
-	return hg.hookRedactor(withText, wholeWordShort)
+	return hg.hookRedactor(unlock, withText, wholeWordShort)
 }
 
-func (g *globals) hookRedactor(withText, wholeWordShort bool) (*redact.Redactor, error) {
-	s, err := g.openSessionHook()
+func (g *globals) hookRedactor(unlock, withText, wholeWordShort bool) (*redact.Redactor, error) {
+	open := g.openSessionQuiet
+	if unlock {
+		open = g.openSessionHook
+	}
+	s, err := open()
 	switch {
 	case errors.Is(err, errSessionLocked):
 		return nil, hook.ErrLocked

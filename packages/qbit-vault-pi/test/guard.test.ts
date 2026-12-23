@@ -50,7 +50,7 @@ describe("S6 tool_result guard: which tools and which subcommand", () => {
 		await pi.emit("tool_result", resultEvent(tool, [text(`k=${FIXTURE}`)]), ctx);
 		const calls = fake.calls();
 		expect(calls).toHaveLength(1);
-		expect(calls[0]!.argv).toEqual(["hook", sub, "--host", "pi"]);
+		expect(calls[0]!.argv).toEqual(["hook", sub, "--host", "pi", "--unlock"]);
 	});
 
 	it.each(["edit", "write", "mcp__other__thing", "custom"])("%s is not checked", async (tool) => {
@@ -200,7 +200,7 @@ describe("S6 tool_call write guard", () => {
 		const result = await pi.emit("tool_call", callEvent("write", { path: "a.env", content: `K=${FIXTURE}` }), ctx);
 		expect(result).toEqual({ block: true, reason: DENY });
 		const [call] = fake.calls();
-		expect(call!.argv).toEqual(["hook", "pre-write", "--host", "pi"]);
+		expect(call!.argv).toEqual(["hook", "pre-write", "--host", "pi", "--unlock"]);
 		expect(call!.argv.join(" ")).not.toContain(FIXTURE);
 		expect(JSON.parse(call!.stdin)).toMatchObject({ hook_event_name: "PreToolUse", tool_name: "write", tool_input: { content: `K=${FIXTURE}` }, cwd: ctx.cwd });
 		expect(JSON.stringify(result)).not.toContain(FIXTURE);
