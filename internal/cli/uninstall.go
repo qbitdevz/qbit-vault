@@ -14,6 +14,7 @@ import (
 	"github.com/qbitdevz/qbit-vault/internal/hosts"
 	"github.com/qbitdevz/qbit-vault/internal/keychain"
 	"github.com/qbitdevz/qbit-vault/internal/prompt"
+	"github.com/qbitdevz/qbit-vault/internal/runner"
 	"github.com/qbitdevz/qbit-vault/internal/vault"
 )
 
@@ -227,11 +228,63 @@ func safePurgeTarget(home, userHome string) error {
 		return bad
 	}
 	for _, e := range entries {
-		if !vaultEntry(e.Name(), e.IsDir()) {
+		if e.IsDir() && e.Name() == runner.RunSubdir {
+			if !runDirIsOurs(filepath.Join(home, e.Name())) {
+				return bad
+			}
+		} else if !vaultEntry(e.Name(), e.IsDir()) {
 			return bad
 		}
 	}
 	return nil
+}
+
+// runDirIsOurs reports whether everything in <home>/run has a shape qbit-vault
+// writes there: the unlock lock, cancel marker and outcome of keychain, and
+// the private run directories of the runner with their counter-named files
+// and the SSH agent socket. Anything else, a link or a deeper level means the
+// folder is not ours.
+func runDirIsOurs(dir string) bool {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		p := filepath.Join(dir, e.Name())
+		fi, err := os.Lstat(p)
+		if err != nil {
+			return false
+		}
+		switch {
+		case fi.Mode().IsRegular():
+			if !keychain.IsRunEntry(e.Name()) {
+				return false
+			}
+		case fi.IsDir():
+			if !runner.IsRunDirName(e.Name()) || !runFilesAreOurs(p) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// runFilesAreOurs is the same check one level down, inside a private run
+// directory: counter-named files and the agent socket, nothing deeper.
+func runFilesAreOurs(dir string) bool {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		fi, err := os.Lstat(filepath.Join(dir, e.Name()))
+		if err != nil || !runner.IsRunFileName(e.Name()) || !(fi.Mode().IsRegular() || fi.Mode()&os.ModeSocket != 0) {
+			return false
+		}
+	}
+	return true
 }
 
 // isLink reports whether path is a symlink, or a junction or other reparse

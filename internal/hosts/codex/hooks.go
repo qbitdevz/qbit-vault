@@ -12,9 +12,11 @@ import (
 	"github.com/qbitdevz/qbit-vault/internal/hosts"
 )
 
-// hooksTimeout is the seconds Codex gives a qbit-vault hook; both open the
-// vault without prompting. Codex' own default is 600.
-const hooksTimeout = 30
+// hooksTimeout is the seconds Codex gives a qbit-vault hook; both can open the
+// unlock dialog of a locked vault, which the user types a passphrase into, and
+// the hook gives up on it by itself after 150 s (odd/tasks/agent-guidance.md
+// S2). Codex' own default is 600.
+const hooksTimeout = 180
 
 // ErrHookPath: the qbit-vault executable path cannot be written into a Codex
 // hook command (it is not valid UTF-8 or holds a NUL, so hooks.json cannot
@@ -117,7 +119,7 @@ func hookEdits(exe string) ([]filemerge.JSONEdit, error) {
 	var edits []filemerge.JSONEdit
 	for _, d := range defs {
 		marker := "qbit-vault hook " + d.sub
-		args := " hook " + d.sub + " --host codex"
+		args := " hook " + d.sub + " --host codex --unlock"
 		edits = append(edits, filemerge.JSONEdit{
 			Path:   []string{"hooks", d.event},
 			Marker: marker,

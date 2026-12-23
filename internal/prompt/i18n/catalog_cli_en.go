@@ -35,6 +35,13 @@ func init() {
 		"opt.layer_project": "Only this project (%[1]s)",
 		"opt.layer_all":     "All projects",
 
+		// A new name that may be one already stored: use it, or it is new (request).
+		"q.pick_stored":    "%[1]s asks for %[2]s, which is not stored here.\nWhy: %[3]s\nIs it one of these already stored, or is it new?",
+		"q.pick_move_note": "\nOne from another project is moved to all projects, so every project can use it.",
+		"opt.pick_use":     "Use %[1]s (%[2]s)%[3]s",
+		"opt.pick_move":    "Use %[1]s (%[2]s) and move it to all projects%[3]s",
+		"opt.pick_new":     "It is new",
+
 		// What kind of entry a new name is (a secret is checked in prompts, text is not).
 		"q.kind":          "What kind of value is %[1]s?",
 		"opt.kind_secret": "Secret (blocked in prompts)",

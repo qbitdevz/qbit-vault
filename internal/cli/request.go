@@ -44,6 +44,13 @@ type asked struct {
 	binaries []string // the record's allowlist; none for a value not saved yet
 	layers   []string // layer keys the value lives in or could be saved in
 	value    []byte
+	// picked is the stored name the user chose for this field in the pick
+	// question: the request goes on as a request for it, and the response says
+	// to use it. Empty when the field was asked by its own name.
+	picked string
+	// moveFrom is the project layer picked (an entry of another project) that
+	// moves to the global layer when the request is confirmed (movePicked).
+	moveFrom *vault.Layer
 }
 
 // Request is CONTRACT.md § request (R-API-02, R-CAP-02..05, R-CAP-08/09):
@@ -186,8 +193,9 @@ func (b *cliBackend) Request(ctx context.Context, e broker.Envelope, r broker.Re
 	if g.callGone() {
 		return broker.RequestResponse{}, errCallCancelled()
 	}
-	// Stored names the form of each new name points the user to (S1), and
-	// the agent after a decline (S2): only what this cwd resolves.
+	// What is already stored that may be each new name (S3): the question of
+	// the pick below, and the agent after a decline (S2) is told the names
+	// this cwd resolves.
 	similar := similarStored(s.v, e.Cwd, fresh)
 	declined := func(outcome string) error {
 		for _, a := range fields {
@@ -210,6 +218,19 @@ func (b *cliBackend) Request(ctx context.Context, e broker.Envelope, r broker.Re
 			return refusal.New(refusal.Internal, "").WithMessage(msgNoPrompt)
 		}
 		return asRefusal(err)
+	}
+
+	// A new name that has stored candidates is first asked which of them it is,
+	// or that it is new (S3). What the user picked is a stored name from here on.
+	if len(fresh) > 0 {
+		var perr error
+		if fresh, perr = g.pickStored(ask, loc, e, r, s.v, fresh, similar); perr != nil {
+			var rf refusal.Refusal
+			if errors.As(perr, &rf) {
+				return broker.RequestResponse{}, rf
+			}
+			return broker.RequestResponse{}, fail(perr)
+		}
 	}
 
 	// The layer of the new values, asked once.
@@ -240,7 +261,7 @@ func (b *cliBackend) Request(ctx context.Context, e broker.Envelope, r broker.Re
 	var stored []string
 	for _, a := range fields {
 		if a.exists {
-			stored = append(stored, a.f.Name)
+			stored = append(stored, cmp.Or(a.picked, a.f.Name))
 		}
 	}
 	reqs := make([]prompt.SecretRequest, len(fresh))
@@ -248,7 +269,7 @@ func (b *cliBackend) Request(ctx context.Context, e broker.Envelope, r broker.Re
 		a.layer = layer
 		reqs[i] = prompt.SecretRequest{Name: a.f.Name, Reason: r.Reason, Host: hostOf(e.Session), Session: e.Session,
 			Project: layerRequest(layer), Label: a.f.Label, Visible: a.kind == "text",
-			Description: a.f.Description, Stored: stored, Similar: similar.shown(a.f.Name),
+			Description: a.f.Description, Stored: stored,
 			OffConvention: !followsNamingConvention(a.f.Name)}
 		if len(fresh) > 1 {
 			reqs[i].Field, reqs[i].Fields = i+1, len(fresh)
@@ -416,34 +437,56 @@ func (b *cliBackend) Request(ctx context.Context, e broker.Envelope, r broker.Re
 	}
 	scope := scopes[i]
 
+	// The entries of other projects the user picked move now, the request being
+	// confirmed (nothing moved if the user cancelled or denied above), together
+	// with the storing of the new values: one write, so all or nothing.
+	names := namesOf(fresh)
+	recs := make(map[string]vault.Record, len(fresh))
+	for _, a := range fresh {
+		recs[a.f.Name] = vault.Record{Value: secret.New(a.f.Name, a.value), Kind: a.kind, Description: a.f.Description}
+	}
+	moves := moveItems(fields)
+	wrote := len(moves) > 0 || len(fresh) > 0
+	here := vault.Layer{}
+	if inProject {
+		here = proj
+	}
+	var (
+		res  vault.GrantsResult
+		werr error
+	)
+	if wrote {
+		res, werr = s.v.MoveManyAndPut(here, moves, vault.Global(), layer, names, recs, newGrantsEditor())
+	}
+	for _, rec := range recs {
+		rec.Value.Wipe()
+	}
+	var (
+		mverr  vault.MoveError
+		exists vault.ExistsError
+	)
+	switch {
+	case errors.As(werr, &mverr):
+		return broker.RequestResponse{}, moveRefusal(mverr.Name, mverr.Err)
+	case errors.As(werr, &exists):
+		// A `set` stored it while the user was answering: it wins.
+		return broker.RequestResponse{}, refusal.New(refusal.Internal, "").
+			WithMessage(exists.Name + " changed while it was being asked; ask again").WithRetryable(true)
+	case werr != nil:
+		return broker.RequestResponse{}, asRefusal(mapErr(werr, ""))
+	}
+	// The write is done: what follows cannot fail. Its records come first, and
+	// the ids the grants bind to came out of the write itself, so nothing
+	// resolves again.
+	g.movedPicked(fields, res.IDs)
 	if len(fresh) > 0 {
-		names := namesOf(fresh)
-		recs := make(map[string]vault.Record, len(fresh))
 		for _, a := range fresh {
-			recs[a.f.Name] = vault.Record{Value: secret.New(a.f.Name, a.value), Kind: a.kind, Description: a.f.Description}
-		}
-		err := s.v.PutMissing(layer, names, recs)
-		for _, rec := range recs {
-			rec.Value.Wipe()
-		}
-		var exists vault.ExistsError
-		if errors.As(err, &exists) {
-			// A `set` stored it while the user was answering: it wins.
-			return broker.RequestResponse{}, refusal.New(refusal.Internal, "").
-				WithMessage(exists.Name + " changed while it was being asked; ask again").WithRetryable(true)
-		}
-		if err != nil {
-			return broker.RequestResponse{}, asRefusal(mapErr(err, ""))
-		}
-		for _, a := range fresh {
-			rec, _, err := s.v.Resolve(a.f.Name, e.Cwd)
-			if err != nil {
-				return broker.RequestResponse{}, asRefusal(mapErr(err, a.f.Name))
-			}
-			rec.Value.Wipe()
-			a.recordID, a.recordName = rec.ID, rec.Name
+			a.recordID, a.recordName = res.IDs[a.f.Name], a.f.Name
 		}
 		g.record(io.Discard, audit.Record{Event: audit.EventCapture, Names: names, Layer: auditLayer(layer), By: "agent", Reason: r.Reason})
+	}
+	if wrote {
+		g.pushAfter(context.Background(), stderrOf(g), s)
 	}
 
 	out := broker.RequestResponse{OK: true}
@@ -455,18 +498,23 @@ func (b *cliBackend) Request(ctx context.Context, e broker.Envelope, r broker.Re
 		if err != nil {
 			return broker.RequestResponse{}, asRefusal(err)
 		}
-		gr, err := g.createVia(cmd, s, req, hash, viaNames([]string{a.f.Name}, []string{a.recordName}))
+		gr, err := g.createVia(cmd, s, req, hash, viaField(a))
 		if err != nil {
 			return broker.RequestResponse{}, asRefusal(err)
 		}
 		if len(out.Refs) == 0 {
 			out.Grant = broker.GrantInfo{Scope: string(gr.Scope), ExpiresAt: expiryText(gr.ExpiresAt)}
 		}
-		out.Refs = append(out.Refs, broker.Ref{Name: a.f.Name, Ref: "secret://" + a.f.Name, Layer: layerName(a.layer)})
+		ref := broker.Ref{Name: a.f.Name, Ref: "secret://" + a.f.Name, Layer: layerName(a.layer)}
+		if a.picked != "" {
+			// The name asked does not resolve: the agent uses the stored one.
+			ref.Ref, ref.Use = "secret://"+a.picked, a.picked
+		}
+		out.Refs = append(out.Refs, ref)
 	}
 	g.record(io.Discard, audit.Record{Event: audit.EventPrompt, Names: namesOf(fields), Scope: string(scope), Outcome: "issued", Detail: viaFields(fields)})
 	if r.Single {
-		out.Ref, out.Layer = out.Refs[0].Ref, out.Refs[0].Layer
+		out.Ref, out.Layer, out.Use = out.Refs[0].Ref, out.Refs[0].Layer, out.Refs[0].Use
 	}
 	return out, nil
 }
@@ -475,10 +523,38 @@ func (b *cliBackend) Request(ctx context.Context, e broker.Envelope, r broker.Re
 // ALIAS -> NAME[, ...]", or "" when each was asked by its own name or is new.
 func viaFields(fields []*asked) string {
 	names, recs := make([]string, len(fields)), make([]string, len(fields))
+	var picked []string
 	for i, a := range fields {
 		names[i], recs[i] = a.f.Name, a.recordName
+		if a.picked != "" {
+			recs[i] = "" // a pick is not an alias
+			picked = append(picked, a.f.Name+" -> "+a.picked)
+		}
 	}
-	return viaNames(names, recs)
+	return joinNotes(viaNames(names, recs), pickedNote(picked))
+}
+
+// viaField is viaFields of one field: its audit note for the grant.
+func viaField(a *asked) string { return viaFields([]*asked{a}) }
+
+// pickedNote is the audit note of the names the user picked in the pick
+// question, "picked stored name: ASKED -> STORED[, ...]", or "".
+func pickedNote(pairs []string) string {
+	if len(pairs) == 0 {
+		return ""
+	}
+	return "picked stored name: " + strings.Join(pairs, ", ")
+}
+
+// joinNotes joins the audit notes that are not empty.
+func joinNotes(notes ...string) string {
+	var out []string
+	for _, n := range notes {
+		if n != "" {
+			out = append(out, n)
+		}
+	}
+	return strings.Join(out, "; ")
 }
 
 // auditStoredAfterCall is the detail of the capture a form stored once its

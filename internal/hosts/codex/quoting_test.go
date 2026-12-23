@@ -41,10 +41,10 @@ func TestHookCommandQuoting(t *testing.T) {
 			}
 			for _, e := range es {
 				sub := map[string]string{"PostToolUse": "post-bash", "PreToolUse": "pre-write"}[e.event]
-				if want := c.posix + " hook " + sub + " --host codex"; e.command != want {
+				if want := c.posix + " hook " + sub + " --host codex --unlock"; e.command != want {
 					t.Errorf("command = %q, want %q", e.command, want)
 				}
-				if want := c.windows + " hook " + sub + " --host codex"; e.windows != want {
+				if want := c.windows + " hook " + sub + " --host codex --unlock"; e.windows != want {
 					t.Errorf("commandWindows = %q, want %q", e.windows, want)
 				}
 			}

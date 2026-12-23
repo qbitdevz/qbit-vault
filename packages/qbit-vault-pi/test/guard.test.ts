@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createGuard } from "../src/guard.js";
+import { createGuard, GUARD_TIMEOUT_MS } from "../src/guard.js";
 import { cleanupFake, everythingShown, FIXTURE, mockCtx, mockPi, ok, useFake } from "./helpers.js";
 
 // A pass-through spy: "not spawned" is checked right after the handler returns.
@@ -28,6 +28,13 @@ function resultEvent(toolName: string, content: unknown[], extra: Record<string,
 }
 const callEvent = (toolName: string, input: unknown) => ({ type: "tool_call", toolCallId: "c1", toolName, input });
 
+describe("S2 (agent-guidance): the guard waits for the unlock dialog a hook may open", () => {
+	it("gives the binary 180 s, above the 150 s it spends on the dialog", () => {
+		expect(GUARD_TIMEOUT_MS).toBe(180_000);
+		expect(GUARD_TIMEOUT_MS).toBeGreaterThan(150_000);
+	});
+});
+
 describe("S6 tool_result guard: which tools and which subcommand", () => {
 	it.each([
 		["bash", "post-bash"],
@@ -43,7 +50,7 @@ describe("S6 tool_result guard: which tools and which subcommand", () => {
 		await pi.emit("tool_result", resultEvent(tool, [text(`k=${FIXTURE}`)]), ctx);
 		const calls = fake.calls();
 		expect(calls).toHaveLength(1);
-		expect(calls[0]!.argv).toEqual(["hook", sub, "--host", "pi"]);
+		expect(calls[0]!.argv).toEqual(["hook", sub, "--host", "pi", "--unlock"]);
 	});
 
 	it.each(["edit", "write", "mcp__other__thing", "custom"])("%s is not checked", async (tool) => {
@@ -193,7 +200,7 @@ describe("S6 tool_call write guard", () => {
 		const result = await pi.emit("tool_call", callEvent("write", { path: "a.env", content: `K=${FIXTURE}` }), ctx);
 		expect(result).toEqual({ block: true, reason: DENY });
 		const [call] = fake.calls();
-		expect(call!.argv).toEqual(["hook", "pre-write", "--host", "pi"]);
+		expect(call!.argv).toEqual(["hook", "pre-write", "--host", "pi", "--unlock"]);
 		expect(call!.argv.join(" ")).not.toContain(FIXTURE);
 		expect(JSON.parse(call!.stdin)).toMatchObject({ hook_event_name: "PreToolUse", tool_name: "write", tool_input: { content: `K=${FIXTURE}` }, cwd: ctx.cwd });
 		expect(JSON.stringify(result)).not.toContain(FIXTURE);

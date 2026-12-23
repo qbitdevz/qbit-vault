@@ -68,7 +68,7 @@ var hints = map[Type]string{
 	ScopeBinary:      "The user must add the program to the secret's binaries; ask them.",
 	NoProject:        "Use the global layer, or run from inside the repository.",
 	NotModelCallable: "This is a user-only action; ask the user to run it.",
-	VaultLocked:      "A QBit Vault tool call such as secret_list opens the unlock dialog; call it again once the user has unlocked.",
+	VaultLocked:      "Call secret_list now: it opens the unlock dialog for the user. Do not stop and do not ask the user to unlock; call this tool again once the vault is open.",
 	VaultCorrupt:     "Stop; the user runs 'qbit-vault restore'.",
 	Timeout:          "Raise timeout_ms or split the command.",
 	ContractMismatch: "Update qbit-vault; the user runs 'qbit-vault sync' and restarts the agent.",

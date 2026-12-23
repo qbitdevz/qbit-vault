@@ -225,6 +225,13 @@ func (b *cliBackend) List(ctx context.Context, e broker.Envelope) (broker.ListRe
 	for _, c := range grants.Cooldowns(st, e.Session, now) {
 		res.Cooldowns = append(res.Cooldowns, broker.Cooldown{Name: c.Name, Until: c.Until.UTC().Format(time.RFC3339)})
 	}
+	others, err := s.v.OtherProjects(e.Cwd)
+	if err != nil {
+		return broker.ListResult{}, asRefusal(mapErr(err, ""))
+	}
+	for _, o := range others {
+		res.OtherProjects = append(res.OtherProjects, broker.OtherProject{Name: o.Name, Kind: o.Kind, Description: o.Description, Project: o.Project})
+	}
 	usage, _ := s.v.Usage() // an unreadable file is empty history (doctor reports it)
 	for _, en := range entries {
 		meta := broker.SecretMeta{

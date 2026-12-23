@@ -141,7 +141,7 @@ b = open(sys.argv[1], "rb").read()
 head = b.split(b"[mcp_servers.qbit-vault]")[0]
 assert b"\r\n" in head and head.count(b"\n") == head.count(b"\r\n"), head
 PY
-jqt "codex hooks.json: post-bash and pre-write with the codex protocol" "$CODEX_HOOKS" '([.hooks.PostToolUse[] | select(.matcher == "Bash") | .hooks[].command | endswith(" hook post-bash --host codex")] == [true]) and ([.hooks.PreToolUse[] | select(.matcher == "apply_patch") | .hooks[].command | endswith(" hook pre-write --host codex")] == [true])'
+jqt "codex hooks.json: post-bash and pre-write with the codex protocol" "$CODEX_HOOKS" '([.hooks.PostToolUse[] | select(.matcher == "Bash") | .hooks[].command | endswith(" hook post-bash --host codex --unlock")] == [true]) and ([.hooks.PreToolUse[] | select(.matcher == "apply_patch") | .hooks[].command | endswith(" hook pre-write --host codex --unlock")] == [true])'
 jqt "codex hooks.json: the other tool's hooks are intact" "$CODEX_HOOKS" '([.hooks.PostToolUse[].hooks[].command | select(startswith("node "))] == ["node /opt/other/codex-hook.cjs post"]) and ([.hooks.Stop[].hooks[].command] == ["node /opt/other/codex-hook.cjs stop"])'
 jqt "pi mcp.json: our MCP entry" "$PI_MCP" '.mcpServers["qbit-vault"].args == ["mcp"]'
 jqt "pi mcp.json: the user's other server is intact" "$PI_MCP" '.mcpServers["pi-other"] == {"command":"pi-other","args":[]}'

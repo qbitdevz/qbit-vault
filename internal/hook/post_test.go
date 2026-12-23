@@ -88,7 +88,7 @@ func runPrompt(t testing.TB, src Source, in []byte) (string, string, int) {
 }
 
 const (
-	wantLockedPrompt = `{"systemMessage":"qbit-vault could not check this prompt for secrets (vault locked); a QBit Vault tool call such as secret_list opens the unlock dialog","hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"qbit-vault could not check this prompt for secrets (vault locked); a QBit Vault tool call such as secret_list opens the unlock dialog"}}` + "\n"
+	wantLockedPrompt = `{"systemMessage":"qbit-vault could not check this prompt for secrets (vault locked); call secret_list now: it opens the unlock dialog for the user","hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"qbit-vault could not check this prompt for secrets (vault locked); call secret_list now: it opens the unlock dialog for the user"}}` + "\n"
 )
 
 func bashOut(stdout string, n int) string {

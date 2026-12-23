@@ -26,9 +26,10 @@
 						"command": "/opt/qbit/bin/qbit-vault",
 						"args": [
 							"hook",
-							"pre-write"
+							"pre-write",
+							"--unlock"
 						],
-						"timeout": 30,
+						"timeout": 180,
 						"statusMessage": "qbit-vault hook pre-write"
 					}
 				]
@@ -47,9 +48,10 @@
 						"command": "/opt/qbit/bin/qbit-vault",
 						"args": [
 							"hook",
-							"post-bash"
+							"post-bash",
+							"--unlock"
 						],
-						"timeout": 30,
+						"timeout": 180,
 						"statusMessage": "qbit-vault hook post-bash"
 					}
 				]
@@ -62,9 +64,10 @@
 						"command": "/opt/qbit/bin/qbit-vault",
 						"args": [
 							"hook",
-							"post-read"
+							"post-read",
+							"--unlock"
 						],
-						"timeout": 30,
+						"timeout": 180,
 						"statusMessage": "qbit-vault hook post-read"
 					}
 				]
@@ -77,9 +80,10 @@
 						"command": "/opt/qbit/bin/qbit-vault",
 						"args": [
 							"hook",
-							"post-read"
+							"post-read",
+							"--unlock"
 						],
-						"timeout": 30,
+						"timeout": 180,
 						"statusMessage": "qbit-vault search output guard"
 					}
 				]
@@ -96,9 +100,10 @@
 						"command": "/opt/qbit/bin/qbit-vault",
 						"args": [
 							"hook",
-							"user-prompt"
+							"user-prompt",
+							"--unlock"
 						],
-						"timeout": 30,
+						"timeout": 180,
 						"statusMessage": "qbit-vault hook user-prompt"
 					}
 				]

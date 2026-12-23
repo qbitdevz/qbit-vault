@@ -8,6 +8,24 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 - The Pi extension no longer takes a directory for a secret: the generic high-entropy pattern skips an absolute path assigned to a name ending in `_HOME`, `_DIR`, `_PATH` or `_ROOT` (a JDK home under `/usr/lib/jvm/`, for example), which dropped messages such as subagent prompts. The same value under any other name, a non-path value under those names and the specific token patterns still match.
 
+## [1.16.0] - 2026-12-23
+
+The agent no longer stops at a locked vault or asks again for a credential you already stored: a hook or a tool opens the unlock dialog for you, `secret_list` names what you stored in your other projects, and before asking for a new value the dialog lets you pick the stored one (moving it to the global layer when it lives in another project) or say it is new.
+
+`init` and `sync` now suggest the Pi / Gentle Shell extension 0.2.5 (git tag `pi-v0.2.5`, pushed at release): the output and write guard waits up to 180 s and passes `--unlock`, so a locked vault opens the unlock dialog from the guard too; 0.2.4 keeps working with this binary and answers at once.
+
+### Fixed
+
+- `uninstall --purge` refused to delete a vault home that had a `run` directory, which every vault gets once an unlock dialog has been shown.
+
+### Changed
+
+- A locked vault no longer makes the agent stop and wait for you. The `vault_locked` hint is now `Call secret_list now: it opens the unlock dialog for the user. Do not stop and do not ask the user to unlock; call this tool again once the vault is open.`, and the texts of a withheld output, a blocked edit and an unchecked prompt end with `call secret_list now: it opens the unlock dialog for the user` (`odd/tasks/agent-guidance.md` S1).
+- Hooks open the unlock dialog of a locked passphrase vault instead of only withholding the output, denying the edit or letting the prompt through unchecked (`post-bash`, `post-read`, `pre-write`, `user-prompt`; `pre-bash` never asks). The dialog waits at most 120 s inside a 150 s hook budget, and `sync` raises the hook timeouts to 180 s (Claude Code and Codex hooks, the Pi extension guard; `pre-bash` stays at 10 s). One dialog per vault home, the 60-second cancel cooldown and `QBIT_VAULT_NO_PROMPT_UNLOCK=1` apply as for the tools (S2).
+- `secret_list` names the secrets stored in your other projects under `other_projects` (name, kind, description and the repository's name; never a value, a grant or a path), so the agent can propose moving one to the global layer instead of asking for it again. Capability row `other_project_names: 1` (S4).
+- `secret_request` asks, before asking for a new value, whether the name is one you already stored (a similar name here, a secret of another project, or an abbreviation its description spells out, such as `CF_API_TOKEN` for `CLOUDFLARE_API_TOKEN`) or new. Picking a stored one asks no value and the result carries `use` with the name to use; picking another project's secret moves it to the global layer once you confirm the request. The SAVE form no longer lists similar names, since the question replaced that line. A request that picks stored secrets from several projects moves them all, or none, together with the values it stores, and a pick that could not be moved is not offered. Capability row `request_pick: 1` (S3).
+- The agent skill calls `secret_list` before every `secret_request`, matches a stored credential by its description and not only by its name, and asks you in the chat which stored one to use (or whether it is new, global or this project's) before it asks for a value (S5).
+
 ## [1.15.2] - 2026-12-19
 
 With several agent sessions open, a locked vault now asks you to unlock it once, not once per session: only one unlock dialog is open per vault home at a time, and every caller waiting for it goes on when you answer.
@@ -596,7 +614,8 @@ First public release. The `v0.1.0-beta.1` tag exists but its release job failed 
 
 - Redaction now also catches the Go 1.26 JSON encoding of a value that contains invalid UTF-8.
 
-[Unreleased]: https://github.com/qbitdevz/qbit-vault/compare/v1.15.2...HEAD
+[Unreleased]: https://github.com/qbitdevz/qbit-vault/compare/v1.16.0...HEAD
+[1.16.0]: https://github.com/qbitdevz/qbit-vault/compare/v1.15.2...v1.16.0
 [1.15.2]: https://github.com/qbitdevz/qbit-vault/compare/v1.15.1...v1.15.2
 [1.15.1]: https://github.com/qbitdevz/qbit-vault/compare/v1.15.0...v1.15.1
 [1.15.0]: https://github.com/qbitdevz/qbit-vault/compare/v1.14.1...v1.15.0

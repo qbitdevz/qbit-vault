@@ -27,9 +27,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/opt/qbit/bin/qbit-vault hook pre-write --host codex",
-            "commandWindows": "& '/opt/qbit/bin/qbit-vault' hook pre-write --host codex",
-            "timeout": 30,
+            "command": "/opt/qbit/bin/qbit-vault hook pre-write --host codex --unlock",
+            "commandWindows": "& '/opt/qbit/bin/qbit-vault' hook pre-write --host codex --unlock",
+            "timeout": 180,
             "statusMessage": "qbit-vault hook pre-write"
           }
         ]
@@ -50,9 +50,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/opt/qbit/bin/qbit-vault hook post-bash --host codex",
-            "commandWindows": "& '/opt/qbit/bin/qbit-vault' hook post-bash --host codex",
-            "timeout": 30,
+            "command": "/opt/qbit/bin/qbit-vault hook post-bash --host codex --unlock",
+            "commandWindows": "& '/opt/qbit/bin/qbit-vault' hook post-bash --host codex --unlock",
+            "timeout": 180,
             "statusMessage": "qbit-vault hook post-bash"
           }
         ]

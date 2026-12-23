@@ -20,7 +20,7 @@ const (
 )
 
 const (
-	wantHookLockedPrompt = `{"systemMessage":"qbit-vault could not check this prompt for secrets (vault locked); a QBit Vault tool call such as secret_list opens the unlock dialog","hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"qbit-vault could not check this prompt for secrets (vault locked); a QBit Vault tool call such as secret_list opens the unlock dialog"}}` + "\n"
+	wantHookLockedPrompt = `{"systemMessage":"qbit-vault could not check this prompt for secrets (vault locked); call secret_list now: it opens the unlock dialog for the user","hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"qbit-vault could not check this prompt for secrets (vault locked); call secret_list now: it opens the unlock dialog for the user"}}` + "\n"
 	// wantHookShapeFmt is a shape block: the advice of before issue #109.
 	wantHookShapeFmt = `{"decision":"block","reason":"This message looks like it contains %s, so qbit-vault blocked it. If you typed or pasted it, store it with 'qbit-vault set NAME' in your own terminal and refer to it by name. If it came from a background job or another agent's report, the command printed the value: run it through qbit-vault (secret_exec), which redacts its output.","hookSpecificOutput":{"hookEventName":"UserPromptSubmit","suppressOriginalPrompt":true}}` + "\n"
 	// wantHookBlockFmt is a block of one stored entry that does not look like an
@@ -142,9 +142,9 @@ func TestHookPostShortValuesNeedAGrant(t *testing.T) {
 // still fails open with its warning (S3.4).
 func TestHookPostLockedPassphraseVaultWithholdsAndPromptFailsOpen(t *testing.T) {
 	w := passphraseWorld(t)
-	withBackend(t, answers()) // any prompt would fail the call
+	withBackend(t, answers(cancel())) // the unlock dialog the hook opens is cancelled
 	code, out, errs := w.run(postBashEvent(t, "k="+hkA), "hook", "post-bash")
-	if code != 0 || errs != "" || out != wantWithheldPost("vault locked") {
+	if code != 0 || errs != "" || out != wantWithheldMsg(withheldLocked) {
 		t.Fatalf("code=%d out=%q err=%q", code, out, errs)
 	}
 	code, out, errs = w.run(`{"hook_event_name":"UserPromptSubmit","prompt":"fix the build"}`, "hook", "user-prompt")

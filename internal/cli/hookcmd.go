@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"io"
 	"time"
@@ -9,18 +10,22 @@ import (
 
 	"github.com/qbitdevz/qbit-vault/internal/grants"
 	"github.com/qbitdevz/qbit-vault/internal/hook"
+	"github.com/qbitdevz/qbit-vault/internal/prompt"
 	"github.com/qbitdevz/qbit-vault/internal/redact"
 	"github.com/qbitdevz/qbit-vault/internal/secret"
 )
 
 // newHookCmd is the parent of the host hook commands (docs/CLI.md § Host
 // plumbing). Each subcommand reads one hook event as JSON on stdin and writes
-// the protocol JSON on stdout, nothing on stderr; none prompts or uses the
-// network, and a broken hook fails open (exit 0 and a warning), so it does not
+// the protocol JSON on stdout, nothing on stderr; none uses the network and
+// only the unlock dialog of a locked vault asks the user anything, and a broken hook fails open (exit 0 and a warning), so it does not
 // go through the error reporting of the other commands, except that the post
 // hooks withhold the output and pre-write denies the edit when the vault
 // cannot be checked. Only post-bash, post-read, pre-write and user-prompt read
-// the vault, and only without prompting. --host picks the output protocol.
+// the vault; a passphrase vault that is locked opens the unlock dialog the tools
+// open (hookUnlockBudget), and a dialog that does not unlock leaves that
+// answer. --host picks the output protocol. Only --unlock opens that dialog: an
+// older registration (30 s host timeout, no flag) answers at once.
 func newHookCmd(g *globals) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "hook",
@@ -28,8 +33,9 @@ func newHookCmd(g *globals) *cobra.Command {
 		Args:  noArgs,
 		RunE:  func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 	}
-	add := func(use, short string, run func(in io.Reader, out, errOut io.Writer) int) {
-		cmd.AddCommand(&cobra.Command{
+	var unlock bool
+	add := func(use, short string, hasFlag bool, run func(in io.Reader, out, errOut io.Writer) int) {
+		c := &cobra.Command{
 			Use:   use,
 			Short: short,
 			Args:  noArgs,
@@ -39,9 +45,13 @@ func newHookCmd(g *globals) *cobra.Command {
 				}
 				return nil
 			},
-		})
+		}
+		if hasFlag {
+			c.Flags().BoolVar(&unlock, "unlock", false, "open the unlock dialog of a locked vault")
+		}
+		cmd.AddCommand(c)
 	}
-	add("pre-bash", "PreToolUse on Bash/PowerShell: refuse user-only qbit-vault commands", hook.RunPreBash)
+	add("pre-bash", "PreToolUse on Bash/PowerShell: refuse user-only qbit-vault commands", false, hook.RunPreBash)
 	addHost := func(use, short string, run func(in io.Reader, out, errOut io.Writer, host hook.Host) int) {
 		var host string
 		c := &cobra.Command{
@@ -60,60 +70,121 @@ func newHookCmd(g *globals) *cobra.Command {
 			},
 		}
 		c.Flags().StringVar(&host, "host", "claude", "output protocol: claude, codex or pi")
+		c.Flags().BoolVar(&unlock, "unlock", false, "open the unlock dialog of a locked vault")
 		cmd.AddCommand(c)
 	}
 	addHost("post-bash", "PostToolUse on Bash/PowerShell: redact stored secret values from the output",
 		func(in io.Reader, out, errOut io.Writer, host hook.Host) int {
-			return hook.RunPostWith(in, out, errOut, g.hookSource, host)
+			return hook.RunPostWith(in, out, errOut, g.hookSource(host, unlock), host)
 		})
 	addHost("post-read", "PostToolUse on Read, Grep and Glob: redact stored secret values from the result",
 		func(in io.Reader, out, errOut io.Writer, host hook.Host) int {
-			return hook.RunPostWith(in, out, errOut, g.hookSource, host)
+			return hook.RunPostWith(in, out, errOut, g.hookSource(host, unlock), host)
 		})
 	addHost("pre-write", "PreToolUse on file writes and edits: refuse content that carries a stored secret value",
 		func(in io.Reader, out, errOut io.Writer, host hook.Host) int {
-			return hook.RunPreWrite(in, out, errOut, g.promptSource, host)
+			return hook.RunPreWrite(in, out, errOut, g.promptSource(host, unlock), host)
 		})
-	add("user-prompt", "UserPromptSubmit: block a prompt that carries a secret",
+	add("user-prompt", "UserPromptSubmit: block a prompt that carries a secret", true,
 		func(in io.Reader, out, errOut io.Writer) int {
-			return hook.RunUserPrompt(in, out, errOut, g.userPromptSource)
+			return hook.RunUserPrompt(in, out, errOut, g.userPromptSource(unlock))
 		})
 	return cmd
 }
 
-// hookSource builds the redactor the post and user-prompt hooks use. It opens
-// the vault the way `remote status` does, never prompting: a passphrase vault
-// with no unlock cache is hook.ErrLocked, and a home with no vault has
+// The unlock dialog a hook may open must end before the host kills the hook:
+// the hooks `sync` installs have a 180 s timeout (hookTimeoutSeconds of the
+// Claude Code and Codex adapters, GUARD_TIMEOUT_MS of the Pi extension). The
+// dialog itself waits hookDialogTimeout (never more than
+// QBIT_VAULT_PROMPT_TIMEOUT), the whole unlock, including a wait behind
+// another process's dialog, hookUnlockBudget. Variables for tests.
+var (
+	hookDialogTimeout = 120 * time.Second
+	hookUnlockBudget  = 150 * time.Second
+)
+
+// errHookBudget is the cause of a hook whose unlock budget ran out, as opposed
+// to a client that gave up (the cause the unlock cooldown tells apart).
+var errHookBudget = errors.New("the hook ran out of time")
+
+// hookBudgetEnded reports whether ctx ended because the budget of a hook's
+// unlock ran out. A dialog it ended was open until the user let it time out,
+// so it starts the cancel cooldown like a dialog that timed out on its own.
+func hookBudgetEnded(ctx context.Context) bool {
+	return ctx != nil && ctx.Err() != nil && errors.Is(context.Cause(ctx), errHookBudget)
+}
+
+// hostHook is the globals of one hook run (odd/tasks/agent-guidance.md S2): the
+// agent unlock dialog names host as the one that needs the vault, the whole
+// unlock is bounded by hookUnlockBudget and the dialog by hookDialogTimeout.
+// The returned func releases the budget.
+func (g *globals) hostHook(host hook.Host) (*globals, context.CancelFunc) {
+	c := *g
+	c.Session = string(host)
+	c.unlock = agentUnlock{}
+	parent := g.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithTimeoutCause(parent, hookUnlockBudget, errHookBudget)
+	c.ctx = ctx
+	base := g.getenv
+	c.getenv = func(k string) string {
+		if k == prompt.EnvTimeout {
+			if d, err := prompt.ResolveTimeout(base); err != nil || d > hookDialogTimeout {
+				return hookDialogTimeout.String()
+			}
+		}
+		return base(k)
+	}
+	return &c, cancel
+}
+
+// hookSource builds the redactor the post hooks use. It opens the vault the
+// way `remote status` does, with one addition: a passphrase vault with no
+// unlock cache opens the agent unlock dialog (openSessionHook); a dialog that
+// does not unlock is hook.ErrLocked, and a home with no vault has
 // nothing to redact. It redacts every stored value of at least
 // redact.ShortLen bytes (a value the agent reads from a file or a log is a
 // leak whether or not a grant covers it), plus shorter values that have an
 // active grant, which `exec` redacts too; shorter values without a grant are
 // left alone because redacting a few characters would mangle ordinary text.
 // The values are wiped before it returns; the redactor holds its own copies.
-func (g *globals) hookSource() (*redact.Redactor, error) {
-	return g.buildHookRedactor(true, false)
+func (g *globals) hookSource(host hook.Host, unlock bool) hook.Source {
+	return func() (*redact.Redactor, error) { return g.buildHookRedactor(host, unlock, true, false) }
 }
 
-// promptSource is hookSource for the user-prompt hook: it leaves out `text`
+// promptSource is hookSource for the pre-write hook: it leaves out `text`
 // entries. A visible value (a URL, a host, a region) is stored so commands
 // can use it, not because it is secret, and the person types it in the chat;
 // blocking it would block ordinary prompts. Output redaction keeps it.
 //
-// The pre-write guard uses it too, and matches every value as a substring.
-func (g *globals) promptSource() (*redact.Redactor, error) {
-	return g.buildHookRedactor(false, false)
+// The pre-write guard matches every value as a substring.
+func (g *globals) promptSource(host hook.Host, unlock bool) hook.Source {
+	return func() (*redact.Redactor, error) { return g.buildHookRedactor(host, unlock, false, false) }
 }
 
 // userPromptSource is promptSource for the user-prompt hook alone: a value
 // shorter than redact.ShortLen matches only as a whole word, so a short
 // ordinary word stored as a secret does not block every prompt that contains
-// it inside a longer word (issue #87). Longer values match as before.
-func (g *globals) userPromptSource() (*redact.Redactor, error) {
-	return g.buildHookRedactor(false, true)
+// it inside a longer word (issue #87). Longer values match as before. Only
+// Claude Code installs this hook, which carries no --host.
+func (g *globals) userPromptSource(unlock bool) hook.Source {
+	return func() (*redact.Redactor, error) { return g.buildHookRedactor(hook.HostClaude, unlock, false, true) }
 }
 
-func (g *globals) buildHookRedactor(withText, wholeWordShort bool) (*redact.Redactor, error) {
-	s, err := g.openSessionQuiet()
+func (g *globals) buildHookRedactor(host hook.Host, unlock, withText, wholeWordShort bool) (*redact.Redactor, error) {
+	hg, release := g.hostHook(host)
+	defer release()
+	return hg.hookRedactor(unlock, withText, wholeWordShort)
+}
+
+func (g *globals) hookRedactor(unlock, withText, wholeWordShort bool) (*redact.Redactor, error) {
+	open := g.openSessionQuiet
+	if unlock {
+		open = g.openSessionHook
+	}
+	s, err := open()
 	switch {
 	case errors.Is(err, errSessionLocked):
 		return nil, hook.ErrLocked

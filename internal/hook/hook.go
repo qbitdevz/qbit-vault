@@ -2,9 +2,12 @@
 // (docs/AGENT_INTEGRATIONS.md § Hook protocol): they read one hook event as
 // JSON on stdin and answer with the protocol JSON on stdout, nothing else.
 //
-// A hook never prompts or touches the network, and a broken hook fails open:
-// the host proceeds and the agent sees a fixed warning. Only the post and
-// user-prompt hooks read stored values, through a Source that must not prompt.
+// A hook never touches the network, and a broken hook fails open: the host
+// proceeds and the agent sees a fixed warning. Only the post, pre-write and
+// user-prompt hooks read stored values, through a Source. The Source of a
+// locked passphrase vault may open the unlock dialog the agent tools open and
+// give up on it before the host's timeout (odd/tasks/agent-guidance.md S2); the
+// hook itself never asks anything.
 // Nothing derived from the event (the command, a path, a prompt) is ever
 // written back unredacted, so a secret that reached a hook cannot leave
 // through it.
@@ -26,8 +29,9 @@ const (
 // FailOpenWarning is what the agent and the user see when a hook broke.
 const FailOpenWarning = "qbit-vault hook failed; the command ran without its checks; run 'qbit-vault doctor'"
 
-// ErrLocked is what a Source returns when the vault cannot be read without
-// prompting (a passphrase vault with no unlock cache). The hook fails open
+// ErrLocked is what a Source returns when the vault cannot be read (a
+// passphrase vault with no unlock cache whose unlock dialog was cancelled,
+// timed out, held back or turned off). The hook fails open
 // with a warning that names the fix.
 var ErrLocked = errors.New("vault locked")
 
@@ -35,7 +39,7 @@ var ErrLocked = errors.New("vault locked")
 // post and pre-write hooks do not fail open any more: they withhold or deny
 // (guard.go).
 var lockedWarning = map[string]string{
-	userPromptSubmit: "qbit-vault could not check this prompt for secrets (vault locked); a QBit Vault tool call such as secret_list opens the unlock dialog",
+	userPromptSubmit: "qbit-vault could not check this prompt for secrets (vault locked); call secret_list now: it opens the unlock dialog for the user",
 }
 
 // Event is the part of a host hook event the hooks use. ToolInput stays raw:

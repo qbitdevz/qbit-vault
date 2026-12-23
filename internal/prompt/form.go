@@ -57,17 +57,12 @@ func formDialog(loc i18n.Locale, reqs []SecretRequest) dialog {
 	head := reqs[0]
 	head.Name, head.Label, head.Visible, head.Field, head.Fields, head.Description = strings.Join(names, ", "), "", false, 0, 0, ""
 	// No Value line: it would speak for every box, and each box says itself.
-	// Likewise no similar-names line and no naming note in the shared header
-	// (head.Similar, head.OffConvention): they belong to one field, so each
-	// box adds its own below.
-	head.Similar, head.OffConvention = nil, false
+	// Likewise no naming note in the shared header (head.OffConvention): it
+	// belongs to one field, so each box adds its own below.
+	head.OffConvention = false
 	rows := headerRows(loc, head, false)
-	// Each box says which stored names look like its field, and whether its
-	// name follows the naming convention.
+	// Each box says whether its name follows the naming convention.
 	for _, r := range reqs {
-		if row, ok := similarRow(loc, r.Similar); ok {
-			rows = append(rows, row)
-		}
 		if row, ok := namingRow(loc, r.OffConvention); ok {
 			rows = append(rows, row)
 		}

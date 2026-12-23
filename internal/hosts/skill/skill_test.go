@@ -399,3 +399,72 @@ func TestSkillCoversSSHListAndHostsWithNoDialog(t *testing.T) {
 		}
 	}
 }
+
+// S5 of odd/tasks/agent-guidance.md: the skill looks before it asks. It calls
+// secret_list before every secret_request, matches a credential by its
+// description and not only by its name, and never reads a locked vault as a
+// missing credential.
+func TestSkillLooksBeforeItAsks(t *testing.T) {
+	s := string(skill.Content)
+	for _, want := range []string{
+		"Call `secret_list` before every `secret_request`, even when you think the name is new",
+		"Match the credential by what it is, not only by its name",
+		"a locked vault never means a credential is missing",
+		"ask the user in the chat which one to use, or whether it is new and global or this project's",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("skill does not say %q", want)
+		}
+	}
+}
+
+// S2 and S4 of odd/tasks/agent-guidance.md: the skill says a hook may open the
+// unlock dialog, and reads other_projects as names to reuse, not to use.
+func TestSkillCoversHookUnlockAndOtherProjects(t *testing.T) {
+	s := string(skill.Content)
+	for _, want := range []string{
+		"A hook (`post-bash`, `post-read`, `pre-write`, `user-prompt`) may also open the unlock dialog",
+		"`other_projects` lists the secrets stored in other projects",
+		"tell the user which one and that they can move it to the global layer",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("skill does not say %q", want)
+		}
+	}
+}
+
+// S3 of odd/tasks/agent-guidance.md: the skill reads `use` as the stored name
+// the user picked and uses it instead of the name it asked for.
+func TestSkillUsesThePickedStoredName(t *testing.T) {
+	s := string(skill.Content)
+	for _, want := range []string{
+		"the dialog first asks the user to pick a stored one or say it is new",
+		"When the result has `use`, that is the stored name the user picked: use it",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("skill does not say %q", want)
+		}
+	}
+}
+
+// S3 of odd/tasks/agent-guidance.md (T4b): a move that cannot happen or a name
+// asked twice changes nothing, and the skill says so in the internal row.
+func TestSkillExplainsTheMoveRefusals(t *testing.T) {
+	s := string(skill.Content)
+	for _, want := range []string{
+		"NAME is asked twice in this request; nothing was moved or stored",
+		"tell the user why and ask again once, asking for each name once",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("skill does not say %q", want)
+		}
+	}
+}
+
+// S3 of odd/tasks/agent-guidance.md (T4d): an internal refusal after a request
+// may come after the write, so the skill checks secret_list before asking again.
+func TestSkillChecksTheListAfterAnInternalRequestRefusal(t *testing.T) {
+	if !strings.Contains(string(skill.Content), "An `internal` refusal of a `secret_request` may come after the vault was written: call `secret_list` before asking again") {
+		t.Error("skill does not say to check secret_list after an internal request refusal")
+	}
+}
