@@ -1,6 +1,6 @@
 # Threat model
 
-**Status.** The controls below are built unless marked *planned*. The planned ones depend on in-terminal capture in the Pi extension (deferred) or on the npm launcher (Phase 5); see `ROADMAP.md`. Hosts in scope: Claude Code, Codex and Pi / Gentle Shell (Pi through MCP; the extension `qbit-vault-pi` 0.2.4 adds the guard and paste interception when the user installs it).
+**Status.** The controls below are built unless marked *planned*. The planned ones depend on in-terminal capture in the Pi extension (deferred) or on the npm launcher (Phase 5); see `ROADMAP.md`. Hosts in scope: Claude Code, Codex and Pi / Gentle Shell (Pi through MCP; the extension `qbit-vault-pi` 0.2.5 adds the guard and paste interception when the user installs it).
 
 ## Assets
 

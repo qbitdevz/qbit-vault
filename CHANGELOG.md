@@ -4,6 +4,8 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+`init` and `sync` now suggest the Pi / Gentle Shell extension 0.2.5 (git tag `pi-v0.2.5`, pushed at release): the output and write guard waits up to 180 s and passes `--unlock`, so a locked vault opens the unlock dialog from the guard too; 0.2.4 keeps working with this binary and answers at once.
+
 ### Changed
 
 - A locked vault no longer makes the agent stop and wait for you. The `vault_locked` hint is now `Call secret_list now: it opens the unlock dialog for the user. Do not stop and do not ask the user to unlock; call this tool again once the vault is open.`, and the texts of a withheld output, a blocked edit and an unchecked prompt end with `call secret_list now: it opens the unlock dialog for the user` (`odd/tasks/agent-guidance.md` S1).

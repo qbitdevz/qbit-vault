@@ -142,7 +142,7 @@ func TestHookPostShortValuesNeedAGrant(t *testing.T) {
 // still fails open with its warning (S3.4).
 func TestHookPostLockedPassphraseVaultWithholdsAndPromptFailsOpen(t *testing.T) {
 	w := passphraseWorld(t)
-	withBackend(t, answers()) // any prompt would fail the call
+	withBackend(t, answers(cancel())) // the unlock dialog the hook opens is cancelled
 	code, out, errs := w.run(postBashEvent(t, "k="+hkA), "hook", "post-bash")
 	if code != 0 || errs != "" || out != wantWithheldMsg(withheldLocked) {
 		t.Fatalf("code=%d out=%q err=%q", code, out, errs)
