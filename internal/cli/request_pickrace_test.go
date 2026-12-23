@@ -162,3 +162,65 @@ func TestRequestPushesOnlyWhenItWroteSomething(t *testing.T) {
 		t.Fatal("a request that wrote nothing pushed")
 	}
 }
+
+// Probes of the independent verifier (T4c): they pin behavior that already
+// held, before and after the checks moved inside the one write.
+
+const pkAskedTwice = "CF_ZONE_TOKEN is asked twice in this request; nothing was moved or stored"
+
+// Blog's record is picked first and carries the alias CF_ZONE_TOKEN; the second
+// field picks shop's record of that name: two records would end with one name.
+func TestProbeSecondPickNamedLikeAnAliasOfTheFirstMovesNothing(t *testing.T) {
+	w := pickWorld(t)
+	t.Chdir(bpRepo(t, w, "blog"))
+	w.mustRun("", "alias", "CF_API_TOKEN", "CF_ZONE_TOKEN", "--project")
+	w.outRepo()
+	pkProject(t, w, "shop", "CF_ZONE_TOKEN", "Cloudflare zone token")
+	// The second field is offered blog's record (by its alias) and shop's: shop's.
+	f := withBackend(t, answers(pick(0), pick(1), pick(2)))
+	before := pkStateOf(t, w)
+	code, m, out := w.broker("request", pkFields(w, "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ZONE_TOKEN"))
+	if r, _ := m["refusal"].(map[string]any); r["message"] != pkAskedTwice {
+		t.Fatalf("refusal = %v", r)
+	}
+	wantNothingChanged(t, w, f, before, code, m, out, "CF_ZONE_TOKEN", "choose,choose")
+}
+
+// The same clash the other way round: a field answered "It is new" comes first
+// and a later pick is a record that carries that name as an alias.
+func TestRequestANewNameThenAPickOfARecordWithThatAliasMovesNothing(t *testing.T) {
+	w := pickWorld(t)
+	t.Chdir(bpRepo(t, w, "blog"))
+	w.mustRun("", "alias", "CF_API_TOKEN", "CF_ZONE_TOKEN", "--project")
+	w.outRepo()
+	// CF_ZONE_TOKEN has no candidate here: it is new without a question.
+	f := withBackend(t, answers(pick(0), pick(1)))
+	before := pkStateOf(t, w)
+	code, m, out := w.broker("request", pkFields(w, "CF_ZONE_TOKEN", "CLOUDFLARE_API_TOKEN"))
+	if r, _ := m["refusal"].(map[string]any); r["message"] != pkAskedTwice {
+		t.Fatalf("refusal = %v", r)
+	}
+	wantNothingChanged(t, w, f, before, code, m, out, "CF_ZONE_TOKEN", "choose")
+}
+
+// The source project's origin changes while the permission question is open:
+// the record is in a paused layer by the time it would move.
+func TestProbeASourceProjectPausedDuringTheGridMovesNothing(t *testing.T) {
+	pinClock(t)
+	w := newWorld(t)
+	shop := bpRepo(t, w, "shop")
+	pkSetOrigin(t, shop, "git@github.com:acme/shop.git")
+	t.Chdir(shop)
+	w.mustRun("TESTSECRET_pk_shop\n", "set", "DOKPLOY_API_KEY", "--stdin", "--project", "--description", "Dokploy API key")
+	w.outRepo()
+	var before pkState
+	withBackendIface(t, &gridHook{Fake: answers(pick(0), pick(0)), fn: func() {
+		pkSetOrigin(t, shop, "https://github.com/other/thing.git")
+		before = pkStateOf(t, w)
+	}})
+	code, m, out := w.broker("request", pkRequest(w.outside, "TEC5_DOKPLOY_API_KEY", ""))
+	if before.files == nil {
+		t.Fatalf("the permission question was never shown: code=%d out=%s", code, out)
+	}
+	wantRefusedBeforeAnswer(t, w, before, code, m, out, "DOKPLOY_API_KEY", "DOKPLOY_API_KEY is in a paused project layer; it was not moved")
+}

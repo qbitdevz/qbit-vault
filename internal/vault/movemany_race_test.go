@@ -1,6 +1,7 @@
 package vault
 
 import (
+	"bytes"
 	"errors"
 	"path/filepath"
 	"testing"
@@ -92,5 +93,31 @@ func TestMoveManyAndPutChecksTheRequestingProjectInsideTheWrite(t *testing.T) {
 	var me MoveError
 	if !errors.Is(err, ErrPaused) || errors.As(err, &me) {
 		t.Fatalf("a paused project: err = %v", err)
+	}
+}
+
+// inPlaceEditor is a GrantsEditor that edits the body it is given in place and
+// returns the same slice, as the contract of DropRecord allows.
+type inPlaceEditor struct{ fakeEditor }
+
+func (*inPlaceEditor) DropRecord(body []byte, _, _ string) ([]byte, int, error) {
+	copy(body, "EDITED")
+	return body, 1, nil
+}
+
+// The grants body the edit works on is wiped when the write ends; what is saved
+// must not share memory with it, whatever the editor returns.
+func TestMoveManyAndPutSavesTheGrantsFromAPrivateCopy(t *testing.T) {
+	v, _ := newVault(t)
+	blog := layerOf(t, mkRepo(t, t.TempDir(), "blog", false))
+	mustPut(t, v, blog, "CF_API_TOKEN", rec("TESTSECRET_mm_cf"))
+	setGrants(t, v, []byte("original grants body"))
+
+	res, err := v.MoveManyAndPut(Layer{}, []MoveItem{{"CF_API_TOKEN", blog}}, Global(), Global(), nil, nil, &inPlaceEditor{})
+	if err != nil || res.Changed == 0 {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+	if got, _ := getGrants(t, v); !bytes.HasPrefix(got, []byte("EDITED")) || !bytes.HasSuffix(got, []byte("grants body")) {
+		t.Fatalf("the saved grants are %q, not the edited body", got)
 	}
 }

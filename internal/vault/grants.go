@@ -1,6 +1,7 @@
 package vault
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -401,7 +402,9 @@ func (v *Vault) MoveManyAndPut(here Layer, moves []MoveItem, to, putLayer Layer,
 				if err != nil {
 					return err
 				}
-				st, aad, pending = s, a, out
+				// out may share memory with gb, which is wiped when this callback
+				// returns and before pending is saved: keep a copy of its own.
+				st, aad, pending = s, a, bytes.Clone(out)
 				res.Changed, res.Reset = n, reset
 			}
 			return nil
