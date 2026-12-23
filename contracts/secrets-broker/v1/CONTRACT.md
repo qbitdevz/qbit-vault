@@ -25,7 +25,7 @@ Responses carry `ok: true` with the op's payload, or `ok: false` with a **refusa
 
 ## Layers
 
-Every secret lives in one **layer**: `global`, or `project` (the repository that contains `cwd`). In requests, `layer: "project"` always means *the project of this envelope's `cwd`*; the model never names another repository, so it cannot reach another project's secrets. A name resolves to the project secret when one exists, else to the global one (`STORAGE.md` § Layers). Grants bind to the resolved layer.
+Every secret lives in one **layer**: `global`, or `project` (the repository that contains `cwd`). In requests, `layer: "project"` always means *the project of this envelope's `cwd`*; the model never names another repository, so it cannot reach another project's secrets (`list` may show their names, § `list`, and nothing else). A name resolves to the project secret when one exists, else to the global one (`STORAGE.md` § Layers). Grants bind to the resolved layer.
 
 ## Operations
 
@@ -116,6 +116,8 @@ Response:
     "grant": { "scope": "session", "expires_at": "…" } },
   { "name": "DATABASE_URL", "layer": "project", "overrides_global": true, "…": "…", "grant": null } ],
   "unlinked_match": null,
+  "other_projects": [
+  { "name": "CF_API_TOKEN", "kind": "secret", "description": "Cloudflare API token", "project": "blog" } ],
   "policy": { "…": "see below" } }
 ```
 
@@ -127,7 +129,9 @@ Response:
 
 `previous_until` is present only while the secret has a previous value the user can restore (§ Previous value): an RFC 3339 time, the end of the 7 days that started when the value was replaced. It is a time, never the value, nor its length; absent when there is none, and clients that do not know it ignore it (additive, issue #62).
 
-Returns the secrets that resolve from `cwd`: every secret of the current project layer, plus every global secret not overridden by it. `project` is `null` outside a repository. Other projects' secrets are never listed. Never values. `unlinked_match` is `{ "label": "shop-api" }` when sync brought a project layer from another device whose origin URL matches this repository but the user has not linked it here (`REMOTE_SYNC.md` § 7.5): the agent may suggest that the user run `qbit-vault link shop-api`; it cannot link it itself. Otherwise `null`.
+Returns the secrets that resolve from `cwd`: every secret of the current project layer, plus every global secret not overridden by it. `project` is `null` outside a repository. Never values. Other projects' secrets are not in `secrets`: they never resolve from `cwd`. `unlinked_match` is `{ "label": "shop-api" }` when sync brought a project layer from another device whose origin URL matches this repository but the user has not linked it here (`REMOTE_SYNC.md` § 7.5): the agent may suggest that the user run `qbit-vault link shop-api`; it cannot link it itself. Otherwise `null`.
+
+`other_projects` lists the secrets stored in the project layers of this vault that are **not** the project of `cwd`, by name only, so the agent can tell the user that a credential it needs already exists elsewhere instead of asking for it again (additive, capability row `other_project_names`). One entry per secret: `name`, `kind`, `description` (the same text the user wrote, as in `secrets`) and `project`, the label of its layer, which is the base name of its repository (`blog`), never a path. It is sorted by `name`, then `project`; two repositories with the same base name give two entries with the same `project`. It is absent when no other project layer holds anything (never an empty array). It excludes the global layer (global secrets are in `secrets`) and the project of `cwd`: a linked Git worktree is its main clone's project, so its own layer is never listed here, and outside a repository every project layer is "other". A project layer that is paused, or whose repository is gone from this device, is listed like the rest; a layer a sync brought from another device and that is not linked here is not (it resolves nowhere, and may be this repository, see `unlinked_match`). An entry carries no `grant`, `aliases`, `layer`, timestamps, path or value, and the name does **not** resolve from `cwd`: `exec`, `check` and `request` treat it exactly as an unknown name, and listing writes no grant, no audit record and no vault change. The agent learns names, kinds, descriptions and project labels of other projects, nothing it can use; moving such a secret to the global layer is an action of the user.
 
 `policy` tells the agent everything it may and may not do. Its strings are normative (hosts ship them verbatim) and the same text is the MCP server's `instructions`:
 
@@ -343,7 +347,7 @@ Response:
   "layers": ["global","project"],
   "prompt_backends": ["pi-ui","osascript","powershell","zenity","kdialog","tty"],
   "field_kinds": ["secret","text"], "max_fields": 8,
-  "keychain": "secret-service", "streaming": true, "sync": false, "refusal_hints": 1, "dialog_locale": 1, "secret_check": 1, "value_revert": 1, "last_use": 1, "secret_files": 1, "all_projects_scope": 1, "next_step_not_error": 1, "ssh_agent": 1, "ssh_generate": 1 }
+  "keychain": "secret-service", "streaming": true, "sync": false, "refusal_hints": 1, "dialog_locale": 1, "secret_check": 1, "value_revert": 1, "last_use": 1, "secret_files": 1, "all_projects_scope": 1, "next_step_not_error": 1, "other_project_names": 1, "ssh_agent": 1, "ssh_generate": 1 }
 ```
 
 `refusal_hints: 1` is a capability row (additive, same major): the broker puts a `hint` on every refusal (and a `rule` on `dump_command`), see § Refusals. A host that does not find the row must not depend on those fields. The `capabilities` version string is unchanged.
@@ -355,6 +359,8 @@ Response:
 `value_revert: 1` is a capability row (additive, same major, issue #62): `manage` accepts the action `revert` and `list` may carry `previous_until` (§ Previous value). A host that does not find the row must not send `revert` (an older broker answers `invalid request: action`). The `capabilities` version string stays `1.1`.
 
 `last_use: 1` is a capability row (additive, same major, issue #62): `list` may carry `last_used_at`, `last_exit_code` and `last_ok_at` (§ Last use). Clients that do not know the fields ignore them. The `capabilities` version string stays `1.1`.
+
+`other_project_names: 1` is a capability row (additive, same major): `list` may carry `other_projects` (§ `list`). Clients that do not know the field ignore it, so a host does not need the row to read `list`; it tells a host whether to expect the field. The `capabilities` version string stays `1.1`.
 
 `secret_files: 1` is a capability row (additive, same major): `exec` and `exec_start` accept `as` in `secrets[]` (§ Secret files). A host that does not find the row must not send `as` (an older broker refuses the unknown field). The `capabilities` version string stays `1.1`.
 
@@ -492,7 +498,7 @@ These descriptions are shipped verbatim to every host so models see the same con
 
 **`secret_request`** — "Ask the user for permission to use one or several named secrets (e.g. GITHUB_TOKEN, or DB_HOST, DB_USER and DB_PASSWORD together) in later commands. Ask for everything one task needs in a single call: up to 8 fields, each 'secret' (masked) or 'text' (visible, for non-secret values such as a hostname). The user will type or approve them outside the chat. You NEVER receive the values; you receive references and a grant. A name may be an alias of a stored secret (secret_list shows aliases). Give a concrete reason (what command, what for). Do not request secrets you do not need for the current task. If the user declines, do not ask again. To get a new SSH key (for a server or a Git host) pass one name and generate: 'ssh-ed25519' instead of asking for a value: the vault creates the key pair, you receive only the public key and its fingerprint (never the private key), and the user installs the public key; then use the key with secret_exec as: 'ssh-agent'."
 
-**`secret_list`** — "List the secrets available from this directory (global ones and this project's), and the rules for what you can and cannot do with them. Values are never returned; a secret may list aliases, other names that work wherever its name does. Call this first when you need a credential."
+**`secret_list`** — "List the secrets available from this directory (global ones and this project's), and the rules for what you can and cannot do with them. Values are never returned; a secret may list aliases, other names that work wherever its name does. other_projects, when present, names secrets stored in other projects (name, kind, description, project): you cannot use them from here and they carry no grant, but one may be the credential you need, so tell the user which one instead of asking for the same credential again; the user can move it to the global layer. Call this first when you need a credential."
 
 **`secret_manage`** — "Propose a change to a secret: remove it, edit its metadata, move it between global and this project, replace its value, or revert it to the previous value (only while secret_list shows previous_until for it). The user confirms or declines outside the chat; nothing changes without that. You never see values and you cannot grant access. The name may be an alias of a stored secret (secret_list shows aliases), except to remove it. Removing an SSH key also removes its public key (NAME_PUB). Give a concrete reason."
 

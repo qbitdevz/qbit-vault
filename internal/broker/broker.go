@@ -62,6 +62,10 @@ const (
 	// a refusal that names the next step (grant_required, unknown_secret) is
 	// not an error result (CONTRACT.md § capabilities).
 	NextStepNotError = 1
+	// OtherProjectNames is the capability row for the optional `other_projects`
+	// of list: the names stored in other projects' layers, never usable from
+	// here (CONTRACT.md § list).
+	OtherProjectNames = 1
 	// MaxSecretFiles is the most secrets of one exec that may be `as: file`.
 	MaxSecretFiles = 8
 	// SSHAgent is the capability row for `as: "ssh-agent"` in an exec secret:
@@ -223,7 +227,7 @@ func dispatch(ctx context.Context, e Envelope, m fields, b Backend, t Transport)
 		if res.Secrets == nil {
 			res.Secrets = []SecretMeta{}
 		}
-		return ListResponse{OK: true, Project: res.Project, Secrets: res.Secrets, UnlinkedMatch: res.Unlinked, Policy: policy(res.Project != nil, res.Cooldowns)}, nil
+		return ListResponse{OK: true, Project: res.Project, Secrets: res.Secrets, UnlinkedMatch: res.Unlinked, OtherProjects: res.OtherProjects, Policy: policy(res.Project != nil, res.Cooldowns)}, nil
 	case "exec":
 		r, err := execRequest(m)
 		if err != nil {
@@ -361,6 +365,7 @@ func capabilities(info Info) any {
 		SecretFiles    int      `json:"secret_files"`
 		AllProjects    int      `json:"all_projects_scope"`
 		NextStep       int      `json:"next_step_not_error"`
+		OtherNames     int      `json:"other_project_names"`
 		SSHAgent       int      `json:"ssh_agent,omitempty"`
 		SSHGenerate    int      `json:"ssh_generate,omitempty"`
 		ExecJobs       int      `json:"exec_jobs,omitempty"`
@@ -370,7 +375,7 @@ func capabilities(info Info) any {
 		pb = []string{}
 	}
 	c := caps{OK: true, Contract: Contract, Capabilities: Capabilities, Ops: ops, Layers: layers,
-		PromptBackends: pb, FieldKinds: FieldKinds, MaxFields: MaxFields, Keychain: info.Keychain, Streaming: info.Streaming, RefusalHints: RefusalHints, DialogLocale: DialogLocale, SecretCheck: SecretCheck, ValueRevert: ValueRevert, LastUse: LastUse, SecretFiles: SecretFiles, AllProjects: AllProjectsScope, NextStep: NextStepNotError}
+		PromptBackends: pb, FieldKinds: FieldKinds, MaxFields: MaxFields, Keychain: info.Keychain, Streaming: info.Streaming, RefusalHints: RefusalHints, DialogLocale: DialogLocale, SecretCheck: SecretCheck, ValueRevert: ValueRevert, LastUse: LastUse, SecretFiles: SecretFiles, AllProjects: AllProjectsScope, NextStep: NextStepNotError, OtherNames: OtherProjectNames}
 	if info.SSHAgent {
 		c.SSHAgent = SSHAgent
 	}

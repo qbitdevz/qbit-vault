@@ -417,3 +417,18 @@ func TestSkillLooksBeforeItAsks(t *testing.T) {
 		}
 	}
 }
+
+// S2 and S4 of odd/tasks/agent-guidance.md: the skill says a hook may open the
+// unlock dialog, and reads other_projects as names to reuse, not to use.
+func TestSkillCoversHookUnlockAndOtherProjects(t *testing.T) {
+	s := string(skill.Content)
+	for _, want := range []string{
+		"A hook (`post-bash`, `post-read`, `pre-write`, `user-prompt`) may also open the unlock dialog",
+		"`other_projects` lists the secrets stored in other projects",
+		"tell the user which one and that they can move it to the global layer",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("skill does not say %q", want)
+		}
+	}
+}

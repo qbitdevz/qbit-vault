@@ -214,9 +214,21 @@ func TestUnconfirmedWorktreeLinksKeepTheirOwnProject(t *testing.T) {
 				t.Fatalf("GITHUB_TOKEN: code=%d out=%q", code, out)
 			}
 			// The broker agrees (the MCP server uses it).
-			_, _, bl := w.broker("list", envelope("list", dir, ""))
-			if strings.Contains(bl, w.root) || strings.Contains(bl, "PROJ_KEY") {
-				t.Fatalf("broker list sees the main clone's project: %s", bl)
+			_, bm, bl := w.broker("list", envelope("list", dir, ""))
+			if strings.Contains(bl, w.root) {
+				t.Fatalf("broker list names the main clone: %s", bl)
+			}
+			// The main clone is another project here: its names may be shown
+			// as other_projects (agent-guidance S4), never as a secret of this
+			// directory.
+			for _, s := range bm["secrets"].([]any) {
+				if s.(map[string]any)["name"] == "PROJ_KEY" {
+					t.Fatalf("broker list sees the main clone's project: %s", bl)
+				}
+			}
+			others, _ := bm["other_projects"].([]any)
+			if len(others) != 1 || others[0].(map[string]any)["name"] != "PROJ_KEY" {
+				t.Fatalf("PROJ_KEY is not under other_projects only: %s", bl)
 			}
 			exe := child(t, "mark", marker(t), 0)
 			c, m, _ := w.broker("exec", envelope("exec", dir, `"command":`+jsonString(exe)+`,"secrets":[{"name":"PROJ_KEY","from":"PROJ_KEY"}]`))

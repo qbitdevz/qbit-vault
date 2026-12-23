@@ -37,10 +37,11 @@ credentials (Cloudflare, Dokploy) it asks for them again under another name or l
 
 | ID | Title | Specs | Route | Risk | Commit |
 | --- | --- | --- | --- | --- | --- |
-| T1 | Locked texts (refusal hint, hooks, Pi) + skill rules | S1, S5 | inline | 3 (contract hint text, skill) | |
-| T2 | Hooks open the unlock dialog; hook timeouts | S2 | worker | 2, 5 (guards, host config) | |
-| T3 | `secret_list` names in other projects | S4 | worker | 2, 3 (threat model, contract field) | |
+| T1 | Locked texts (refusal hint, hooks, Pi) + skill rules | S1, S5 | inline | 3 (contract hint text, skill) | 025e52e |
+| T2 | Hooks open the unlock dialog; hook timeouts | S2 | worker | 2, 5 (guards, host config) | 16624f5 |
+| T3 | `secret_list` names in other projects | S4 | worker | 2, 3 (threat model, contract field) | 7b1a9de |
 | T4 | Pick stored or new in the request dialog; move to global | S3 | worker | 1, 2 (moves a record) | |
+| T2b | A hook whose 150 s budget ends the dialog starts the 60 s cooldown like a timed-out dialog | S2 | worker | 2 | b431450 |
 | T5 | Leak battery, CONTRACT/THREAT_MODEL/CLI docs, changelog | S1-S5 | inline | none | |
 
 ## Log
@@ -63,3 +64,13 @@ credentials (Cloudflare, Dokploy) it asks for them again under another name or l
   `openSessionQuiet` (`internal/cli/hookcmd.go:116-119`); hint `internal/refusal/refusal.go:71`; similar names only
   in the SAVE form (`internal/cli/similar.go`); hook timeouts 30 s (`internal/hosts/claude/claude.go:39`,
   `internal/hosts/codex/hooks.go:17`).
+- L4. 2026-12-23. T1 025e52e (assess: medium, review not due). T2 16624f5: post-bash, post-read, pre-write and
+  user-prompt reuse agentPassphrase; dialog ≤120 s inside a 150 s hook budget; Claude/Codex/Pi hook timeouts 180 s
+  (pre-bash 10 s); sync rewrites an old 30 s install. Gap found: a budget expiry starts no cooldown, so the next hook
+  reopens the dialog (T2b). T3 7b1a9de: `other_projects` (name, kind, description, project label = repository base
+  name, no path), capability row `other_project_names: 1`, capabilities stay 1.1 (CONTRACT.md:3 rule); unconfirmed
+  worktree test narrowed to `secrets`. Pi README still says 30 s and package version 0.2.4 (T5).
+- L5. 2026-12-23. T2b b431450: the budget uses `context.WithTimeoutCause(errHookBudget)`; `startUnlockCooldown`
+  (internal/cli/unlockcooldown.go, the real file of the surface named cooldown.go) starts the cooldown when the budget
+  ended the dialog. T5 docs 502fae8 (THREAT_MODEL L54, L55, R28; skill; changelog; Pi README). Slice: the branch is
+  past 400 changed lines; publish as chained PRs (T1; T2+T2b; T3; T4; docs), user decides push/PR.
