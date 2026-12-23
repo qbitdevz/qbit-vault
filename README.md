@@ -7,10 +7,14 @@ A [Pi](https://pi.dev) / Gentle Shell extension for [QBit Vault](https://github.
 - `/vault rm NAME [global|project]`, `/vault revoke NAME|--all`, `/vault audit [--tail N]`, `/vault doctor`.
 - Footer status: `🔐 <n> grants`, `🔐 vault`, `🔒 locked`, or `🔐 update qbit-vault` when your qbit-vault is older than 1.4.0 (run `qbit-vault update`); nothing when there is no vault.
 - Paste interception: a message you type or paste into the chat that contains something shaped like a secret (GitHub, OpenAI, Anthropic, AWS, Slack, Stripe, Google, npm and Vercel tokens, JWTs, private keys, database URLs with a password, `KEY=<high-entropy value>`) is not sent as typed. You are asked `This looks like a <kind>. Store it in QBit Vault?` and choose `Store as NAME (all projects)`, `Store as NAME (this project)` (inside a repository), `Store under another name…` or `Don't store, drop the message`. A stored value is replaced by `secret://NAME` in the message the model gets; a drop, a refusal (name taken, vault locked) or a session with no interactive UI sends nothing. Storing runs `qbit-vault set NAME --global|--project --stdin --json` with the value on stdin and creates no grant. Only text you type is scanned (`source === "interactive"`); the patterns are `secret-patterns.yaml`, a copy of `defaults/secret-patterns.yaml` that a Go test keeps identical.
-- Output and write guard (0.2.0): the result of the built-in `bash`, `powershell`, `read`, `grep`, `find` and `ls` tools goes to `qbit-vault hook post-bash|post-read --host pi` (over stdin), and every stored value in it is replaced by `[REDACTED:NAME]` before the model sees it; the structured copy of the result is dropped. A `write` whose `content`, or an `edit` whose `edits[].newText`, carries a stored value is blocked with `This edit would write the value of the stored secret NAME to a file, so qbit-vault blocked it. Give the value to the command that needs it with secret_exec instead.` With no `qbit-vault` binary, no vault or nothing to redact, everything passes unchanged and nothing is shown. If the binary is there but cannot check (timeout after 30 s, a locked vault, a crash, an answer it cannot read), the output is replaced by `output withheld: qbit-vault could not check it for secrets (<reason>)` and the edit is blocked with `qbit-vault could not check this edit for secrets (<reason>)`, with the fixed reasons `vault locked`, `output too large`, `edit too large`, `timeout` or `internal error`. Unlock with `qbit-vault unlock`. Not covered: streaming partial output while a command runs, a value split across two results, and MCP tool output.
+- Output and write guard (0.2.0): the result of the built-in `bash`, `powershell`, `read`, `grep`, `find` and `ls` tools goes to `qbit-vault hook post-bash|post-read --host pi` (over stdin), and every stored value in it is replaced by `[REDACTED:NAME]` before the model sees it; the structured copy of the result is dropped. A `write` whose `content`, or an `edit` whose `edits[].newText`, carries a stored value is blocked with `This edit would write the value of the stored secret NAME to a file, so qbit-vault blocked it. Give the value to the command that needs it with secret_exec instead.` With no `qbit-vault` binary, no vault or nothing to redact, everything passes unchanged and nothing is shown. If the binary is there but cannot check (timeout after 180 s, a locked vault the user did not unlock in the dialog the hook opens, a crash, an answer it cannot read), the output is replaced by `output withheld: qbit-vault could not check it for secrets (<reason>)` and the edit is blocked with `qbit-vault could not check this edit for secrets (<reason>)`, with the fixed reasons `vault locked`, `output too large`, `edit too large`, `timeout` or `internal error`. Unlock with `qbit-vault unlock`. Not covered: streaming partial output while a command runs, a value split across two results, and MCP tool output.
 - When the Pi session ends, its `session` grants are revoked (best effort; the grant TTL is the backstop).
 
 The agent keeps using QBit Vault through its MCP tools (`secret_request`, `secret_list`, `secret_exec`, `secret_manage`). This package does not replace them.
+
+## SSH keys
+
+SSH keys (QBit Vault 1.15.0) need nothing from this extension: a key is two ordinary vault entries, `NAME` and `NAME_PUB`. The agent asks for and uses one through the MCP tools (`secret_request` with `generate: "ssh-ed25519"`, `secret_exec` with `as: "ssh-agent"`), `/vault list` shows the entries like any other, and the output and write guard redacts a stored private key like any value. `ssh-keygen`, `ssh-import`, `ssh-export` and `ssh-rm` are user-only commands you run in your own terminal; there is no `/vault ssh-…` command. A private key pasted into the chat is offered for storage as an ordinary secret (no `NAME_PUB`); use `qbit-vault ssh-import NAME --file PATH` to store a key you already have as an SSH key.
 
 ## Requirements
 
@@ -23,20 +27,20 @@ The package is not published to npm. It is distributed as an immutable git tag o
 In Gentle Shell (it passes everything after `--` to Pi):
 
 ```sh
-gentle-shell -- install git:github.com/qbitdevz/qbit-vault@pi-v0.2.4
+gentle-shell -- install git:github.com/qbitdevz/qbit-vault@pi-v0.2.5
 ```
 
 In plain Pi:
 
 ```sh
-pi install git:github.com/qbitdevz/qbit-vault@pi-v0.2.4
+pi install git:github.com/qbitdevz/qbit-vault@pi-v0.2.5
 ```
 
 To try it for one run without installing it, load the same source with `-e`:
 
 ```sh
-gentle-shell -- -e git:github.com/qbitdevz/qbit-vault@pi-v0.2.4
-pi -e git:github.com/qbitdevz/qbit-vault@pi-v0.2.4
+gentle-shell -- -e git:github.com/qbitdevz/qbit-vault@pi-v0.2.5
+pi -e git:github.com/qbitdevz/qbit-vault@pi-v0.2.5
 ```
 
 To update, install the newer tag (for example `@pi-v0.3.0`): a tag is pinned, so Pi never moves a configured ref by itself. Tags are never moved or reused. `qbit-vault init` and `sync` print the install line for the version that matches your `qbit-vault` binary, for you to run.
