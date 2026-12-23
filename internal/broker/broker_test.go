@@ -147,7 +147,7 @@ func TestErrorsNeverEchoInput(t *testing.T) {
 
 func TestCapabilities(t *testing.T) {
 	got := string(Handle(context.Background(), []byte(env("capabilities", "")), &fake{}, TransportHost))
-	want := `{"ok":true,"contract":"qbit-vault.secrets-broker/v1","capabilities":"1.1","ops":["request","list","exec","manage","check","grant","revoke","capabilities"],"layers":["global","project"],"prompt_backends":["zenity","tty"],"field_kinds":["secret","text"],"max_fields":8,"keychain":"secret-service","streaming":true,"sync":false,"refusal_hints":1,"dialog_locale":1,"secret_check":1,"value_revert":1,"last_use":1,"secret_files":1,"all_projects_scope":1,"next_step_not_error":1,"other_project_names":1}` + "\n"
+	want := `{"ok":true,"contract":"qbit-vault.secrets-broker/v1","capabilities":"1.1","ops":["request","list","exec","manage","check","grant","revoke","capabilities"],"layers":["global","project"],"prompt_backends":["zenity","tty"],"field_kinds":["secret","text"],"max_fields":8,"keychain":"secret-service","streaming":true,"sync":false,"refusal_hints":1,"dialog_locale":1,"secret_check":1,"value_revert":1,"last_use":1,"secret_files":1,"all_projects_scope":1,"next_step_not_error":1,"other_project_names":1,"request_pick":1}` + "\n"
 	if got != want {
 		t.Fatalf("got  %s\nwant %s", got, want)
 	}
@@ -530,7 +530,7 @@ func (f *sshFake) Info() Info {
 // capabilities reports ssh_agent only for a backend that offers the agent
 // (Linux and macOS), after next_step_not_error and before exec_jobs.
 func TestCapabilitiesSSHAgent(t *testing.T) {
-	base := `{"ok":true,"contract":"qbit-vault.secrets-broker/v1","capabilities":"1.1","ops":["request","list","exec","manage","check","grant","revoke","capabilities"],"layers":["global","project"],"prompt_backends":["zenity","tty"],"field_kinds":["secret","text"],"max_fields":8,"keychain":"secret-service","streaming":true,"sync":false,"refusal_hints":1,"dialog_locale":1,"secret_check":1,"value_revert":1,"last_use":1,"secret_files":1,"all_projects_scope":1,"next_step_not_error":1,"other_project_names":1`
+	base := `{"ok":true,"contract":"qbit-vault.secrets-broker/v1","capabilities":"1.1","ops":["request","list","exec","manage","check","grant","revoke","capabilities"],"layers":["global","project"],"prompt_backends":["zenity","tty"],"field_kinds":["secret","text"],"max_fields":8,"keychain":"secret-service","streaming":true,"sync":false,"refusal_hints":1,"dialog_locale":1,"secret_check":1,"value_revert":1,"last_use":1,"secret_files":1,"all_projects_scope":1,"next_step_not_error":1,"other_project_names":1,"request_pick":1`
 	for name, tc := range map[string]struct {
 		ssh, jobs bool
 		tail      string

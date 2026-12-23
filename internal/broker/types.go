@@ -285,6 +285,11 @@ type Ref struct {
 	Name  string `json:"name"`
 	Ref   string `json:"ref"`
 	Layer string `json:"layer"`
+	// Use is the stored name to use in place of Name, present only when the
+	// user answered the pick question of `request` with a stored secret
+	// (CONTRACT.md § request, capability row request_pick); Ref is then that
+	// stored name's.
+	Use string `json:"use,omitempty"`
 }
 
 // RequestResponse is the `request` success payload. PublicKey and Fingerprint
@@ -296,6 +301,7 @@ type RequestResponse struct {
 	Refs        []Ref     `json:"refs"`
 	Ref         string    `json:"ref,omitempty"`
 	Layer       string    `json:"layer,omitempty"`
+	Use         string    `json:"use,omitempty"`
 	Grant       GrantInfo `json:"grant"`
 	PublicKey   string    `json:"public_key,omitempty"`
 	Fingerprint string    `json:"fingerprint,omitempty"`
