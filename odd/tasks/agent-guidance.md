@@ -1,0 +1,65 @@
+# Feature: the agent unlocks and reuses stored credentials without the user steering it
+
+Status: decisions taken 2026-12-23 (ask_user_question, L2). Branch feat/agent-guidance.
+Problem: with a locked vault the agent reports and stops instead of making the unlock dialog appear; with stored
+credentials (Cloudflare, Dokploy) it asks for them again under another name or layer, and the user has to cancel.
+
+## Specs
+
+- S1. A locked vault makes the agent open the unlock dialog, never stop. User: "cuando esta bloqueada la bobeda o el
+  vault sol avisa y corta pero nunca pide que la desbloquees o directamente te aparece el mensaje para poder la
+  contraseña de desbloqueo. esto es molesto porque tenes que decirle o pedirle que el te lo pida para vos ingresar la
+  contraseña." Every text the agent reads for a locked vault (the `vault_locked` hint, the hook messages
+  `output withheld: ... (vault locked)`, `could not check this edit/prompt for secrets (vault locked)`, the Pi
+  extension messages) tells it to call `secret_list` now, which opens the dialog, and not to ask the user to unlock.
+  The current hint "call it again once the user has unlocked" reads as "wait for the user" and is replaced.
+- S2. Hooks open the unlock dialog. User choice: "Además, los hooks abren el diálogo". A hook that needs the vault
+  (post-bash, post-read, pre-write, user-prompt) and finds it locked opens the same agent unlock dialog the tools open:
+  one dialog per vault home, the 60 s cancel cooldown, `QBIT_VAULT_NO_PROMPT_UNLOCK=1` turns it off. pre-bash never
+  needs the vault and is unchanged. The hook timeouts installed by `sync` grow enough to type a passphrase.
+- S3. Before asking for a new value, the user picks a stored one or says it is new. User: "yo creo que deberia avisar
+  o listar los que tiene guardado y poder elegir o bien poder decirle si es nuevo o ya esta.. pero si o si deberia
+  hacerlo ya que muchas veces una credencial o secreto puede usarse en varios proyectos (global) o bien solo en 1..
+  mayormente cuando son servicios de infra en donde se despliega todo se comparte". When `secret_request` names a
+  credential that does not resolve here and stored candidates exist (similar names visible here, and names stored in
+  other projects, S4), the dialog lists them first: use one of them, or "it is new" (then the usual layer question,
+  global or this project). Picking a candidate from another project moves it to the global layer, in the same dialog,
+  as an explicit user action. The response tells the agent which stored name to use.
+- S4. Names stored in other projects are visible by name only. User choice: "Mostrar solo el nombre". `secret_list`
+  reports secrets stored in another project's layer by name (and its description), never a value, a grant or a way to
+  use it from here, so the agent proposes reusing it instead of asking again. Supersedes
+  `odd/tasks/repeat-requests.md` S1 "never another project's" for this purpose.
+- S5. The skill always looks before it asks. User: "no se si es el prompt o skill que hace que el agente a veces no
+  sepa bien que hacer en todos los casos". `SKILL.md`: `secret_list` before every `secret_request`; match by
+  description and service, not only by name; use S4's other-project names; on a locked vault call `secret_list`.
+
+## Tasks
+
+| ID | Title | Specs | Route | Risk | Commit |
+| --- | --- | --- | --- | --- | --- |
+| T1 | Locked texts (refusal hint, hooks, Pi) + skill rules | S1, S5 | inline | 3 (contract hint text, skill) | |
+| T2 | Hooks open the unlock dialog; hook timeouts | S2 | worker | 2, 5 (guards, host config) | |
+| T3 | `secret_list` names in other projects | S4 | worker | 2, 3 (threat model, contract field) | |
+| T4 | Pick stored or new in the request dialog; move to global | S3 | worker | 1, 2 (moves a record) | |
+| T5 | Leak battery, CONTRACT/THREAT_MODEL/CLI docs, changelog | S1-S5 | inline | none | |
+
+## Log
+
+- L1. 2026-12-23. User: "noto que el agente cuando trabaja con el vault hay cosas que no decide bien, por ejemplo
+  cuando esta bloqueada la bobeda o el vault sol avisa y corta pero nunca pide que la desbloquees o directamente te
+  aparece el mensaje para poder la contraseña de desbloqueo. esto es molesto porque tenes que decirle o pedirle que el
+  te lo pida para vos ingresar la contraseña. tambien he notado que tiene credenciales o secretos ya guardado y no los
+  busca bien, los vuelve a pedir. me paso con la api key de CF que estaba guardada y me volvio a pedirla.. o dokploy
+  tambien, deberia chequear bien si es global o del proyecto y ver si no esta ya guardada antes de volver a pedirla,
+  porque sino la pide y tengo que cancelar todo y aclararle cual es. yo lo puedo hacer pero para un usuario normal es
+  molesto"
+- L2. 2026-12-23. Decisions: locked → "Además, los hooks abren el diálogo"; similar name → (custom) "que formulario?
+  yo creo que deberia avisar o listar los que tiene guardado y poder elegir o bien poder decirle si es nuevo o ya
+  esta.. pero si o si deberia hacerlo ya que muchas veces una credencial o secreto puede usarse en varios proyectos
+  (global) o bien solo en 1.. mayormente cuando son servicios de infra en donde se despliega todo se comparte"; other
+  project → "Mostrar solo el nombre". Follow-up: "no se si es el prompt o skill que hace que el agente a veces no sepa
+  bien que hacer en todos los casos".
+- L3. 2026-12-23. Exploration evidence: tools open the dialog (`internal/cli/session.go:97-103`); hooks use
+  `openSessionQuiet` (`internal/cli/hookcmd.go:116-119`); hint `internal/refusal/refusal.go:71`; similar names only
+  in the SAVE form (`internal/cli/similar.go`); hook timeouts 30 s (`internal/hosts/claude/claude.go:39`,
+  `internal/hosts/codex/hooks.go:17`).

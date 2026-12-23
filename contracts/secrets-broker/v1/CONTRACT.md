@@ -441,7 +441,7 @@ Hints by type (`dump_command` takes its hint from its `rule`, below):
 | `scope_binary` | The user must add the program to the secret's binaries; ask them. |
 | `no_project` | Use the global layer, or run from inside the repository. |
 | `not_model_callable` | This is a user-only action; ask the user to run it. |
-| `vault_locked` | A QBit Vault tool call such as secret_list opens the unlock dialog; call it again once the user has unlocked. |
+| `vault_locked` | Call secret_list now: it opens the unlock dialog for the user. Do not stop and do not ask the user to unlock; call this tool again once the vault is open. |
 | `vault_corrupt` | Stop; the user runs 'qbit-vault restore'. |
 | `timeout` | Raise timeout_ms or split the command. |
 | `contract_mismatch` | Update qbit-vault; the user runs 'qbit-vault sync' and restarts the agent. |

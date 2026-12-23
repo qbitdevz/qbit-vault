@@ -394,7 +394,7 @@ func TestHooksNeverAskThePassphrase(t *testing.T) {
 	if code, out, errs := w.run(pre, "hook", "pre-bash"); code != 0 || out != "" || errs != "" {
 		t.Fatalf("pre-bash code=%d out=%q err=%q", code, out, errs)
 	}
-	if code, out, errs := w.run(postBashEvent(t, "k=v"), "hook", "post-bash"); code != 0 || out != wantWithheldPost("vault locked") || errs != "" {
+	if code, out, errs := w.run(postBashEvent(t, "k=v"), "hook", "post-bash"); code != 0 || out != wantWithheldMsg(withheldLocked) || errs != "" {
 		t.Fatalf("post-bash code=%d out=%q err=%q", code, out, errs)
 	}
 	if code, out, errs := w.run(`{"hook_event_name":"UserPromptSubmit","prompt":"hi"}`, "hook", "user-prompt"); code != 0 || out != wantHookLockedPrompt || errs != "" {

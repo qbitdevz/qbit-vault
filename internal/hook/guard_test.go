@@ -14,20 +14,21 @@ import (
 // S2.2: when the check cannot run the output is withheld, with a fixed reason.
 func TestPostWithholdsWhenItCannotCheck(t *testing.T) {
 	in := postEvent(t, "posttooluse_bash.json", "KEY="+tsPlain)
+	const withheld = "output withheld: qbit-vault could not check it for secrets ("
 	cases := []struct {
-		name   string
-		src    Source
-		reason string
+		name string
+		src  Source
+		msg  string
 	}{
-		{"locked", (&source{err: ErrLocked}).get, "vault locked"},
-		{"locked, wrapped", (&source{err: errors.Join(errors.New("x"), ErrLocked)}).get, "vault locked"},
-		{"other error", (&source{err: errors.New("boom " + tsPlain)}).get, "internal error"},
-		{"panic", func() (*redact.Redactor, error) { panic(tsPlain) }, "internal error"},
+		{"locked", (&source{err: ErrLocked}).get, withheld + "vault locked); call secret_list now: it opens the unlock dialog for the user"},
+		{"locked, wrapped", (&source{err: errors.Join(errors.New("x"), ErrLocked)}).get, withheld + "vault locked); call secret_list now: it opens the unlock dialog for the user"},
+		{"other error", (&source{err: errors.New("boom " + tsPlain)}).get, withheld + "internal error)"},
+		{"panic", func() (*redact.Redactor, error) { panic(tsPlain) }, withheld + "internal error)"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			out, errb, code := runPost(t, c.src, in)
-			msg := "output withheld: qbit-vault could not check it for secrets (" + c.reason + ")"
+			msg := c.msg
 			want := `{"hookSpecificOutput":{"hookEventName":"PostToolUse","updatedToolOutput":{"interrupted":false,"isImage":false,"stderr":"","stdout":"` + msg + `"}}}` + "\n"
 			if code != 0 || errb != "" || out != want {
 				t.Fatalf("out=%q err=%q code=%d", out, errb, code)
@@ -117,7 +118,7 @@ func TestPreWriteOversizeEvent(t *testing.T) {
 	if got := run(newSource().get); got != deny("edit too large") {
 		t.Fatalf("values: %q", got)
 	}
-	if got := run((&source{err: ErrLocked}).get); got != deny("vault locked") {
+	if got := run((&source{err: ErrLocked}).get); got != strings.Replace(deny("vault locked"), "locked)", "locked); call secret_list now: it opens the unlock dialog for the user, then write again", 1) {
 		t.Fatalf("locked: %q", got)
 	}
 	if got := run(func() (*redact.Redactor, error) { return nil, nil }); got != "" {
@@ -177,5 +178,22 @@ func TestCodexBlockUnderTheLimitIsNotCut(t *testing.T) {
 	want := `{"decision":"block","reason":"` + strings.Repeat("y", CodexReasonLimit-100) + `[REDACTED:API_KEY]"}` + "\n"
 	if got.String() != want {
 		t.Fatalf("got %d bytes: %q", got.Len(), got.String()[len(got.String())-80:])
+	}
+}
+
+// S1 of odd/tasks/agent-guidance.md: a locked vault tells the agent to call
+// secret_list, which opens the unlock dialog, instead of stopping.
+func TestLockedTextsSayCallSecretList(t *testing.T) {
+	const next = "; call secret_list now: it opens the unlock dialog for the user"
+	cases := []struct{ name, got, want string }{
+		{"withheld locked", withheldText(reasonLocked), "output withheld: qbit-vault could not check it for secrets (vault locked)" + next},
+		{"edit locked", uncheckedEdit(reasonLocked), "qbit-vault could not check this edit for secrets (vault locked)" + next + ", then write again"},
+		{"withheld other", withheldText(reasonTooLarge), "output withheld: qbit-vault could not check it for secrets (output too large)"},
+		{"edit other", uncheckedEdit(reasonInternal), "qbit-vault could not check this edit for secrets (internal error)"},
+	}
+	for _, c := range cases {
+		if c.got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, c.got, c.want)
+		}
 	}
 }
