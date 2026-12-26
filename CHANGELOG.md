@@ -4,6 +4,10 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [1.17.2] - 2026-12-26
+
+`qbit-vault update` works on a network that used up GitHub's releases API limit, such as a shared IP or WSL.
+
 ### Fixed
 
 - `qbit-vault update` no longer fails with `server answered 403` when GitHub's releases API limit is used up (60 requests per hour per IP, easy to reach on a shared IP or WSL): `update`, `update --check`, the cached check, `doctor` and the TUI find the latest release through github.com's `releases/latest` redirect (its `Location` must be exactly this repository's tag page, and it is never followed) and download it from `releases/download`, with the same SHA-256 and Minisign checks. When neither way works the error says the limit is used up and in how many minutes it resets. New `QBIT_VAULT_RELEASES_WEB` override, for tests.
@@ -646,7 +650,8 @@ First public release. The `v0.1.0-beta.1` tag exists but its release job failed 
 
 - Redaction now also catches the Go 1.26 JSON encoding of a value that contains invalid UTF-8.
 
-[Unreleased]: https://github.com/qbitdevz/qbit-vault/compare/v1.17.1...HEAD
+[Unreleased]: https://github.com/qbitdevz/qbit-vault/compare/v1.17.2...HEAD
+[1.17.2]: https://github.com/qbitdevz/qbit-vault/compare/v1.17.1...v1.17.2
 [1.17.1]: https://github.com/qbitdevz/qbit-vault/compare/v1.17.0...v1.17.1
 [1.17.0]: https://github.com/qbitdevz/qbit-vault/compare/v1.16.1...v1.17.0
 [1.16.1]: https://github.com/qbitdevz/qbit-vault/compare/v1.16.0...v1.16.1
