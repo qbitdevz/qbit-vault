@@ -4,6 +4,10 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [1.17.3] - 2026-12-26
+
+A fresh install also works on a network that used up GitHub's releases API limit.
+
 ### Fixed
 
 - The installers (`install.sh`, `install.ps1`) find the latest release without the GitHub API when it is rate-limited (403 or 429), through the `releases/latest` redirect (never followed; only this repository's stable tag page is accepted), with the same SHA-256 and Minisign checks; their errors now name `QBIT_VAULT_VERSION=vX.Y.Z` and say when the API limit is the likely cause. Under wget, a plain `http://` base is accepted only on this machine, as with curl and PowerShell.
@@ -654,7 +658,8 @@ First public release. The `v0.1.0-beta.1` tag exists but its release job failed 
 
 - Redaction now also catches the Go 1.26 JSON encoding of a value that contains invalid UTF-8.
 
-[Unreleased]: https://github.com/qbitdevz/qbit-vault/compare/v1.17.2...HEAD
+[Unreleased]: https://github.com/qbitdevz/qbit-vault/compare/v1.17.3...HEAD
+[1.17.3]: https://github.com/qbitdevz/qbit-vault/compare/v1.17.2...v1.17.3
 [1.17.2]: https://github.com/qbitdevz/qbit-vault/compare/v1.17.1...v1.17.2
 [1.17.1]: https://github.com/qbitdevz/qbit-vault/compare/v1.17.0...v1.17.1
 [1.17.0]: https://github.com/qbitdevz/qbit-vault/compare/v1.16.1...v1.17.0
