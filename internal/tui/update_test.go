@@ -188,3 +188,19 @@ func TestUpdateSuccessfulRecheckShowsTheNewResult(t *testing.T) {
 		t.Errorf("a successful re-check kept the old result:\n%s", v)
 	}
 }
+
+// S4 of odd/tasks/update-notice.md: opening the TUI asks for the (cached)
+// check; the c key asks the releases API now, whatever the cache holds.
+func TestUpdateOpenUsesTheCachedCheckAndCAsksNow(t *testing.T) {
+	b := newReady()
+	b.update = tui.UpdateInfo{Current: "1.0.0", Latest: "v1.0.0"}
+	m := opened(newModelWith(b, tui.Options{}))
+	if b.updateCalls != 1 || b.nowCalls != 0 {
+		t.Fatalf("open: %d checks, %d forced; want 1 cached check", b.updateCalls, b.nowCalls)
+	}
+	m = pressAll(m, digit('7'), runeKey('c'))
+	if b.nowCalls != 1 {
+		t.Fatalf("c made %d forced checks, want 1", b.nowCalls)
+	}
+	_ = m
+}

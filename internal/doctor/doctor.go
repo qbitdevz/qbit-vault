@@ -1,7 +1,8 @@
 // Package doctor builds the read-only health report of `qbit-vault doctor`
 // (PRD R-INS-06, R-INS-07; docs/CLI.md § doctor). It reads state.json, file
 // permissions and the host config files; it writes nothing, asks nothing and
-// makes no network call. Details are fixed phrases: no secret, no config byte.
+// makes no network call of its own (the update line comes from Inputs.Update,
+// which answers from the cached release check). Details are fixed phrases: no secret, no config byte.
 package doctor
 
 import (
@@ -21,7 +22,8 @@ import (
 	"github.com/qbitdevz/qbit-vault/internal/vault"
 )
 
-// Status of one check. Warn and Fail both make the report unhealthy.
+// Status of one check. Warn and Fail both make the report unhealthy, except
+// the advisory update line (see Problems).
 type Status string
 
 const (
@@ -43,11 +45,15 @@ type Report struct {
 	Checks []Check `json:"checks"`
 }
 
-// Problems counts the checks that are not OK.
+// updateCheck is the name of the line that says a newer release exists. It is
+// a notice, never a problem: it is shown as warn but does not count.
+const updateCheck = "update"
+
+// Problems counts the checks that are not OK, except the update notice.
 func (r Report) Problems() int {
 	n := 0
 	for _, c := range r.Checks {
-		if c.Status != OK {
+		if c.Status != OK && c.Name != updateCheck {
 			n++
 		}
 	}
@@ -57,6 +63,14 @@ func (r Report) Problems() int {
 // ErrLocked is what Inputs.Open returns for a vault that cannot be opened
 // without a prompt. It is a normal state, not a problem.
 var ErrLocked = errors.New("vault locked")
+
+// UpdateInfo is what the release check knows: the running version and, when
+// a check has answered, whether a newer release exists.
+type UpdateInfo struct {
+	Current   string
+	Latest    string
+	Available bool
+}
 
 // Opened is what opening the vault without a prompt told doctor.
 type Opened struct {
@@ -101,6 +115,10 @@ type Inputs struct {
 	// `run` check out. Now is the clock (time.Now when nil).
 	RunMaxAge time.Duration
 	Now       func() time.Time
+	// Update reports the release check (the cache of odd/tasks/update-notice.md
+	// S2, refreshed when stale). false, or nil, leaves the line out: the check
+	// is off, the build is not a release, or the check failed.
+	Update func() (UpdateInfo, bool)
 }
 
 // Run builds the report. It never writes.
@@ -172,6 +190,15 @@ func Run(in Inputs) Report {
 	cs = append(cs, auditChecks(in.Home)...)
 	cs = append(cs, hostChecks(in)...)
 	cs = append(cs, syncChecks(in.Home)...)
+	if in.Update != nil {
+		if u, ok := in.Update(); ok {
+			if u.Available {
+				add(updateCheck, Warn, "update available "+u.Current+" -> "+u.Latest+" (qbit-vault update)")
+			} else {
+				add(updateCheck, OK, "up to date")
+			}
+		}
+	}
 	return finish()
 }
 

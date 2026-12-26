@@ -80,7 +80,8 @@ type fakeBackend struct {
 
 	update       tui.UpdateInfo
 	updateErr    error
-	updateCalls  int // CheckUpdate calls
+	updateCalls  int // CheckUpdate and CheckUpdateNow calls
+	nowCalls     int // CheckUpdateNow calls
 	updateRunErr error
 	ran          []string // names of the actions that ran, in order
 }
@@ -254,6 +255,11 @@ func (f *fakeBackend) Doctor() (tui.DoctorReport, error) {
 func (f *fakeBackend) CheckUpdate() (tui.UpdateInfo, error) {
 	f.updateCalls++
 	return f.update, f.updateErr
+}
+
+func (f *fakeBackend) CheckUpdateNow() (tui.UpdateInfo, error) {
+	f.nowCalls++
+	return f.CheckUpdate()
 }
 
 func (f *fakeBackend) Update() tui.Action {

@@ -85,16 +85,27 @@ func resyncWithNewBinary(ctx context.Context, g *globals, target string, stdout,
 // release, verified with the SHA-256 of checksums.txt, after a confirmation
 // the model cannot give. It never opens the vault and reads no secret.
 func newUpdate(g *globals) *cobra.Command {
-	var check bool
+	var check, cached bool
 	cmd := &cobra.Command{
-		Use:   "update [--check]",
+		Use:   "update [--check [--cached]]",
 		Short: "Update qbit-vault to the latest release (user-only)",
 		Args:  noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if cached && !check {
+				return usageError{"--cached needs --check"}
+			}
+			if cached {
+				ctx := cmd.Context()
+				if ctx == nil {
+					ctx = context.Background()
+				}
+				return runCachedCheck(ctx, g, cmd.OutOrStdout())
+			}
 			return runUpdate(cmd, g, check)
 		},
 	}
 	cmd.Flags().BoolVar(&check, "check", false, "only report whether a newer release exists")
+	cmd.Flags().BoolVar(&cached, "cached", false, "with --check: answer from the once-a-day cache (never prompts; QBIT_VAULT_NO_UPDATE_CHECK=1 makes no request)")
 	return cmd
 }
 
