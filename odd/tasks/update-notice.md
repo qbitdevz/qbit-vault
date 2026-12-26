@@ -1,0 +1,75 @@
+# Feature: tell the user a new version exists and update binary and extension together
+
+Status: decisions taken 2026-12-26 (ask_user_question, L2). Branch feat/update-notice.
+Problem: only the TUI checks for a new release (no cache: every check spends one of GitHub's 60 unauthenticated
+requests per hour per IP); nothing in Gentle Shell or `doctor` says a new version exists; binary and Pi extension are
+updated separately, and on 2026-12-26 the extension 0.2.6 with binary 1.15.2 withheld every tool output.
+
+## Specs
+
+- S1. User (verbatim): "algo que se podria implementar y que no genere friccion es el metodo de actualizacion
+  automatica de vault, cuando saquemos una release o haya una version nueva al usuario directamente le aparezca para
+  actualizar". Decisions (verbatim answers): apply → "Aviso + un clic para confirmar (Recomendado)"; where →
+  "Gentle Shell (footer + /vault update)", "doctor y la TUI"; extension → "Sí, siempre juntos (Recomendado)".
+- S2. Cached check. The latest release is asked from the releases API (`QBIT_VAULT_RELEASES_API` honored) at most
+  once every 24 hours; the answer is kept in `<home>/update-check.json` (written atomically, owner-only, holds only
+  `checked_at`, `latest` and the release URL; no secret, no vault data). A check that fails (offline, 403, timeout of
+  5 s) is remembered as `checked_at` too, so a failing network is not retried for 1 hour. `QBIT_VAULT_NO_UPDATE_CHECK=1`
+  turns every automatic check off (cache neither read for a notice nor refreshed); the explicit `qbit-vault update`
+  and `update --check` always ask the API. A build that is not a release never shows a notice. The check never runs
+  in `exec`, the MCP server, a hook or any tool the agent calls; it never touches the vault, grants or audit log.
+- S3. `qbit-vault update --check --json [--cached]`: prints one JSON object
+  `{"current":"v1.16.1","latest":"v1.16.2","update_available":true,"checked_at":"2026-12-26T10:00:00Z","url":"..."}`
+  (`latest`, `checked_at` and `url` are absent when unknown; `update_available` false then). `--cached` answers from
+  the cache and refreshes it only when stale (S2), with the 5 s timeout, never prompting; without `--cached` it asks
+  the API like `update --check`. With `QBIT_VAULT_NO_UPDATE_CHECK=1`, `--cached` answers `update_available: false`
+  without any network call. Exit 0 in every case that printed the object. The human `update --check` output is
+  unchanged. Documented in docs/CLI.md.
+- S4. `doctor` shows one line `update  update available <current> -> <latest> (qbit-vault update)` (warn, does not
+  make the report unhealthy) when the cache (refreshed when stale, S2) knows a newer release; `ok update  up to date`
+  otherwise; nothing with `QBIT_VAULT_NO_UPDATE_CHECK=1` or a non-release build. The TUI's open-time check uses the
+  same cache (S2) instead of calling the API every time it opens.
+- S5. `qbit-vault update` installs the matching Pi extension too. After the binary swap and the `sync` it already runs
+  (S3.6 of odd/tasks/self-update.md), when the Pi host is registered it runs the new binary's extension install
+  command (`gentle-shell -- install git:github.com/qbitdevz/qbit-vault@pi-v<ExtensionVersion of the new binary>` when
+  `gentle-shell` is on PATH, else `pi install ...@pi-v...`), named in the same confirm dialog
+  (`Update QBit Vault <current> to <latest> and its Pi extension?`; only the new binary knows its extension version,
+  so it is read after the swap from `<new binary> --json version`, field `pi_extension`, and named in the result line
+  `installed the Pi extension <v>`; never the old binary's version). A failure of that step does not
+  fail the update: it prints `the Pi extension could not be installed; run: <exact command>`. With no Pi host
+  registered the dialog and the behavior are unchanged. `QBIT_VAULT_NO_SYNC=1` also skips it. The output ends with
+  `restart your agents so they load the new version`.
+- S6. Gentle Shell / Pi extension: at session start the extension runs `qbit-vault update --check --json --cached`
+  (with its own timeout; any failure shows nothing). When `update_available` is true the footer shows
+  `🔐 qbit-vault <latest> available: /vault update` and one notify per session says the same; the existing outdated
+  footer for a binary too old for the extension keeps priority. A new `/vault update` command runs `qbit-vault update`
+  (its confirm dialog is the one click; the extension adds no dialog of its own) and reports its result; on success it
+  tells the user to restart Gentle Shell. Nothing of this reaches the model (no tool result, no message to the agent).
+- S7. Docs and tests: docs/CLI.md (update row, `--json --cached`, doctor check, env table), docs/INSTALL.md
+  (§ Self-update), docs/GENTLE_SHELL_EXTENSION.md, docs/THREAT_MODEL.md (the extension install runs a host program
+  that fetches a pinned tag from GitHub, only after the user's confirm), docs/PRD.md, CHANGELOG. Tests RED first with
+  an httptest releases API: cache hit (no request), stale cache refresh, failed check remembered 1 h, opt-out makes no
+  request, non-release build, JSON shape, doctor line, TUI uses the cache, update with and without Pi host (fake
+  installer on PATH, failure prints the exact command). Pi: footer and one notify, priority of the outdated footer,
+  `/vault update` success and failure, no output to the model.
+
+## Tasks
+
+| ID | Title | Specs | Route | Risk | Commit |
+| --- | --- | --- | --- | --- | --- |
+| T1 | Go: cache, `update --check --json --cached`, doctor line, TUI uses cache, update installs the Pi extension | S2-S5, S7 | worker | 5 (installer runs a host program), 6 | |
+| T2 | Pi extension: footer + notify, `/vault update`, 0.2.8 | S6, S7 | worker | 2 (extension), 5 | |
+| T3 | Threat model, changelog, docs review, release | S7 | inline | none | |
+
+## Log
+
+- L1. 2026-12-26. User: "algo que se podria implementar y que no genere friccion es el metodo de actualizacion
+  automatica de vault, cuando saquemos una release o haya una version nueva al usuario directamente le aparezca para
+  actualizar"
+- L2. 2026-12-26. Decisions: "Aviso + un clic para confirmar (Recomendado)"; "Gentle Shell (footer + /vault update)",
+  "doctor y la TUI"; "Sí, siempre juntos (Recomendado)". Exploration: only the TUI checks
+  (internal/tui/panes.go:376-387), no cache, opt-out `QBIT_VAULT_NO_UPDATE_CHECK` (internal/cli/tuicmd.go:18),
+  post-update sync internal/cli/update.go:71-78, Pi footer internal state packages/qbit-vault-pi/src/status.ts:8,76,89.
+- L3. 2026-12-26. T1 question: the dialog cannot name the new extension version before the confirm (only the new
+  binary knows it, downloaded after the confirm). Decided: dialog without the version; `version --json` gains
+  `pi_extension`; the update reads it from the new binary after the swap; no fallback to the old binary's version.

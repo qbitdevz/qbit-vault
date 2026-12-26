@@ -4,6 +4,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { vi } from "vitest";
 import qbitVaultPi from "../src/index.js";
+import { isolateEnvironment } from "./isolation.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -15,7 +16,7 @@ export const SESSION = `pi:${SESSION_ID}`;
 
 export type Canned = Record<
 	string,
-	{ code?: number; stdout?: unknown; raw?: string; mode?: "redact"; unlockFails?: { code: number; stderr: string } }
+	{ code?: number; stdout?: unknown; raw?: string; mode?: "redact"; sleepMs?: number; unlockFails?: { code: number; stderr: string } }
 >;
 export type Call = { argv: string[]; stdin: string };
 
@@ -43,11 +44,12 @@ export function useFake(responses: Canned, extraEnv: Record<string, string> = {}
 
 export function cleanupFake(): void {
 	for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
-	delete process.env.QBIT_VAULT_BIN;
 	delete process.env.FAKE_QV_LOG;
 	delete process.env.FAKE_QV_RESPONSES;
 	delete process.env.FAKE_QV_SLEEP_MS;
 	delete process.env.FAKE_QV_FLOOD_BYTES;
+	// Never leave QBIT_VAULT_BIN unset: that would let the next test find an installed qbit-vault on PATH.
+	isolateEnvironment();
 }
 
 export const ok = (stdout: unknown, code = 0) => ({ code, stdout });

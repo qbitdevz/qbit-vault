@@ -23,12 +23,12 @@ describe("S4 registration", () => {
 	it("registers /vault with a description and argument completion", () => {
 		useFake({});
 		const command = mockPi().command();
-		expect(command.description).toBe("QBit Vault: list, set, rm, revoke, audit, doctor");
+		expect(command.description).toBe("QBit Vault: list, set, rm, revoke, audit, doctor, update");
 		expect(typeof command.getArgumentCompletions).toBe("function");
 	});
 
 	it("completes subcommands, layers and flags", () => {
-		expect(completeArguments("")?.map((i) => i.value)).toEqual(["list", "set", "rm", "revoke", "audit", "doctor"]);
+		expect(completeArguments("")?.map((i) => i.value)).toEqual(["list", "set", "rm", "revoke", "audit", "doctor", "update"]);
 		expect(completeArguments("re")?.map((i) => i.value)).toEqual(["revoke"]);
 		expect(completeArguments("list ")?.map((i) => i.value)).toEqual(["list global", "list project", "list all"]);
 		expect(completeArguments("list p")?.map((i) => i.value)).toEqual(["list project"]);
