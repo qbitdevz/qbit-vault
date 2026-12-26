@@ -177,6 +177,12 @@ function entropy(s: string): number {
 /** Variables that hold a location, such as a JDK home: an absolute path there is not a secret. */
 const LOCATION_NAME = /_(HOME|DIR|PATH|ROOT)$/;
 
+/**
+ * An absolute path of two or more segments made only of path characters. A base64 secret can
+ * start with "/" too, but it usually holds "+" or "=", and one long segment is not a path.
+ */
+const ABSOLUTE_PATH = /^(?:\/[A-Za-z0-9._@-]+){2,}\/?$/;
+
 type Candidate = Match & { index: number; generic: boolean };
 
 /**
@@ -201,7 +207,7 @@ export function findMatches(text: string, patterns: Pattern[]): Match[] {
 			if (pattern.entropyMin !== undefined) {
 				const captured = m[1];
 				if (captured === undefined || entropy(captured) < pattern.entropyMin) continue;
-				if (captured.startsWith("/") && LOCATION_NAME.test(key)) continue;
+				if (LOCATION_NAME.test(key) && ABSOLUTE_PATH.test(captured)) continue;
 				start = m.index + m[0].lastIndexOf(captured);
 				end = start + captured.length;
 			}

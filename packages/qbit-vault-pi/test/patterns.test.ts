@@ -113,6 +113,8 @@ describe("secret-patterns.yaml", () => {
 			["a suffix that is not at the end", "API_PATH_KEY", slashToken],
 			["a non-path value under a *_HOME name", "APP_HOME", token],
 			["a non-path value under a *_PATH name", "APP_PATH", token],
+			["a single-segment value starting with / under a *_HOME name", "APP_HOME", slashToken],
+			["a base64 value with + and = under a *_DIR name", "APP_DIR", `/${token.slice(11)}+/aB3dE5gH7jK9==`],
 		])("still matches %s", (_case, name, value) => {
 			const found = findMatches(assign(name, value), loadPatterns());
 			expect(found).toHaveLength(1);
