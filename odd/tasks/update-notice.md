@@ -84,7 +84,7 @@ updated separately, and on 2026-12-26 the extension 0.2.6 with binary 1.15.2 wit
 | T2 | Pi extension: footer + notify, `/vault update`, 0.2.8 | S6, S7 | worker | 2 (extension), 5 | efd8c60, 12b0b7d |
 | T1b | Review and verifier fixes: installer race, WaitDelay, cache write first, CheckUpdateNow tests, sync hint, `pi_extension_install` + Pi warning | S2, S5, S6 | worker | 5, 4 | b76190b, 24fa1d7 |
 | T5 | Follow-ups: e2e version assert, failed refresh keeps the release, Windows .cmd installer test | S8 | worker | 6 | 71abb5b, 3e74638, 07c0382 |
-| T6 | Releases without the API when it is rate-limited; plain rate-limit error | S9 | worker | 5 | |
+| T6 | Releases without the API when it is rate-limited; plain rate-limit error | S9 | worker | 5 | ca83d57 |
 | T3 | Threat model, changelog, docs review, release | S7 | inline | none | |
 
 ## Log
@@ -127,3 +127,9 @@ updated separately, and on 2026-12-26 the extension 0.2.6 with binary 1.15.2 wit
 - L9. 2026-12-26. User: "no puedo actualizar desde mi wsl". `qbit-vault update --check`: `error: could not query the
   releases: server answered 403`; GitHub core rate limit for the IP: 0 of 60. Decision: fix and release v1.17.2 → S9,
   T6 on branch fix/update-rate-limit. (The S8 edit had dropped the `## Tasks` heading; restored.)
+- L10. 2026-12-26. T6 ca83d57: fallback through the non-followed `releases/latest` redirect with a pinned Location;
+  `QBIT_VAULT_RELEASES_WEB` (only the API override set → no fallback, so a test server never sends the client to
+  github.com); plain message `GitHub's release API limit for this network is used up; try again in N minutes`
+  (`1 minute`, `try again later` without a usable reset). RED: 7 selfupdate + 8 cli tests. Native review approved, no
+  findings. Installers (scripts/install.sh:136, install.ps1:90) hit the API only without QBIT_VAULT_VERSION; same
+  fallback possible there (follow-up, not done).
