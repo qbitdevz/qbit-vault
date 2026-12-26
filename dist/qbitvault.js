@@ -4,6 +4,7 @@ import { delimiter, isAbsolute, join, resolve as resolvePath, win32 } from "node
 /** Env var that points at the binary; tests use it, users normally leave it unset. */
 export const BIN_ENV = "QBIT_VAULT_BIN";
 const MAX_OUTPUT_BYTES = 1024 * 1024;
+const MAX_STDERR_BYTES = 4096;
 const sameDir = (a, b) => process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
 function isExecutableFile(file) {
     try {
@@ -105,7 +106,7 @@ export function run(args, options) {
                 shell: false,
                 windowsHide: true,
                 cwd: options.cwd,
-                stdio: [options.stdin === undefined ? "ignore" : "pipe", "pipe", "ignore"],
+                stdio: [options.stdin === undefined ? "ignore" : "pipe", "pipe", options.captureStderr ? "pipe" : "ignore"],
             });
         }
         catch {
@@ -124,6 +125,13 @@ export function run(args, options) {
             if (size <= cap)
                 chunks.push(chunk);
         });
+        const errChunks = [];
+        let errSize = 0;
+        child.stderr?.on("data", (chunk) => {
+            if (errSize < MAX_STDERR_BYTES)
+                errChunks.push(chunk.subarray(0, MAX_STDERR_BYTES - errSize));
+            errSize += chunk.length;
+        });
         child.on("error", (err) => {
             finish({ kind: err.code === "ENOENT" ? "not_installed" : "failed_to_start" });
         });
@@ -139,7 +147,8 @@ export function run(args, options) {
                     json = undefined;
                 }
             }
-            finish({ kind: "done", code, json, text });
+            const stderr = options.captureStderr ? Buffer.concat(errChunks).toString("utf8") : undefined;
+            finish({ kind: "done", code, json, text, ...(stderr === undefined ? {} : { stderr }) });
         });
         if (options.stdin !== undefined && child.stdin) {
             child.stdin.on("error", () => { });
