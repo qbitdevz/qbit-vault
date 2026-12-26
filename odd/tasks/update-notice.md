@@ -75,6 +75,13 @@ updated separately, and on 2026-12-26 the extension 0.2.6 with binary 1.15.2 wit
   - S9.2 When neither way works and the API said its limit was reached, the error says so in plain words:
     `GitHub's release API limit for this network is used up; try again in <N> minutes` (N from `X-RateLimit-Reset`
     when present, else without the minutes), instead of only `server answered 403`.
+- S10. User (verbatim): "ok terminalo asi cerramos" (the installer follow-up of L10). `scripts/install.sh` and
+  `scripts/install.ps1` find the version to install through the releases API when `QBIT_VAULT_VERSION` is unset; when
+  that API answers 403 or 429 they find the latest release the way S9.1 does (a request to
+  `https://github.com/qbitdevz/qbit-vault/releases/latest` that does not follow the redirect; only a `Location` exactly
+  `https://github.com/qbitdevz/qbit-vault/releases/tag/vX.Y.Z` with a stable tag is accepted) and then use their
+  existing download and verification path unchanged. Any other answer keeps today's error, which now also names the
+  workaround `QBIT_VAULT_VERSION=vX.Y.Z` and says when the limit is the cause.
 
 ## Tasks
 
@@ -85,6 +92,7 @@ updated separately, and on 2026-12-26 the extension 0.2.6 with binary 1.15.2 wit
 | T1b | Review and verifier fixes: installer race, WaitDelay, cache write first, CheckUpdateNow tests, sync hint, `pi_extension_install` + Pi warning | S2, S5, S6 | worker | 5, 4 | b76190b, 24fa1d7 |
 | T5 | Follow-ups: e2e version assert, failed refresh keeps the release, Windows .cmd installer test | S8 | worker | 6 | 71abb5b, 3e74638, 07c0382 |
 | T6 | Releases without the API when it is rate-limited; plain rate-limit error | S9 | worker | 5 | ca83d57 |
+| T7 | Installers: latest release without the API when it is rate-limited | S10 | worker | 5 | |
 | T3 | Threat model, changelog, docs review, release | S7 | inline | none | |
 
 ## Log
@@ -138,3 +146,5 @@ updated separately, and on 2026-12-26 the extension 0.2.6 with binary 1.15.2 wit
   Advisories fixed: A1 the fallback accepted a pre-release or v-less tag → only `vX.Y.Z` (RED: 2 cases); A2 the cli
   test guard's panic became exit 1 → TestMain fails the run when any test reached a non-loopback host (proved with a
   temporary test that swallowed the panic). A3 (the message names GitHub with a mirror API override) left: test-only.
+- L12. 2026-12-26. The user updated to v1.17.2 (doctor healthy, `update up to date`). User: "ok terminalo asi
+  cerramos" → S10, T7 on branch fix/installer-rate-limit.
