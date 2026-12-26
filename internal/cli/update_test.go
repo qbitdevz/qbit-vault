@@ -35,6 +35,8 @@ type updWorld struct {
 	t         *testing.T
 	srv       *httptest.Server
 	hits      atomic.Int32 // asset downloads
+	apiHits   atomic.Int32 // requests to the releases API
+	apiStatus atomic.Int32 // when set, the releases API answers with this status
 	latest    string
 	assets    map[string][]byte
 	checksums string
@@ -59,6 +61,11 @@ func newUpdWorld(t *testing.T, current, latest string) *updWorld {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api", func(rw http.ResponseWriter, r *http.Request) {
+		w.apiHits.Add(1)
+		if st := w.apiStatus.Load(); st != 0 {
+			http.Error(rw, "no", int(st))
+			return
+		}
 		fmt.Fprint(rw, w.releaseJSON())
 	})
 	mux.HandleFunc("/dl/", func(rw http.ResponseWriter, r *http.Request) {

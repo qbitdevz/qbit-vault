@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"os"
 	"sort"
@@ -63,8 +64,14 @@ func (g *globals) hostEnv() hosts.Env {
 
 // runDoctor builds the read-only report. The vault is opened the way
 // `remote status` does it: no prompt, no unfinished rekey.
-func (g *globals) runDoctor() doctor.Report {
+func (g *globals) runDoctor() doctor.Report { return g.doctorReport(nil) }
+
+// doctorReport is runDoctor with the update line when update is given: only
+// the `doctor` command asks (init, sync and the TUI build the same report and
+// must not reach the network for it).
+func (g *globals) doctorReport(update func() (doctor.UpdateInfo, bool)) doctor.Report {
 	return doctor.Run(doctor.Inputs{
+		Update:   update,
 		Home:     g.Home(),
 		Env:      g.hostEnv(),
 		Registry: hostRegistry(g),
@@ -109,7 +116,11 @@ func newDoctor(g *globals) *cobra.Command {
 		Short: "Read-only health report",
 		Args:  noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			rep := g.runDoctor()
+			ctx := cmd.Context()
+			if ctx == nil {
+				ctx = context.Background()
+			}
+			rep := g.doctorReport(func() (doctor.UpdateInfo, bool) { return g.doctorUpdate(ctx) })
 			out := cmd.OutOrStdout()
 			if g.JSON {
 				if err := writeJSON(out, rep); err != nil {

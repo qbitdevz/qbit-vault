@@ -266,9 +266,14 @@ type Backend interface {
 	// Doctor is `doctor`.
 	Doctor() (DoctorReport, error)
 
-	// CheckUpdate asks the releases API for the latest release, with a short
-	// timeout. The model runs it off the event loop. Its error is never shown.
+	// CheckUpdate is the open-time check: it answers from the once-a-day
+	// cache and asks the releases API only when the cache is stale, with a
+	// short timeout. The model runs it off the event loop. Its error is never
+	// shown.
 	CheckUpdate() (UpdateInfo, error)
+	// CheckUpdateNow is the same check without the cache: the c key asks the
+	// releases API now.
+	CheckUpdateNow() (UpdateInfo, error)
 	// Update is `update`: it confirms in the prompt backend, so it must run
 	// under tea.Exec.
 	Update() Action

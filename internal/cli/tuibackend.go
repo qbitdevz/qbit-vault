@@ -329,24 +329,35 @@ func (b *tuiBackend) revoke(name, layerKey string, all bool) (int, error) {
 // tuiCheckTimeout bounds the open-time release check (S4.1); tests shorten it.
 var tuiCheckTimeout = 5 * time.Second
 
-// CheckUpdate asks the releases API for the latest release, like
-// `update --check`. Only versions and the release notes link leave this
-// function; the error is a fixed line, so no URL or response text is shown.
+// CheckUpdate is the open-time release check: it answers from the once-a-day
+// cache (odd/tasks/update-notice.md S4) and asks the releases API only when it
+// is stale. Only versions and the release notes link leave this function; the
+// error is a fixed line, so no URL or response text is shown.
 func (b *tuiBackend) CheckUpdate() (tui.UpdateInfo, error) {
+	c := b.g.updateCache()
+	c.Timeout = tuiCheckTimeout
+	return b.updateInfo(c.Get(context.Background(), selfupdate.NewClient(Version, updateAPI(b.g.getenv))))
+}
+
+// CheckUpdateNow is the `c` key: it asks the releases API now, whatever the
+// cache holds, like `update --check`. It does not read or write the cache.
+func (b *tuiBackend) CheckUpdateNow() (tui.UpdateInfo, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), tuiCheckTimeout)
 	defer cancel()
 	rel, err := selfupdate.NewClient(Version, updateAPI(b.g.getenv)).Latest(ctx)
 	if err != nil {
 		return tui.UpdateInfo{}, errors.New("could not check for updates")
 	}
-	newer, err := selfupdate.Newer(Version, rel.Tag)
-	if err != nil {
-		// Latest only returns release tags, so the comparison fails only when
-		// the running build is not a release. As in `update --check`, such a
-		// build counts as older than any release.
-		newer = true
+	return b.updateInfo(selfupdate.Entry{Latest: rel.Tag, URL: rel.URL})
+}
+
+func (b *tuiBackend) updateInfo(e selfupdate.Entry) (tui.UpdateInfo, error) {
+	if e.Latest == "" {
+		return tui.UpdateInfo{}, errors.New("could not check for updates")
 	}
-	return tui.UpdateInfo{Current: Version, Latest: rel.Tag, URL: rel.URL, Available: newer}, nil
+	// As in `update --check`, a build that is not a release counts as older
+	// than any release.
+	return tui.UpdateInfo{Current: Version, Latest: e.Latest, URL: e.URL, Available: e.NewerThan(Version)}, nil
 }
 
 // Update is `update`: it confirms in the prompt backend, so it runs under

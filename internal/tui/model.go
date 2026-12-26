@@ -139,7 +139,7 @@ func (m *Model) load() {
 // Init implements tea.Model.
 func (m Model) Init() tea.Cmd {
 	if m.autoCheck() {
-		return m.checkCmd()
+		return m.checkCmd(false)
 	}
 	return nil
 }

@@ -375,11 +375,16 @@ type updateCheckedMsg struct {
 // autoCheck reports whether opening the TUI checks for a release.
 func (m Model) autoCheck() bool { return !m.opts.NoUpdateCheck && !m.opts.NotRelease }
 
-// checkCmd is the release check as a command, so no frame waits for it.
-func (m Model) checkCmd() tea.Cmd {
+// checkCmd is the release check as a command, so no frame waits for it. now
+// skips the cache (the c key); the open-time check uses it.
+func (m Model) checkCmd(now bool) tea.Cmd {
 	b := m.b
 	return func() tea.Msg {
-		info, err := b.CheckUpdate()
+		check := b.CheckUpdate
+		if now {
+			check = b.CheckUpdateNow
+		}
+		info, err := check()
 		return updateCheckedMsg{info: info, err: err}
 	}
 }
@@ -427,7 +432,7 @@ func (m Model) updateSectionKey(key tea.KeyMsg) (Model, tea.Cmd, bool) {
 		} else {
 			m.up = updatePane{st: upChecking}
 		}
-		return m, m.checkCmd(), true
+		return m, m.checkCmd(true), true
 	}
 	return m, nil, false
 }
