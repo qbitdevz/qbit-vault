@@ -33,7 +33,9 @@ updated separately, and on 2026-12-26 the extension 0.2.6 with binary 1.15.2 wit
   (S3.6 of odd/tasks/self-update.md), when the Pi host is registered it runs the new binary's extension install
   command (`gentle-shell -- install git:github.com/qbitdevz/qbit-vault@pi-v<ExtensionVersion of the new binary>` when
   `gentle-shell` is on PATH, else `pi install ...@pi-v...`), named in the same confirm dialog
-  (`Update QBit Vault <current> to <latest> and its Pi extension to <pi version>?`). A failure of that step does not
+  (`Update QBit Vault <current> to <latest> and its Pi extension?`; only the new binary knows its extension version,
+  so it is read after the swap from `<new binary> --json version`, field `pi_extension`, and named in the result line
+  `installed the Pi extension <v>`; never the old binary's version). A failure of that step does not
   fail the update: it prints `the Pi extension could not be installed; run: <exact command>`. With no Pi host
   registered the dialog and the behavior are unchanged. `QBIT_VAULT_NO_SYNC=1` also skips it. The output ends with
   `restart your agents so they load the new version`.
@@ -68,3 +70,6 @@ updated separately, and on 2026-12-26 the extension 0.2.6 with binary 1.15.2 wit
   "doctor y la TUI"; "Sí, siempre juntos (Recomendado)". Exploration: only the TUI checks
   (internal/tui/panes.go:376-387), no cache, opt-out `QBIT_VAULT_NO_UPDATE_CHECK` (internal/cli/tuicmd.go:18),
   post-update sync internal/cli/update.go:71-78, Pi footer internal state packages/qbit-vault-pi/src/status.ts:8,76,89.
+- L3. 2026-12-26. T1 question: the dialog cannot name the new extension version before the confirm (only the new
+  binary knows it, downloaded after the confirm). Decided: dialog without the version; `version --json` gains
+  `pi_extension`; the update reads it from the new binary after the swap; no fallback to the old binary's version.
