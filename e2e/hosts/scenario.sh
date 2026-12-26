@@ -153,6 +153,18 @@ for chk in host.claude-code.mcp host.claude-code.hooks host.claude-code.deny hos
   if grep -qE "^ok +$chk " <<<"$OUT"; then pass "doctor: $chk ok"; else fail "doctor: $chk ok" "$(snippet "$OUT")"; fi
 done
 
+# The binary of this image is release-shaped (e2e/Dockerfile: -ldflags -X
+# .../internal/cli.Version=v0.0.1). Without that version a dev build never
+# checks for updates, and the block below would fail as a missing
+# update-check.json instead of as the build problem it is.
+qbv version
+expect_rc "version exits 0" 0
+if [[ $OUT == "qbit-vault v0.0.1 "* ]]; then
+  pass "the binary is release-shaped (reports v0.0.1)"
+else
+  fail "the binary is release-shaped (reports v0.0.1)" "version printed [$(snippet "$OUT")]; the image must build it with -ldflags \"-X github.com/qbitdevz/qbit-vault/internal/cli.Version=v0.0.1\" (e2e/Dockerfile); without it the update check below cannot run"
+fi
+
 # The automatic update check (odd/tasks/update-notice.md S2, S4): the image sets
 # QBIT_VAULT_NO_UPDATE_CHECK=1 so no battery reaches the real releases API. For
 # this one command the opt-out is off and the API is a closed local port: doctor
