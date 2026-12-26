@@ -361,6 +361,12 @@ PY
 		webrun good 404 PATH="$wgetbin" QBIT_VAULT_RELEASE_URL="$srv/dl"
 		check "wget, API 404: no fallback, the old error" test "$code" -ne 0 -a ! -e "$webdest/qbit-vault"
 		check "wget, API 404: the web was not asked" test "$(grep -c '/releases/latest' "$work/server.log")" -eq 0
+		# Like curl and install.ps1: a plain http:// web base is only accepted on this
+		# machine (192.0.2.1 is TEST-NET-1: it is refused before any request is made).
+		start=$(date +%s)
+		webrun good 403 PATH="$wgetbin" QBIT_VAULT_RELEASE_URL="$srv/dl" QBIT_VAULT_RELEASES_WEB="http://192.0.2.1/m/good"
+		check "wget, a non-loopback http:// web base is refused" no_install
+		check "wget, a non-loopback http:// web base is refused without a request" test $(($(date +%s) - start)) -lt 20
 	else
 		echo "skip wget fallback checks (wget is not installed)"
 	fi

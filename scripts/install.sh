@@ -103,6 +103,17 @@ loopback_http() {
 	return 0
 }
 
+# wget_url_ok URL [file]: the scheme rule curl gets from --proto, for wget,
+# which has no such option: https, a loopback http:// (loopback_http), and
+# file:// only when a second argument is given.
+wget_url_ok() {
+	case "$1" in
+		https://*) return 0 ;;
+		file://*) [ -n "${2:-}" ] && return 0 ;;
+	esac
+	loopback_http "$1"
+}
+
 # fetch_api URL FILE: the download of the release list. Returns 0 when it
 # arrived, 1 otherwise, with the HTTP status in API_CODE when the server
 # answered one. curl is told not to wait on a Retry-After longer than a few
@@ -123,6 +134,7 @@ fetch_api() {
 		rm -f "$2"
 		return 1
 	elif command -v wget >/dev/null 2>&1; then
+		wget_url_ok "$1" file || return 1
 		_log="$(wget -S -q -O "$2" "$1" 2>&1)" && return 0
 		rm -f "$2"
 		API_CODE="$(printf '%s
@@ -148,6 +160,7 @@ latest_via_web() {
 		if loopback_http "$_url"; then _proto='=https,http'; fi
 		curl -sS --proto "$_proto" --max-redirs 0 --max-time 30 -o /dev/null -D "$_hdr" "$_url" >/dev/null 2>&1 || true
 	elif command -v wget >/dev/null 2>&1; then
+		wget_url_ok "$_url" || return 1
 		wget -S -q --max-redirect=0 -O /dev/null "$_url" >"$_hdr" 2>&1 || true
 	else
 		return 1
