@@ -161,6 +161,9 @@ func parse(v string) (version, bool) {
 	return out, true
 }
 
+// stableTag is a release tag with no pre-release part: what the fallback accepts.
+var stableTag = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
+
 // IsRelease reports whether v names a published release: a plain semantic
 // version, not a dev build, a dirty build or a pseudo-version.
 func IsRelease(v string) bool {
@@ -473,7 +476,8 @@ func (c *Client) latestWeb(ctx context.Context) (Release, error) {
 		return Release{}, errors.New("the redirect does not name a release")
 	}
 	tag := strings.TrimPrefix(locs[0], prefix)
-	if !IsRelease(tag) {
+	// Only a stable vX.Y.Z tag, like the API path, which never picks a pre-release.
+	if !IsRelease(tag) || !stableTag.MatchString(tag) {
 		return Release{}, errors.New("the redirect does not name a release")
 	}
 	return Release{Tag: tag, URL: locs[0], Assets: map[string]string{}, assetBase: base + webReleases + "/download/" + tag}, nil

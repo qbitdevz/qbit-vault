@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -55,6 +56,12 @@ func TestMain(m *testing.M) {
 		vault.SetWalkStopForTesting(tmp)
 	}
 	code := m.Run()
+	if host := guardTripped.Load(); host != nil {
+		// execute recovers panics into exit 1, so a test that ignores the exit code
+		// would not fail on the guard alone: the whole run fails here instead.
+		fmt.Fprintln(os.Stderr, "test guard: a test made a request to a non-loopback host:", *host)
+		code = 1
+	}
 	removeAllWritable(home)
 	os.Exit(code)
 }

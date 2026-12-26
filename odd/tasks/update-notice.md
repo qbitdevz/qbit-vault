@@ -133,3 +133,8 @@ updated separately, and on 2026-12-26 the extension 0.2.6 with binary 1.15.2 wit
   (`1 minute`, `try again later` without a usable reset). RED: 7 selfupdate + 8 cli tests. Native review approved, no
   findings. Installers (scripts/install.sh:136, install.ps1:90) hit the API only without QBIT_VAULT_VERSION; same
   fallback possible there (follow-up, not done).
+- L11. 2026-12-26. Independent verify of ca83d57: S9.1 and S9.2 met (the user's 403 reproduced at the base; 20 hostile
+  Locations refused with no download; 404/500/timeout unchanged; only the API override set → no other request).
+  Advisories fixed: A1 the fallback accepted a pre-release or v-less tag → only `vX.Y.Z` (RED: 2 cases); A2 the cli
+  test guard's panic became exit 1 → TestMain fails the run when any test reached a non-loopback host (proved with a
+  temporary test that swallowed the panic). A3 (the message names GitHub with a mirror API override) left: test-only.

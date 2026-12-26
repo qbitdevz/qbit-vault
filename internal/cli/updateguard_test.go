@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -20,14 +21,27 @@ import (
 func guardProxy(r *http.Request) (*url.URL, error) {
 	host := r.URL.Hostname()
 	if ip := net.ParseIP(host); host != "localhost" && (ip == nil || !ip.IsLoopback()) {
+		if !guardSelfTest.Load() {
+			guardTripped.Store(&host)
+		}
 		panic("test guard: request to a non-loopback host: " + host)
 	}
 	return nil, nil
 }
 
+// guardTripped records the first non-loopback host a test reached; TestMain
+// fails the run on it. guardSelfTest marks the guard's own test, which reaches
+// such a host on purpose.
+var (
+	guardTripped  atomic.Pointer[string]
+	guardSelfTest atomic.Bool
+)
+
 func init() { http.DefaultTransport.(*http.Transport).Proxy = guardProxy }
 
 func TestGuardRefusesANonLoopbackRequest(t *testing.T) {
+	guardSelfTest.Store(true)
+	defer guardSelfTest.Store(false)
 	for _, host := range []string{"github.com", "api.github.com"} {
 		func() {
 			defer func() {

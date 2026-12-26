@@ -222,7 +222,10 @@ func TestLatestFallbackAcceptsOnlyTheExactReleaseLocation(t *testing.T) {
 			return base + webRepo + "/tag/latest", true
 		},
 		"a tag that is not semver": func(base, tag string) (string, bool) { return base + webRepo + "/tag/v1.2", true },
-		"an empty tag":             func(base, tag string) (string, bool) { return base + webRepo + "/tag/", true },
+		// The API path never picks a pre-release; the fallback must not either.
+		"a pre-release tag": func(base, tag string) (string, bool) { return base + webRepo + "/tag/v1.1.0-rc1", true },
+		"no v prefix":       func(base, tag string) (string, bool) { return base + webRepo + "/tag/1.1.0", true },
+		"an empty tag":      func(base, tag string) (string, bool) { return base + webRepo + "/tag/", true },
 		"a tag with a path": func(base, tag string) (string, bool) {
 			return base + webRepo + "/tag/" + tag + "/../v9.9.9", true
 		},
