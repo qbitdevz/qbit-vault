@@ -6,7 +6,8 @@ set -u
 
 here="$(cd "$(dirname "$0")" && pwd)"
 work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
+server_pid=""
+trap '[ -z "$server_pid" ] || kill "$server_pid" 2>/dev/null; rm -rf "$work"' EXIT
 fails=0
 
 check() { # check DESCRIPTION CONDITION...
@@ -186,6 +187,184 @@ check "the one-line fixture is one line" test "$(wc -l <"$work/releases-min.json
 run "$work/bin-x86" "$work/good" "$work/dest13" QBIT_VAULT_VERSION= QBIT_VAULT_RELEASES_API="$(fileurl "$work/releases-min.json")"
 check "newest release is chosen from one-line JSON" grep -q "installing qbit-vault v0.0.0-test (linux/amd64)" <<<"$out"
 check "newest release from one-line JSON installs" test "$("$work/dest13/qbit-vault" 2>/dev/null)" = fake-qbit-vault-amd64
+
+# 13b. S10 of odd/tasks/update-notice.md: when the releases API answers 403 or
+# 429 (its rate limit), the installer finds the latest release through the
+# redirect of <web>/qbitdevz/qbit-vault/releases/latest, which it does not
+# follow, and goes on with the same download and verification. A local fake
+# server plays GitHub: /api/<status> is the API, /m/<mode>/... is the web (the
+# redirect depends on <mode>), and every path it is asked for is logged.
+if ! command -v python3 >/dev/null 2>&1; then
+	echo "skip releases fallback checks (python3 is needed for the fake server)"
+else
+	cat >"$work/fake-github.py" <<'PY'
+import http.server, os, sys
+
+PORT_FILE, LOG, DL = sys.argv[1], sys.argv[2], sys.argv[3]
+TAG = "/qbitdevz/qbit-vault/releases/tag/"
+LIST = b'[{"tag_name":"v0.0.0-test","draft":false,"published_at":"2026-11-06T17:00:26Z"}]'
+
+
+def modes(host, mode):
+    base = "http://" + host + "/m/" + mode
+    good = base + TAG + "v1.2.3"
+    return {
+        "good": (302, [good]),
+        "good301": (301, [good]),
+        "other-repo": (302, [base + "/evil/repo/releases/tag/v1.2.3"]),
+        "other-host": (302, ["http://evil.example/m/other-host" + TAG + "v1.2.3"]),
+        "other-scheme": (302, ["https://" + host + "/m/other-scheme" + TAG + "v1.2.3"]),
+        "extra-path": (302, [good + "/assets"]),
+        "trailing-slash": (302, [good + "/"]),
+        "query": (302, [good + "?x=1"]),
+        "fragment": (302, [good + "#x"]),
+        "prerelease": (302, [good + "-beta.1"]),
+        "no-v": (302, [base + TAG + "1.2.3"]),
+        "two-parts": (302, [base + TAG + "v1.2"]),
+        "word": (302, [base + TAG + "latest"]),
+        "relative": (302, [TAG + "v1.2.3"]),
+        "missing": (302, []),
+        "multiple": (302, [good, good]),
+        "ok200": (200, [good]),
+        "notfound": (404, []),
+    }[mode]
+
+
+class H(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *a):
+        pass
+
+    def reply(self, code, headers=(), body=b""):
+        self.send_response(code)
+        for k, v in headers:
+            self.send_header(k, v)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        with open(LOG, "a") as f:
+            f.write(self.path + "\n")
+        parts = self.path.split("/")
+        if len(parts) >= 3 and parts[1] == "api":
+            code = int(parts[2])
+            if code == 200:
+                return self.reply(200, [("Content-Type", "application/json")], LIST)
+            # GitHub sends Retry-After with its limits: an installer that
+            # waited for it would hang for an hour.
+            return self.reply(code, [("Retry-After", "3600")] if code in (403, 429) else [])
+        if len(parts) >= 3 and parts[1] == "m" and self.path.endswith("/releases/latest"):
+            code, locs = modes(self.headers["Host"], parts[2])
+            return self.reply(code, [("Location", l) for l in locs])
+        if len(parts) >= 3 and parts[1] == "dl" and ".." not in parts:
+            # The release files, for the wget runs (wget has no file:// support).
+            try:
+                with open(os.path.join(DL, *parts[2:]), "rb") as f:
+                    return self.reply(200, [], f.read())
+            except OSError:
+                return self.reply(404)
+        self.reply(200, [], b"a web page")
+
+
+srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+with open(PORT_FILE, "w") as f:
+    f.write(str(srv.server_port))
+srv.serve_forever()
+PY
+	python3 -I "$work/fake-github.py" "$work/port" "$work/server.log" "$work/web" &
+	server_pid=$!
+	for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -s "$work/port" ] && break; sleep 0.25; done
+	srv="http://127.0.0.1:$(cat "$work/port" 2>/dev/null)"
+	mkrelease "$work/web" v1.2.3
+	mkrelease "$work/web" v0.0.0-test
+	limit="GitHub's release API limit for this network is probably used up"
+	way_out="QBIT_VAULT_VERSION=vX.Y.Z"
+
+	webruns=0
+	webrun() { # webrun MODE API_STATUS [VAR=value...]: no QBIT_VAULT_VERSION; output in $out, status in $code
+		local mode="$1" status="$2"
+		shift 2
+		: >"$work/server.log"
+		webdest="$work/dest-web-$mode-$status-$((webruns += 1))"
+		run "$work/bin-x86" "$work/web" "$webdest" QBIT_VAULT_VERSION= \
+			QBIT_VAULT_RELEASES_API="$srv/api/$status" QBIT_VAULT_RELEASES_WEB="$srv/m/$mode" "$@"
+	}
+	no_follow() { ! grep -q '/releases/tag/' "$work/server.log"; }
+	no_install() { [ "$code" -ne 0 ] && [ ! -e "$webdest/qbit-vault" ] && ! grep -q "installing qbit-vault" <<<"$out"; }
+	tag_installed() { [ "$("$webdest/qbit-vault" version | awk '{ print $2 }')" = v1.2.3 ]; }
+
+	for status in 403 429; do
+		webrun good "$status"
+		check "API $status: the latest release is found through the redirect and installs" test "$code" -eq 0 -a -x "$webdest/qbit-vault"
+		check "API $status: the installed version is the tag of the redirect" tag_installed
+		check "API $status: the output names the tag" grep -q "installing qbit-vault v1.2.3 (linux/amd64)" <<<"$out"
+		check "API $status: the redirect page is asked, never followed" no_follow
+		check "API $status: the API was asked once (no retry waits on Retry-After)" test "$(grep -c "^/api/$status\$" "$work/server.log")" -eq 1
+	done
+	webrun good301 403
+	check "a 301 redirect counts too" test "$code" -eq 0 -a -x "$webdest/qbit-vault"
+
+	# Anything but exactly <web>/qbitdevz/qbit-vault/releases/tag/vX.Y.Z is refused, with no download.
+	for mode in other-repo other-host other-scheme extra-path trailing-slash query fragment prerelease no-v two-parts word relative missing multiple ok200 notfound; do
+		webrun "$mode" 403
+		check "hostile redirect ($mode) installs nothing" no_install
+		check "hostile redirect ($mode) says the API limit is the likely cause" grep -qF "$limit" <<<"$out"
+		check "hostile redirect ($mode) names the workaround" grep -qF "$way_out" <<<"$out"
+		check "hostile redirect ($mode) is never followed" no_follow
+	done
+
+	# Other API failures keep the old error: no fallback, nothing asked of the web.
+	for status in 404 500; do
+		webrun good "$status"
+		check "API $status: no fallback, nothing installed" no_install
+		check "API $status: the web was not asked" test "$(grep -c '/releases/latest' "$work/server.log")" -eq 0
+		check "API $status: the old error, with the workaround" grep -q "could not query the releases of qbitdevz/qbit-vault; set $way_out" <<<"$out"
+		check "API $status: no claim about a rate limit" eval '! grep -qF "$limit" <<<"$out"'
+	done
+
+	# Only the API overridden: the real github.com is never the place to look.
+	: >"$work/server.log"
+	run "$work/bin-x86" "$work/web" "$work/dest-web-noweb" QBIT_VAULT_VERSION= QBIT_VAULT_RELEASES_API="$srv/api/403" QBIT_VAULT_RELEASES_WEB=
+	check "API overridden alone: no fallback" test "$code" -ne 0 -a ! -e "$work/dest-web-noweb"
+	check "API overridden alone: the web was not asked" test "$(grep -c '/releases/latest' "$work/server.log")" -eq 0
+
+	# A healthy API never touches the web.
+	webrun good 200
+	check "API 200: installs the newest release of the list" test "$code" -eq 0 -a "$("$webdest/qbit-vault" version | awk '{ print $2 }')" = v0.0.0-test
+	check "API 200: the web was not asked" test "$(grep -c '/releases/latest' "$work/server.log")" -eq 0
+
+	# The same through wget, when curl is not installed.
+	wgetbin="$work/bin-wget"
+	mkdir -p "$wgetbin"
+	fakeuname "$wgetbin" x86_64
+	for t in sh env awk tr mktemp tar gzip cp chmod mv rm mkdir dirname cut sha256sum shasum cat grep head sed ls wget; do
+		p="$(command -v "$t" 2>/dev/null || true)"
+		[ -z "$p" ] || [ -e "$wgetbin/$t" ] || ln -s "$p" "$wgetbin/$t"
+	done
+	if [ -x "$wgetbin/wget" ]; then
+		for mode in good other-repo multiple ok200 missing; do
+			webrun "$mode" 403 PATH="$wgetbin" QBIT_VAULT_RELEASE_URL="$srv/dl"
+			if [ "$mode" = good ]; then
+				check "wget, API 403: installs through the redirect" test "$code" -eq 0 -a -x "$webdest/qbit-vault"
+				check "wget, API 403: the installed version is the tag" tag_installed
+				check "wget, API 403: the redirect page is never followed" no_follow
+			else
+				check "wget, hostile redirect ($mode) installs nothing" no_install
+				check "wget, hostile redirect ($mode) says the API limit is the likely cause" grep -qF "$limit" <<<"$out"
+			fi
+		done
+		webrun good 429 PATH="$wgetbin" QBIT_VAULT_RELEASE_URL="$srv/dl"
+		check "wget, API 429: installs through the redirect" test "$code" -eq 0 -a -x "$webdest/qbit-vault"
+		webrun good 404 PATH="$wgetbin" QBIT_VAULT_RELEASE_URL="$srv/dl"
+		check "wget, API 404: no fallback, the old error" test "$code" -ne 0 -a ! -e "$webdest/qbit-vault"
+		check "wget, API 404: the web was not asked" test "$(grep -c '/releases/latest' "$work/server.log")" -eq 0
+	else
+		echo "skip wget fallback checks (wget is not installed)"
+	fi
+fi
 
 # 14. Minisign (S6). The pinned key is the second line of defaults/release-key.pub.
 # A stub `minisign` on PATH stands in for the real one: it logs its arguments and

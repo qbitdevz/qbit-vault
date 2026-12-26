@@ -5,6 +5,8 @@
 # Environment:
 #   QBIT_VAULT_VERSION      tag to install (default: the newest release, pre-releases included)
 #   QBIT_VAULT_RELEASES_API release list to pick the newest from (default: the GitHub releases API)
+#   QBIT_VAULT_RELEASES_WEB web base used to find the latest release when that API answers 403 or 429, its
+#                           rate limit (default: https://github.com, none when only the API is overridden)
 #   QBIT_VAULT_INSTALL_DIR  target directory (default: where qbit-vault already is, else %LOCALAPPDATA%\Programs\qbit-vault)
 #   QBIT_VAULT_RELEASE_URL  base download URL or local directory (default: the GitHub releases)
 #   QBIT_VAULT_NO_PATH      set to 1 to leave the user PATH unchanged
@@ -28,6 +30,11 @@ function Install-QBitVault {
     $releaseUrl = if ($env:QBIT_VAULT_RELEASE_URL) { $env:QBIT_VAULT_RELEASE_URL } else { "https://github.com/$repo/releases/download" }
     $installDir = $env:QBIT_VAULT_INSTALL_DIR
     $version = $env:QBIT_VAULT_VERSION
+    # The web base of the fallback for a rate-limited API (S10 of
+    # odd/tasks/update-notice.md): QBIT_VAULT_RELEASES_WEB, else github.com,
+    # except when only the API is overridden (a mirror or a test server: the
+    # real GitHub is not the place to look then).
+    $web = if ($env:QBIT_VAULT_RELEASES_WEB) { $env:QBIT_VAULT_RELEASES_WEB.TrimEnd('/') } elseif ($env:QBIT_VAULT_RELEASES_API) { '' } else { 'https://github.com' }
     $vaultHome = if ($env:QBIT_VAULT_HOME) { $env:QBIT_VAULT_HOME } else { Join-Path ([Environment]::GetFolderPath('UserProfile')) '.qbit-vault' }
 
     # The release public key (key id BAC5F0F9E8487D3C; the second line of
@@ -43,6 +50,64 @@ function Install-QBitVault {
         } else {
             Copy-Item -LiteralPath $url -Destination $file
         }
+    }
+
+    # True for an https:// URL, or a plain http:// one that names this machine
+    # (a test server) with no user info. Nothing else is fetched over the web.
+    function Test-WebUrl($url, $allowHttpLoopback = $true) {
+        $u = $null
+        if (-not [Uri]::TryCreate($url, [UriKind]::Absolute, [ref]$u)) { return $false }
+        if ($u.Scheme -eq 'https') { return $true }
+        return ($allowHttpLoopback -and $u.Scheme -eq 'http' -and $u.IsLoopback -and -not $u.UserInfo)
+    }
+
+    # Get-LatestTagFromWeb: S10. The API said its rate limit is used up, so ask
+    # <web>/<repo>/releases/latest WITHOUT following its redirect and take the
+    # tag from the Location, which must be exactly
+    # <web>/<repo>/releases/tag/vX.Y.Z (a stable tag): a 3xx answer with one
+    # Location, no other host, repository, scheme, path, query, fragment or
+    # pre-release. Returns the tag, or $null. The download and its SHA-256 and
+    # Minisign checks are the usual ones.
+    # HttpWebRequest with AllowAutoRedirect off, not Invoke-WebRequest
+    # -MaximumRedirection 0: Windows PowerShell 5.1 answers that with an
+    # InvalidOperationException that carries no response (so no Location),
+    # PowerShell 7 with an HttpResponseException of another shape. This one
+    # returns the 3xx response itself in both, and a WebException with the
+    # response for a 4xx or 5xx.
+    function Get-LatestTagFromWeb($base) {
+        if (-not $base) { return $null }
+        $url = "$base/$repo/releases/latest"
+        if (-not (Test-WebUrl $url)) { return $null }
+        $resp = $null
+        try {
+            $req = [Net.HttpWebRequest][Net.WebRequest]::Create($url)
+            $req.AllowAutoRedirect = $false
+            $req.Timeout = 30000
+            $req.UserAgent = 'qbit-vault-install'
+            $resp = $req.GetResponse()
+        } catch [Net.WebException] {
+            $resp = $_.Exception.Response
+        } catch {
+            return $null
+        }
+        if (-not $resp) { return $null }
+        $status = 0
+        $locations = @()
+        try {
+            $status = [int]$resp.StatusCode
+            try { $locations = @($resp.Headers.GetValues('Location')) } catch { $locations = @() }
+        } finally {
+            $resp.Close()
+        }
+        if ($status -lt 300 -or $status -gt 399) { return $null }
+        $locations = @($locations | Where-Object { $null -ne $_ -and "$_" -ne '' })
+        if ($locations.Count -ne 1) { return $null }
+        $location = [string]$locations[0]
+        $prefix = "$base/$repo/releases/tag/"
+        if (-not $location.StartsWith($prefix, [StringComparison]::Ordinal)) { return $null }
+        $tag = $location.Substring($prefix.Length)
+        if ($tag -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+\z') { return $null }
+        return $tag
     }
 
     # Get-ReleaseSignature URL FILE: downloads checksums.txt.minisig. State is
@@ -88,13 +153,33 @@ function Install-QBitVault {
         # orders them by tag text (v0.1.0-beta.10 after v0.1.0-beta.9), so take the
         # newest publish date; a draft has none.
         $api = if ($env:QBIT_VAULT_RELEASES_API) { $env:QBIT_VAULT_RELEASES_API } else { "https://api.github.com/repos/$repo/releases?per_page=100" }
+        $releases = $null
+        $apiFailed = $false
+        $apiStatus = 0
         try {
-            $releases = if ($api -match '^https://') { Invoke-RestMethod -UseBasicParsing -Uri $api } else { Get-Content -Raw -LiteralPath $api | ConvertFrom-Json }
+            $releases = if ($api -match '^https://' -or (Test-WebUrl $api)) { Invoke-RestMethod -UseBasicParsing -Uri $api } else { Get-Content -Raw -LiteralPath $api | ConvertFrom-Json }
         } catch {
-            throw 'qbit-vault install: could not reach the GitHub API (rate limit or network); set QBIT_VAULT_VERSION=vX.Y.Z and try again'
+            $apiFailed = $true
+            $resp = $_.Exception.Response
+            if ($resp) { try { $apiStatus = [int]$resp.StatusCode } catch { $apiStatus = 0 } }
         }
-        $newest = @($releases | ForEach-Object { $_ }) | Where-Object { -not $_.draft -and $_.published_at } | Sort-Object { [datetime]$_.published_at } -Descending | Select-Object -First 1
-        $version = $newest.tag_name
+        if ($apiFailed) {
+            if ($apiStatus -eq 403 -or $apiStatus -eq 429) {
+                # The API's rate limit (60 requests an hour per address, shared by
+                # a WSL, an office or a CI runner): releases/latest on the web is not limited.
+                $version = Get-LatestTagFromWeb $web
+                if (-not $version) {
+                    throw "qbit-vault install: GitHub's release API limit for this network is probably used up (it answered $apiStatus) and the latest release could not be found without it; set QBIT_VAULT_VERSION=vX.Y.Z (a tag from https://github.com/$repo/releases) and try again, or try again later"
+                }
+                Say "the GitHub releases API answered $apiStatus (its rate limit); the latest release is $version"
+            } else {
+                throw 'qbit-vault install: could not reach the GitHub API (rate limit or network); set QBIT_VAULT_VERSION=vX.Y.Z and try again'
+            }
+        }
+        if (-not $version) {
+            $newest = @($releases | ForEach-Object { $_ }) | Where-Object { -not $_.draft -and $_.published_at } | Sort-Object { [datetime]$_.published_at } -Descending | Select-Object -First 1
+            $version = $newest.tag_name
+        }
         if (-not $version) { throw "qbit-vault install: no release of $repo found" }
     }
 
