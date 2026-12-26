@@ -252,3 +252,147 @@ func TestCachePutOntoASymlinkLeavesTheTargetAlone(t *testing.T) {
 		t.Fatalf("temp files left: %v", es)
 	}
 }
+
+// ---- a failed or interrupted refresh keeps the release already found (S8.2) ----
+
+func writeRaw(t *testing.T, c *Cache, s string) {
+	t.Helper()
+	if err := os.WriteFile(c.Path, []byte(s), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func rawCache(t *testing.T, c *Cache) map[string]any {
+	t.Helper()
+	b, err := os.ReadFile(c.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatalf("%v: %s", err, b)
+	}
+	return m
+}
+
+// (a) The record written before the request keeps the previous release and
+// marks the attempt, so a process that ends before the answer (killed, a
+// canceled context) leaves the notice visible and the backoff in place.
+func TestCacheAttemptRecordKeepsThePreviousReleaseWhileTheRequestIsInFlight(t *testing.T) {
+	c, clk, _ := newCache(t)
+	writeRaw(t, c, `{"checked_at":"2026-12-25T08:00:00Z","latest":"v1.2.0","url":"https://example.test/notes/v1.2.0"}`)
+	seen := make(chan map[string]any, 1)
+	var onDisk Entry
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		onDisk, _ = c.Read()
+		seen <- rawCache(t, c)
+		<-r.Context().Done() // never answers: the process "ends" here
+	}))
+	t.Cleanup(srv.Close)
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() { <-seen; cancel() }()
+	got := c.Get(ctx, NewClient("v1.0.0", srv.URL))
+	want := Entry{CheckedAt: clk.now, Latest: "v1.2.0", URL: "https://example.test/notes/v1.2.0", Failed: true}
+	if got != want {
+		t.Fatalf("returned %+v, want %+v", got, want)
+	}
+	if onDisk != want || !onDisk.NewerThan("v1.0.0") {
+		t.Fatalf("on disk during the request: %+v, want %+v", onDisk, want)
+	}
+	// What a later process finds after the interruption: the notice, and no new request for an hour.
+	if e, ok := c.Read(); !ok || e != want || !e.Fresh(clk.now.Add(59*time.Minute)) || e.Fresh(clk.now.Add(61*time.Minute)) {
+		t.Fatalf("after the interruption: %+v %v", e, ok)
+	}
+}
+
+// (b) A failed refresh after a success keeps the release and is not retried for an hour (not 24).
+func TestCacheFailedRefreshAfterASuccessKeepsTheReleaseAndBacksOffAnHour(t *testing.T) {
+	c, clk, _ := newCache(t)
+	api := newCacheAPI(t, "v1.2.0")
+	cl := NewClient("v1.0.0", api.srv.URL)
+	c.Get(context.Background(), cl)
+	clk.now = clk.now.Add(25 * time.Hour)
+	api.status.Store(http.StatusForbidden)
+	e := c.Get(context.Background(), cl)
+	if e.Latest != "v1.2.0" || !e.Failed || !e.NewerThan("v1.0.0") || api.hits.Load() != 2 {
+		t.Fatalf("failed refresh: %+v hits %d", e, api.hits.Load())
+	}
+	if m := rawCache(t, c); m["failed"] != true || m["latest"] != "v1.2.0" || len(m) != 4 {
+		t.Fatalf("file: %v", m)
+	}
+	clk.now = clk.now.Add(59 * time.Minute)
+	if e := c.Get(context.Background(), cl); e.Latest != "v1.2.0" || !e.Failed || api.hits.Load() != 2 {
+		t.Fatalf("within the hour: %+v hits %d", e, api.hits.Load())
+	}
+	clk.now = clk.now.Add(2 * time.Minute)
+	api.status.Store(0)
+	api.tag = "v1.3.0"
+	if e := c.Get(context.Background(), cl); e.Latest != "v1.3.0" || e.Failed || api.hits.Load() != 3 {
+		t.Fatalf("after the hour: %+v hits %d", e, api.hits.Load())
+	}
+}
+
+// A failed check with no earlier release records no release: only the time and the mark.
+func TestCacheFailureWithNoEarlierReleaseHoldsOnlyTimeAndMark(t *testing.T) {
+	c, _, _ := newCache(t)
+	api := newCacheAPI(t, "v1.2.0")
+	api.status.Store(http.StatusForbidden)
+	e := c.Get(context.Background(), NewClient("v1.0.0", api.srv.URL))
+	if e.Latest != "" || e.URL != "" || !e.Failed {
+		t.Fatalf("entry %+v", e)
+	}
+	if m := rawCache(t, c); len(m) != 2 || m["failed"] != true || m["checked_at"] == nil {
+		t.Fatalf("file: %v", m)
+	}
+}
+
+// (c) A successful answer replaces the record and clears the mark.
+func TestCacheSuccessClearsTheFailedMark(t *testing.T) {
+	c, clk, _ := newCache(t)
+	writeRaw(t, c, `{"checked_at":"2026-12-26T08:00:00Z","latest":"v1.1.0","url":"https://example.test/n","failed":true}`)
+	api := newCacheAPI(t, "v1.2.0")
+	e := c.Get(context.Background(), NewClient("v1.0.0", api.srv.URL))
+	if want := (Entry{CheckedAt: clk.now, Latest: "v1.2.0", URL: "https://example.test/notes/v1.2.0"}); e != want {
+		t.Fatalf("entry %+v, want %+v", e, want)
+	}
+	if m := rawCache(t, c); len(m) != 3 || m["failed"] != nil {
+		t.Fatalf("file: %v", m)
+	}
+}
+
+// (d) The old format (no failed, maybe no latest) is read as before: no latest
+// is a failed check kept for an hour, a latest is kept for a day.
+func TestCacheOldFormatIsReadAsBefore(t *testing.T) {
+	c, clk, _ := newCache(t)
+	writeRaw(t, c, `{"checked_at":"2026-12-26T09:30:00Z"}`)
+	e, ok := c.Read()
+	if !ok || e.Latest != "" || !e.Fresh(clk.now) || e.Fresh(clk.now.Add(31*time.Minute)) {
+		t.Fatalf("old failed record: %+v %v", e, ok)
+	}
+	writeRaw(t, c, `{"checked_at":"2026-12-26T09:30:00Z","latest":"v1.2.0","url":"https://example.test/n"}`)
+	e, ok = c.Read()
+	if !ok || e.Latest != "v1.2.0" || e.Failed || !e.Fresh(clk.now.Add(23*time.Hour)) || e.Fresh(clk.now.Add(25*time.Hour)) {
+		t.Fatalf("old success record: %+v %v", e, ok)
+	}
+	// An old failed record is retried after the hour; the refresh then writes the new format.
+	writeRaw(t, c, `{"checked_at":"2026-12-26T08:00:00Z"}`)
+	api := newCacheAPI(t, "v1.2.0")
+	if e := c.Get(context.Background(), NewClient("v1.0.0", api.srv.URL)); e.Latest != "v1.2.0" || api.hits.Load() != 1 {
+		t.Fatalf("%+v hits %d", e, api.hits.Load())
+	}
+}
+
+// A failed that is not a bool is not believed: the file is stale.
+func TestCacheReadRejectsAFailedThatIsNotABool(t *testing.T) {
+	c, _, _ := newCache(t)
+	for _, v := range []string{`"yes"`, `1`, `{}`, `[true]`} {
+		writeRaw(t, c, `{"checked_at":"2026-12-26T09:00:00Z","latest":"v1.0.0","failed":`+v+`}`)
+		if e, ok := c.Read(); ok {
+			t.Errorf("failed=%s accepted: %+v", v, e)
+		}
+	}
+	writeRaw(t, c, `{"checked_at":"2026-12-26T09:00:00Z","latest":"v1.0.0","failed":true}`)
+	if e, ok := c.Read(); !ok || !e.Failed || e.Latest != "v1.0.0" {
+		t.Fatalf("%+v %v", e, ok)
+	}
+}

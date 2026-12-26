@@ -71,7 +71,16 @@ func stamp(at time.Time) string { return at.UTC().Format(time.RFC3339) }
 
 func writeCache(t *testing.T, home string, at time.Time, latest, url string) {
 	t.Helper()
-	m := map[string]string{"checked_at": stamp(at)}
+	writeCacheMark(t, home, at, latest, url, false)
+}
+
+// writeCacheMark is writeCache with the failed mark (S8.2) when failed is set.
+func writeCacheMark(t *testing.T, home string, at time.Time, latest, url string, failed bool) {
+	t.Helper()
+	m := map[string]any{"checked_at": stamp(at)}
+	if failed {
+		m["failed"] = true
+	}
 	if latest != "" {
 		m["latest"] = latest
 	}
@@ -84,13 +93,13 @@ func writeCache(t *testing.T, home string, at time.Time, latest, url string) {
 	}
 }
 
-func readCache(t *testing.T, home string) map[string]string {
+func readCache(t *testing.T, home string) map[string]any {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join(home, cacheFile))
 	if err != nil {
 		t.Fatalf("no cache file: %v", err)
 	}
-	var m map[string]string
+	var m map[string]any
 	if err := json.Unmarshal(b, &m); err != nil {
 		t.Fatalf("cache is not JSON: %v: %s", err, b)
 	}
@@ -158,7 +167,7 @@ func TestUpdateCachedStaleRefreshes(t *testing.T) {
 	if len(c) != 3 || c["latest"] != "v1.1.0" || c["url"] != api.srv.URL+"/notes" {
 		t.Fatalf("cache = %v: it holds only checked_at, latest and url", c)
 	}
-	recent(t, c["checked_at"])
+	recent(t, c["checked_at"].(string))
 	if runtime.GOOS != "windows" {
 		if st, _ := os.Stat(filepath.Join(home, cacheFile)); st.Mode().Perm() != 0o600 {
 			t.Fatalf("cache mode %v, want owner-only", st.Mode().Perm())
@@ -185,10 +194,10 @@ func TestUpdateCachedFailureIsRememberedForAnHour(t *testing.T) {
 		t.Fatalf("code=%d out=%q err=%q", code, out, errs)
 	}
 	c := readCache(t, home)
-	if len(c) != 1 {
-		t.Fatalf("cache of a failed check = %v, want checked_at only", c)
+	if len(c) != 2 || c["failed"] != true {
+		t.Fatalf("cache of a failed check = %v, want checked_at and failed only", c)
 	}
-	recent(t, c["checked_at"])
+	recent(t, c["checked_at"].(string))
 	cachedCheck(t, api.env(), home)
 	if api.hits.Load() != 1 {
 		t.Fatalf("a failed check was retried at once: %d requests", api.hits.Load())
@@ -204,6 +213,56 @@ func TestUpdateCachedFailureIsRememberedForAnHour(t *testing.T) {
 	_, out, _ = cachedCheck(t, api.env(), home)
 	if api.hits.Load() != 2 || !strings.Contains(out, `"latest":"v1.1.0"`) {
 		t.Fatalf("hits=%d out=%q: not asked again after an hour", api.hits.Load(), out)
+	}
+}
+
+// S8.2: a failed refresh does not hide a release already found: the notice
+// stays, the file keeps latest and url and marks the attempt, and the next
+// refresh waits one hour (not a day) from the failed attempt.
+func TestUpdateCachedFailedRefreshKeepsTheKnownRelease(t *testing.T) {
+	setVersion(t, "v1.0.0")
+	api, home := newAPIStub(t, "v1.1.0"), t.TempDir()
+	api.status.Store(http.StatusForbidden)
+	writeCache(t, home, time.Now().Add(-25*time.Hour), "v1.2.0", cachedNotes)
+	code, out, errs := cachedCheck(t, api.env(), home)
+	var got map[string]any
+	if err := json.Unmarshal([]byte(out), &got); err != nil || code != exitcode.OK || errs != "" ||
+		got["latest"] != "v1.2.0" || got["update_available"] != true || got["url"] != cachedNotes {
+		t.Fatalf("code=%d out=%q err=%q (%v)", code, out, errs, err)
+	}
+	c := readCache(t, home)
+	if len(c) != 4 || c["latest"] != "v1.2.0" || c["url"] != cachedNotes || c["failed"] != true {
+		t.Fatalf("cache = %v: the failed attempt must keep latest and url and add failed", c)
+	}
+	recent(t, c["checked_at"].(string))
+	// Within the hour: no new request, same notice.
+	writeCacheMark(t, home, time.Now().Add(-59*time.Minute), "v1.2.0", cachedNotes, true)
+	if _, out, _ = cachedCheck(t, api.env(), home); api.hits.Load() != 1 || !strings.Contains(out, `"update_available":true`) {
+		t.Fatalf("hits=%d out=%q: asked again within the hour", api.hits.Load(), out)
+	}
+	// After the hour (not 24): asked again, and a success clears the mark.
+	writeCacheMark(t, home, time.Now().Add(-61*time.Minute), "v1.2.0", cachedNotes, true)
+	api.status.Store(0)
+	_, out, _ = cachedCheck(t, api.env(), home)
+	c = readCache(t, home)
+	if api.hits.Load() != 2 || !strings.Contains(out, `"latest":"v1.1.0"`) || len(c) != 3 || c["failed"] != nil || c["latest"] != "v1.1.0" {
+		t.Fatalf("hits=%d out=%q cache=%v: not asked again after an hour, or the mark stayed", api.hits.Load(), out, c)
+	}
+}
+
+// S8.2: the cache of the old format (no failed, no latest) keeps meaning a failed check.
+func TestUpdateCachedOldFormatFailureStillBacksOffAnHour(t *testing.T) {
+	setVersion(t, "v1.0.0")
+	api, home := newAPIStub(t, "v1.1.0"), t.TempDir()
+	os.WriteFile(filepath.Join(home, cacheFile), []byte(`{"checked_at":"`+stamp(time.Now().Add(-59*time.Minute))+`"}`), 0o600)
+	_, out, _ := cachedCheck(t, api.env(), home)
+	if api.hits.Load() != 0 || out != `{"current":"v1.0.0","update_available":false}`+"\n" {
+		t.Fatalf("hits=%d out=%q", api.hits.Load(), out)
+	}
+	os.WriteFile(filepath.Join(home, cacheFile), []byte(`{"checked_at":"`+stamp(time.Now().Add(-61*time.Minute))+`"}`), 0o600)
+	cachedCheck(t, api.env(), home)
+	if api.hits.Load() != 1 {
+		t.Fatalf("hits=%d: not asked again after an hour", api.hits.Load())
 	}
 }
 
@@ -223,8 +282,8 @@ func TestUpdateCachedTimesOutAfterFiveSeconds(t *testing.T) {
 	if took < 4*time.Second || took > 8*time.Second {
 		t.Fatalf("gave up after %v, want about 5s", took)
 	}
-	if len(readCache(t, home)) != 1 {
-		t.Fatal("a timeout is not remembered")
+	if c := readCache(t, home); len(c) != 2 || c["failed"] != true {
+		t.Fatalf("a timeout is not remembered: %v", c)
 	}
 }
 
@@ -429,6 +488,24 @@ func TestDoctorSaysNothingWhenTheCheckFails(t *testing.T) {
 	}
 }
 
+// S8.2: during the backoff of a failed refresh doctor keeps saying a newer release exists.
+func TestDoctorKeepsTheNoticeWhileARefreshBacksOff(t *testing.T) {
+	setVersion(t, "v1.0.0")
+	api, w := newAPIStub(t, "v1.1.0"), newWorld(t)
+	api.status.Store(http.StatusForbidden)
+	writeCache(t, w.home, time.Now().Add(-25*time.Hour), "v1.1.0", "")
+	for i := 0; i < 2; i++ {
+		code, out, _ := w.runEnv(api.env(), "", "doctor")
+		st, detail, ok := doctorUpdateCheck(t, out)
+		if code != exitcode.OK || !ok || st != "warn" || detail != updateNotice {
+			t.Fatalf("doctor %d: code=%d line %q %q %v in %q", i, code, st, detail, ok, out)
+		}
+	}
+	if api.hits.Load() != 1 {
+		t.Fatalf("%d requests: the second doctor must stay within the backoff", api.hits.Load())
+	}
+}
+
 func TestDoctorOptOutAndNonReleaseHaveNoUpdateLine(t *testing.T) {
 	api := newAPIStub(t, "v1.1.0")
 	for name, c := range map[string]struct {
@@ -486,6 +563,23 @@ func TestTUICheckUpdateUsesTheCache(t *testing.T) {
 	writeCache(t, w.home, time.Now().Add(-25*time.Hour), "v1.0.1", "")
 	if got, _ := b.CheckUpdate(); got.Latest != "v1.1.0" || w.apiHits.Load() != 2 {
 		t.Fatalf("stale cache: %+v after %d requests", got, w.apiHits.Load())
+	}
+}
+
+// S8.2: the TUI header keeps the known newer release when the refresh fails.
+func TestTUICheckUpdateKeepsTheKnownReleaseWhenTheRefreshFails(t *testing.T) {
+	w := newUpdWorld(t, "v1.0.0", "v1.1.0")
+	b := cachedBackend(w)
+	w.apiStatus.Store(http.StatusForbidden)
+	writeCache(t, w.home, time.Now().Add(-25*time.Hour), "v1.1.0", cachedNotes)
+	for i := 0; i < 2; i++ {
+		got, err := b.CheckUpdate()
+		if err != nil || !got.Available || got.Latest != "v1.1.0" || got.URL != cachedNotes {
+			t.Fatalf("call %d: %+v, %v", i, got, err)
+		}
+	}
+	if w.apiHits.Load() != 1 {
+		t.Fatalf("%d requests; the failed refresh backs off an hour", w.apiHits.Load())
 	}
 }
 

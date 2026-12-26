@@ -169,13 +169,14 @@ fi
 # QBIT_VAULT_NO_UPDATE_CHECK=1 so no battery reaches the real releases API. For
 # this one command the opt-out is off and the API is a closed local port: doctor
 # exits as before, says nothing about an update, and records the failed check
-# (only checked_at, owner-only); a second doctor within the hour leaves it as is.
+# (checked_at and failed, no release since none was known; owner-only); a
+# second doctor within the hour leaves it as is.
 UC=$VAULT/update-check.json
 rm -f "$UC"
 run env -u QBIT_VAULT_NO_UPDATE_CHECK QBIT_VAULT_RELEASES_API=http://127.0.0.1:9/ qbit-vault doctor
 expect_rc "doctor with an unreachable releases API exits 0 as before" 0
 expect_no_out "doctor with an unreachable releases API prints no update line" "update available"
-jqt "update-check.json: the failed check holds only checked_at" "$UC" 'keys == ["checked_at"]'
+jqt "update-check.json: the failed check holds only checked_at and failed" "$UC" 'keys == ["checked_at","failed"] and .failed == true'
 expect_eq "update-check.json: owner-only (mode 600)" "$(stat -c %a "$UC")" "600"
 CHECKED_AT=$(jq -r .checked_at "$UC")
 run env -u QBIT_VAULT_NO_UPDATE_CHECK QBIT_VAULT_RELEASES_API=http://127.0.0.1:9/ qbit-vault doctor
