@@ -52,14 +52,23 @@ updated separately, and on 2026-12-26 the extension 0.2.6 with binary 1.15.2 wit
   request, non-release build, JSON shape, doctor line, TUI uses the cache, update with and without Pi host (fake
   installer on PATH, failure prints the exact command). Pi: footer and one notify, priority of the outdated footer,
   `/vault update` success and failure, no output to the model.
-
-## Tasks
+- S8. Follow-ups (user, verbatim): "vamos con las 3 mejoras chicas asi ya cerramos completo".
+  - S8.1 The hosts e2e battery asserts that its release-shaped binary reports `v0.0.1`, so a wrong `-ldflags -X`
+    path fails as a build problem, not as a missing `update-check.json` (native review R3-001 on c385787).
+  - S8.2 An interrupted or failed refresh no longer hides a release already found: the record written before the
+    request keeps the previous `latest` and `url` and marks the attempt (`failed: true`, 1 h backoff); a successful
+    answer replaces it without the mark. The cache file then holds only `checked_at`, `latest`, `url` and `failed`.
+    `doctor`, the TUI and `--cached` keep showing the known newer release during the backoff (native review
+    R4-refresh-interrupted-wipes-notice on b76190b).
+  - S8.3 On Windows, the extension install through a `gentle-shell.cmd` (npm shim) found on PATH runs with the exact
+    arguments and its failure prints the exact command; covered by a Windows-only test that CI runs.
 
 | ID | Title | Specs | Route | Risk | Commit |
 | --- | --- | --- | --- | --- | --- |
 | T1 | Go: cache, `update --check --json --cached`, doctor line, TUI uses cache, update installs the Pi extension | S2-S5, S7 | worker | 5 (installer runs a host program), 6 | 793b8f6, b3eb74f |
 | T2 | Pi extension: footer + notify, `/vault update`, 0.2.8 | S6, S7 | worker | 2 (extension), 5 | efd8c60, 12b0b7d |
 | T1b | Review and verifier fixes: installer race, WaitDelay, cache write first, CheckUpdateNow tests, sync hint, `pi_extension_install` + Pi warning | S2, S5, S6 | worker | 5, 4 | b76190b, 24fa1d7 |
+| T5 | Follow-ups: e2e version assert, failed refresh keeps the release, Windows .cmd installer test | S8 | worker | 6 | |
 | T3 | Threat model, changelog, docs review, release | S7 | inline | none | |
 
 ## Log
@@ -91,3 +100,6 @@ updated separately, and on 2026-12-26 the extension 0.2.6 with binary 1.15.2 wit
   TestUpdatePiInstallerThatSucceedsLeavingAChildIsInstalled; WARNING R4-refresh-interrupted-wipes-notice accepted:
   an interrupted refresh hides the notice for at most the 1 h failure backoff, the price of record-before-request)
   and 24fa1d7 (no findings).
+- L7. 2026-12-26. Released v1.17.0 (#166-#170) and pi-v0.2.8, artifact verified; the user updated (binary v1.17.0,
+  extension 0.2.8, doctor healthy, update-check.json 600 with checked_at/latest/url). User: "vamos con las 3 mejoras
+  chicas asi ya cerramos completo" → S8, T5 on branch fix/update-notice-followups.
