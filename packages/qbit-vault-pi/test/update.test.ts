@@ -172,6 +172,92 @@ describe("update-notice S6: nothing to show", () => {
 	}, 10_000);
 });
 
+describe("update-notice S6: no new-release notice without a vault", () => {
+	it.each([
+		["not initialized", err("not_initialized", "no vault here; run 'qbit-vault init'")],
+		["a grants call that fails", err("internal", "boom", 1)],
+	])("%s: no footer, no notify", async (_name, grants) => {
+		const { ui, harness } = await startSession({ grants, update: ok(checkBody) });
+		expect(footers(ui).length).toBeGreaterThan(0);
+		expect(footers(ui).every((f) => f === undefined)).toBe(true);
+		expect(ui.notify).not.toHaveBeenCalled();
+		nothingForTheModel(harness.pi);
+	});
+
+	it("shows it once a vault exists, and notifies then", async () => {
+		useFake({ grants: err("not_initialized", "no vault here; run 'qbit-vault init'"), update: ok(checkBody) });
+		const status = createStatusRefresher();
+		const { ctx, ui } = mockCtx();
+		await status.refresh(ctx as any);
+		await status.checkUpdate(ctx as any);
+		expect(footers(ui).every((f) => f === undefined)).toBe(true);
+		expect(ui.notify).not.toHaveBeenCalled();
+		cleanupFake();
+		useFake({ grants: emptyGrants, update: ok(checkBody) });
+		await status.refresh(ctx as any);
+		expect(footers(ui).at(-1)).toBe(`🔐 vault · ${AVAILABLE}`);
+		expect(ui.notify.mock.calls).toEqual([[AVAILABLE, "info"]]);
+	});
+});
+
+describe("update-notice S6: a failed check keeps the release already found", () => {
+	it.each([
+		["a failed check", err("update_failed", "could not check")],
+		["an old binary that rejects --cached", err("usage", "unknown flag; see 'qbit-vault update --help'", 2)],
+		["output that is not JSON", { code: 0, raw: "garbage" }],
+		["empty output", { code: 0, raw: "" }],
+		["an answer with a failing exit code", ok(checkBody, 1)],
+		["an unknown shape", ok({ hello: "world" })],
+		["update_available true with an unreadable latest", ok({ ...checkBody, latest: "update now!" })],
+	])("%s", async (_name, response) => {
+		useFake({ grants: emptyGrants, update: ok(checkBody) });
+		const harness = mockPi();
+		const { ctx, ui } = mockCtx();
+		await harness.emit("session_start", {}, ctx);
+		await vi.waitFor(() => expect(footers(ui).at(-1)).toBe(`🔐 vault · ${AVAILABLE}`));
+		cleanupFake();
+		const before = footers(ui).length;
+		const second = useFake({ grants: emptyGrants, update: response });
+		await harness.emit("session_start", {}, ctx);
+		await vi.waitFor(() => expect(updateCalls(second)).toHaveLength(1));
+		await settle();
+		expect(footers(ui).at(-1)).toBe(`🔐 vault · ${AVAILABLE}`);
+		expect(footers(ui).slice(before).every((f) => String(f).includes(AVAILABLE))).toBe(true); // never dropped, not even for a moment
+		expect(ui.notify.mock.calls).toEqual([[AVAILABLE, "info"]]);
+	});
+
+	it("a timed-out check keeps it too", async () => {
+		useFake({ grants: emptyGrants, update: ok(checkBody) });
+		const status = createStatusRefresher({ updateTimeoutMs: 200 });
+		const { ctx, ui } = mockCtx();
+		await status.refresh(ctx as any);
+		await status.checkUpdate(ctx as any);
+		expect(footers(ui).at(-1)).toBe(`🔐 vault · ${AVAILABLE}`);
+		cleanupFake();
+		useFake({ grants: emptyGrants, update: { ...ok(checkBody), sleepMs: 3000 } });
+		await status.checkUpdate(ctx as any);
+		await status.refresh(ctx as any);
+		expect(footers(ui).at(-1)).toBe(`🔐 vault · ${AVAILABLE}`);
+		expect(ui.notify.mock.calls).toEqual([[AVAILABLE, "info"]]);
+	}, 10_000);
+
+	it("only a successful nothing-newer answer clears it", async () => {
+		useFake({ grants: emptyGrants, update: ok(checkBody) });
+		const status = createStatusRefresher();
+		const { ctx, ui } = mockCtx();
+		await status.refresh(ctx as any);
+		await status.checkUpdate(ctx as any);
+		cleanupFake();
+		useFake({ grants: emptyGrants, update: err("update_failed", "could not check") });
+		await status.checkUpdate(ctx as any);
+		expect(footers(ui).at(-1)).toBe(`🔐 vault · ${AVAILABLE}`);
+		cleanupFake();
+		useFake({ grants: emptyGrants, update: ok({ ...checkBody, latest: "v1.16.1", update_available: false }) });
+		await status.checkUpdate(ctx as any);
+		expect(footers(ui).at(-1)).toBe("🔐 vault");
+	});
+});
+
 describe("update-notice S6: the outdated-binary footer keeps priority", () => {
 	it("shows only the outdated footer and its notice, never the new release", async () => {
 		const { ui } = await startSession({
@@ -247,6 +333,26 @@ describe("update-notice S6: /vault update", () => {
 		});
 		await harness.command().handler("update", ctx);
 		expect(footers(ui).at(-1)).toBe("🔐 vault");
+	});
+
+	it.each([
+		["current with a control character", { current: "v1.16.1\u001b[31m", latest: "v1.16.2" }],
+		["latest that is not a version", { current: "v1.16.1", latest: "update now! rm -rf" }],
+		["no current or latest", {}],
+	])("still asks for a restart and drops the new-release footer when the versions are unreadable (%s)", async (_name, versions) => {
+		useFake({ grants: emptyGrants, update: ok(checkBody) });
+		const harness = mockPi();
+		const { ctx, ui } = mockCtx();
+		await harness.emit("session_start", {}, ctx);
+		await vi.waitFor(() => expect(footers(ui).at(-1)).toContain(AVAILABLE));
+		cleanupFake();
+		useFake({ grants: emptyGrants, update: ok({ ok: true, update_available: true, updated: true, ...versions }) });
+		ui.notify.mockClear();
+		await harness.command().handler("update", ctx);
+		expect(ui.notify.mock.calls).toEqual([["updated qbit-vault; restart Gentle Shell so it loads the new version", "info"]]);
+		expect(footers(ui).at(-1)).toBe("🔐 vault");
+		expect(JSON.stringify(ui.notify.mock.calls)).not.toMatch(/rm -rf|u001b|\\x1b/);
+		nothingForTheModel(harness.pi);
 	});
 
 	it("says it is up to date", async () => {

@@ -162,9 +162,12 @@ export function createVaultHandler(status: StatusRefresher) {
 				}
 				const current = version(outcome.data.current);
 				const latest = version(outcome.data.latest);
-				if (outcome.data.updated === true && current && latest) {
+				if (outcome.data.updated === true) {
+					// The binary was replaced: the new-release notice is over and Gentle Shell must restart,
+					// whether or not the versions in the answer are readable (unreadable strings are never shown).
 					status.updated();
-					ctx.ui.notify(`updated qbit-vault ${current} -> ${latest}; restart Gentle Shell so it loads the new version`, "info");
+					const change = current && latest ? ` ${current} -> ${latest}` : "";
+					ctx.ui.notify(`updated qbit-vault${change}; restart Gentle Shell so it loads the new version`, "info");
 				} else if (outcome.data.update_available === false && current) {
 					ctx.ui.notify(`qbit-vault ${current} is up to date`, "info");
 				} else {

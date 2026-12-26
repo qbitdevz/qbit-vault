@@ -51,8 +51,10 @@ export function createStatusRefresher(options: { updateTimeoutMs?: number } = {}
 	let newerAnnounced = false;
 	let checks = 0;
 
-	// A binary too old for the extension keeps the footer: its fix (`qbit-vault update`) comes first.
-	const newerText = () => (newer !== undefined && refreshed && base !== OUTDATED_FOOTER ? updateAvailableText(newer) : undefined);
+	// A binary too old for the extension keeps the footer: its fix (`qbit-vault update`) comes first. Without a vault
+	// (no binary, not initialized, a failed read) the footer shows nothing, the notice included.
+	const newerText = () =>
+		newer !== undefined && refreshed && base !== undefined && base !== OUTDATED_FOOTER ? updateAvailableText(newer) : undefined;
 	const compose = () => [base, newerText(), pasteGuardOff ? GUARD_OFF : undefined].filter(Boolean).join(" · ") || undefined;
 	/** Updates the footer and says once that a release exists. Throws on a stale context: callers catch. */
 	const show = (ctx: ExtensionContext) => {
@@ -129,19 +131,22 @@ export function createStatusRefresher(options: { updateTimeoutMs?: number } = {}
 		async checkUpdate(ctx) {
 			if (!ctx.hasUI) return;
 			const mine = ++checks;
-			let found: string | undefined;
+			// Only a readable answer changes what is known: a newer release (`string`) or "nothing newer" (`null`).
+			// A failed, timed-out or unreadable check leaves a release found earlier in place.
+			let answer: string | null | undefined;
 			try {
 				const result = await run(["update", "--check", "--json", "--cached"], { timeoutMs: updateTimeoutMs, cwd: ctx.cwd });
 				const body = result.kind === "done" && result.code === 0 ? result.json : undefined;
 				if (typeof body === "object" && body !== null && !Array.isArray(body)) {
 					const { update_available, latest } = body as Record<string, unknown>;
-					if (update_available === true) found = version(latest);
+					if (update_available === true) answer = version(latest);
+					else if (update_available === false) answer = null;
 				}
 			} catch {
-				found = undefined;
+				answer = undefined;
 			}
-			if (mine !== checks || found === newer) return;
-			newer = found;
+			if (mine !== checks || answer === undefined || (answer ?? undefined) === newer) return;
+			newer = answer ?? undefined;
 			try {
 				if (refreshed) show(ctx);
 			} catch {
