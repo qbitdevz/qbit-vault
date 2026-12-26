@@ -7,6 +7,9 @@
 // a stored value matching /TESTSECRET_\w+/: post-bash/post-read print the PostToolUse
 // updatedToolOutput with the value replaced by [REDACTED:API_KEY] in every string (nothing when no
 // string changed); pre-write prints the deny with the exact reason (nothing when no string matches).
+// "unlockFails": { code, stderr } under "hook" makes a call that carries --unlock print that stderr and
+// exit with that code, with no stdout (a binary older than v1.16.0 rejecting the flag); a call without
+// --unlock gets the normal response.
 import { appendFileSync, readFileSync } from "node:fs";
 
 let stdin = "";
@@ -49,7 +52,9 @@ function hookAnswer() {
 }
 
 let response = responses[argv[0]] ?? { code: 1, stdout: { ok: false, error: { code: "internal", message: "no canned answer" } } };
+const unlockFails = argv[0] === "hook" && argv.includes("--unlock") ? response.unlockFails : undefined;
 if (argv[0] === "hook" && response.mode === "redact") response = hookAnswer();
+if (unlockFails) response = { raw: "", code: unlockFails.code, stderr: unlockFails.stderr };
 const sleep = Number(process.env.FAKE_QV_SLEEP_MS ?? 0);
 
 setTimeout(() => {
@@ -58,6 +63,7 @@ setTimeout(() => {
 		process.stdout.write("x".repeat(flood));
 		return;
 	}
+	if (response.stderr) process.stderr.write(response.stderr);
 	process.stdout.write(response.raw ?? JSON.stringify(response.stdout ?? {}));
 	process.exitCode = response.code ?? 0;
 }, sleep);
