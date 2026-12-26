@@ -111,7 +111,9 @@ wget_url_ok() {
 		https://*) return 0 ;;
 		file://*) [ -n "${2:-}" ] && return 0 ;;
 	esac
-	loopback_http "$1"
+	loopback_http "$1" && return 0
+	echo "qbit-vault install: refusing $1: only https:// (or http:// on this machine) is used" >&2
+	return 1
 }
 
 # fetch_api URL FILE: the download of the release list. Returns 0 when it

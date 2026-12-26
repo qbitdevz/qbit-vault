@@ -367,6 +367,8 @@ PY
 		webrun good 403 PATH="$wgetbin" QBIT_VAULT_RELEASE_URL="$srv/dl" QBIT_VAULT_RELEASES_WEB="http://192.0.2.1/m/good"
 		check "wget, a non-loopback http:// web base is refused" no_install
 		check "wget, a non-loopback http:// web base is refused without a request" test $(($(date +%s) - start)) -lt 20
+		# Deterministic, whatever the network does with 192.0.2.1: the refusal is the scheme rule's.
+		check "wget, a non-loopback http:// web base is refused by the scheme rule" grep -qF "refusing http://192.0.2.1/m/good/qbitdevz/qbit-vault/releases/latest: only https:// (or http:// on this machine) is used" <<<"$out"
 	else
 		echo "skip wget fallback checks (wget is not installed)"
 	fi
