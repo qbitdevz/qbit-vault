@@ -59,6 +59,7 @@ updated separately, and on 2026-12-26 the extension 0.2.6 with binary 1.15.2 wit
 | --- | --- | --- | --- | --- | --- |
 | T1 | Go: cache, `update --check --json --cached`, doctor line, TUI uses cache, update installs the Pi extension | S2-S5, S7 | worker | 5 (installer runs a host program), 6 | 793b8f6, b3eb74f |
 | T2 | Pi extension: footer + notify, `/vault update`, 0.2.8 | S6, S7 | worker | 2 (extension), 5 | efd8c60, 12b0b7d |
+| T1b | Review and verifier fixes: installer race, WaitDelay, cache write first, CheckUpdateNow tests, sync hint, `pi_extension_install` + Pi warning | S2, S5, S6 | worker | 5, 4 | b76190b, 24fa1d7 |
 | T3 | Threat model, changelog, docs review, release | S7 | inline | none | |
 
 ## Log
@@ -79,3 +80,9 @@ updated separately, and on 2026-12-26 the extension 0.2.6 with binary 1.15.2 wit
   existing home; a failed check keeps only `checked_at`; TUI `c` asks the API directly. T2 efd8c60 + 12b0b7d (footer +
   one notify, `/vault update`, 0.2.8). Parent: ExtensionVersion 0.2.8, INSTALL/PRD/THREAT_MODEL tag lines, THREAT_MODEL
   L57, CHANGELOG.
+- L5. 2026-12-26. Native reviews approved: efd8c60 (findings → d49b15e), 793b8f6, b3eb74f (WARNING: installer
+  buffer race, no WaitDelay, swallowed cache write), d49b15e. The first host run of the Pi suite executed the real
+  `qbit-vault update --json` (update-timeout.test.ts had no fake; the maintainer's binary went 1.16.0 → 1.16.1) →
+  d49b15e makes the suite hermetic (setup file, unresolvable binary, temp HOME, PATH filter, guard; canary empty).
+  Independent verify at 4a4badf: S2, S3, S5 met, S4 met (TUI by unit tests), S6 partial (`/vault update` hid an
+  extension install failure). T1b b76190b + 24fa1d7 fix all of them (`go test -race` ok, Pi 354 passed).
