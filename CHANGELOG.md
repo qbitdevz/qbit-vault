@@ -8,6 +8,7 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ### Fixed
 
+- The Pi extension 0.2.5 and 0.2.6 withheld every tool output and blocked every edit with a qbit-vault binary older than v1.16.0, which does not know the `--unlock` flag the guard passes; 0.2.7 falls back to the older call (once, without `--unlock`, then for the rest of the session). Any other failure of the hook still withholds the output or blocks the edit.
 - The Pi extension no longer takes a directory for a secret: the generic high-entropy pattern skips an absolute path (two or more segments of path characters) assigned to a name ending in `_HOME`, `_DIR`, `_PATH` or `_ROOT` (a JDK home under `/usr/lib/jvm/`, for example), which dropped messages such as subagent prompts. The same value under any other name, a non-path value under those names and the specific token patterns still match.
 - The Pi extension no longer drops a message silently when the session cannot ask (a subagent runs Pi with `--mode rpc`, or there is no UI): the matched value is replaced by a fixed placeholder and the message continues, so the model and the client see why (#154).
 

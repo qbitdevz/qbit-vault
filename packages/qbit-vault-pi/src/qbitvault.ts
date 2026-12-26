@@ -15,7 +15,14 @@ export type RunOptions = {
 	cwd?: string;
 	/** Largest stdout kept; a longer one is reported as undefined `text` and `json`. Default 1 MiB. */
 	maxOutputBytes?: number;
+	/**
+	 * Keep the first bytes of stderr in `stderr` of the result, to be matched and never shown or logged.
+	 * Off by default: stderr is discarded.
+	 */
+	captureStderr?: boolean;
 };
+
+const MAX_STDERR_BYTES = 4096;
 
 export type RunResult =
 	| { kind: "not_installed" }
@@ -29,6 +36,8 @@ export type RunResult =
 			json: unknown;
 			/** stdout as text, or undefined when it was longer than the cap. */
 			text: string | undefined;
+			/** The first bytes of stderr, only when `captureStderr` was set. */
+			stderr?: string;
 	  };
 
 /** The error object of a failed `--json` call. */
@@ -139,7 +148,7 @@ export function run(args: string[], options: RunOptions): Promise<RunResult> {
 				shell: false,
 				windowsHide: true,
 				cwd: options.cwd,
-				stdio: [options.stdin === undefined ? "ignore" : "pipe", "pipe", "ignore"],
+				stdio: [options.stdin === undefined ? "ignore" : "pipe", "pipe", options.captureStderr ? "pipe" : "ignore"],
 			});
 		} catch {
 			resolve({ kind: "failed_to_start" });
@@ -158,6 +167,12 @@ export function run(args: string[], options: RunOptions): Promise<RunResult> {
 			size += chunk.length;
 			if (size <= cap) chunks.push(chunk);
 		});
+		const errChunks: Buffer[] = [];
+		let errSize = 0;
+		child.stderr?.on("data", (chunk: Buffer) => {
+			if (errSize < MAX_STDERR_BYTES) errChunks.push(chunk.subarray(0, MAX_STDERR_BYTES - errSize));
+			errSize += chunk.length;
+		});
 		child.on("error", (err: NodeJS.ErrnoException) => {
 			finish({ kind: err.code === "ENOENT" ? "not_installed" : "failed_to_start" });
 		});
@@ -172,7 +187,8 @@ export function run(args: string[], options: RunOptions): Promise<RunResult> {
 					json = undefined;
 				}
 			}
-			finish({ kind: "done", code, json, text });
+			const stderr = options.captureStderr ? Buffer.concat(errChunks).toString("utf8") : undefined;
+			finish({ kind: "done", code, json, text, ...(stderr === undefined ? {} : { stderr }) });
 		});
 
 		if (options.stdin !== undefined && child.stdin) {

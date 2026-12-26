@@ -5,7 +5,7 @@ import type {
 	ToolResultEvent,
 	ToolResultEventResult,
 } from "@earendil-works/pi-coding-agent";
-import { run } from "./qbitvault.js";
+import { run, type RunResult } from "./qbitvault.js";
 
 /**
  * Output and write guard (odd/tasks/output-guard.md S6). The built-in tools' output is redacted for every
@@ -31,6 +31,13 @@ const READ_TOOLS = new Set(["read", "grep", "find", "ls"]);
 export const withheldText = (reason: string) => `output withheld: qbit-vault could not check it for secrets (${reason})`;
 export const uncheckedEditText = (reason: string) => `qbit-vault could not check this edit for secrets (${reason})`;
 
+// Set once a binary has rejected `--unlock` (older than v1.16.0); later calls go without it.
+let unlockUnsupported = false;
+/** Forgets that the binary rejected `--unlock`. Tests only: a session never needs it. */
+export function resetUnlockSupport(): void {
+	unlockUnsupported = false;
+}
+
 type Reason = "timeout" | "internal error";
 type Verdict = { kind: "pass" } | { kind: "answer"; json: Record<string, unknown> } | { kind: "failed"; reason: Reason };
 
@@ -38,14 +45,37 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 	return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
+/**
+ * How a binary older than v1.16.0 answers `hook <sub> --host pi --unlock` (v1.15.2, observed): exit 2,
+ * nothing on stdout, and this on stderr. Anything else is not that rejection. The text is only matched here.
+ */
+const OLD_BINARY_REJECTS_UNLOCK = (sub: string) => `error: unknown flag; see 'qbit-vault hook ${sub} --help'`;
+
+function rejectedUnlock(result: Extract<RunResult, { kind: "done" }>, sub: string): boolean {
+	return (
+		result.code === 2 &&
+		result.text === "" &&
+		result.stderr !== undefined &&
+		result.stderr.split("\n")[0]!.trimEnd() === OLD_BINARY_REJECTS_UNLOCK(sub)
+	);
+}
+
 /** Runs one hook and reduces what happened to pass, the parsed answer, or a failure with a fixed reason. */
 async function check(sub: string, event: unknown, ctx: ExtensionContext, timeoutMs: number): Promise<Verdict> {
-	const result = await run(["hook", sub, "--host", "pi", "--unlock"], {
-		stdin: JSON.stringify(event),
-		timeoutMs,
-		cwd: ctx.cwd,
-		maxOutputBytes: MAX_ANSWER_BYTES,
-	});
+	const call = (unlock: boolean) =>
+		run(["hook", sub, "--host", "pi", ...(unlock ? ["--unlock"] : [])], {
+			stdin: JSON.stringify(event),
+			timeoutMs,
+			cwd: ctx.cwd,
+			maxOutputBytes: MAX_ANSWER_BYTES,
+			captureStderr: unlock,
+		});
+	let result = await call(!unlockUnsupported);
+	if (result.kind === "done" && !unlockUnsupported && rejectedUnlock(result, sub)) {
+		// A binary older than v1.16.0: the call it knew (no dialog, the locked answer at once), now and for the session.
+		unlockUnsupported = true;
+		result = await call(false);
+	}
 	if (result.kind === "not_installed") return { kind: "pass" };
 	if (result.kind === "timeout") return { kind: "failed", reason: "timeout" };
 	if (result.kind === "failed_to_start") return { kind: "failed", reason: "internal error" };

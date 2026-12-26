@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createGuard, GUARD_TIMEOUT_MS } from "../src/guard.js";
+import { createGuard, GUARD_TIMEOUT_MS, resetUnlockSupport } from "../src/guard.js";
 import { cleanupFake, everythingShown, FIXTURE, mockCtx, mockPi, ok, useFake } from "./helpers.js";
 
 // A pass-through spy: "not spawned" is checked right after the handler returns.
@@ -10,6 +10,7 @@ vi.mock("node:child_process", async (importOriginal) => {
 });
 
 afterEach(() => {
+	resetUnlockSupport();
 	cleanupFake();
 	vi.mocked(spawn).mockClear();
 });
@@ -400,5 +401,158 @@ describe("S10.6 the guard's failure branches", () => {
 		const { ctx } = mockCtx();
 		const result = await pi.emit("tool_call", callEvent("write", { path: "a", content: FIXTURE }), ctx);
 		expect(result).toEqual({ block: true, reason: unchecked("internal error") });
+	});
+});
+
+// A binary older than v1.16.0 (v1.15.2 observed: exit 2, nothing on stdout, this on stderr) does not know
+// `--unlock`. The guard retries once without it, and remembers for the session.
+const oldStderr = (sub: string) => `error: unknown flag; see 'qbit-vault hook ${sub} --help'\nRun 'qbit-vault --help' for usage.\n`;
+const oldBinary = (sub: string) => ({ hook: { mode: "redact" as const, unlockFails: { code: 2, stderr: oldStderr(sub) } } });
+const argvs = (fake: ReturnType<typeof useFake>) => fake.calls().map((c) => c.argv);
+
+describe("a qbit-vault binary older than v1.16.0 rejects --unlock", () => {
+	it.each([
+		["bash", "post-bash"],
+		["read", "post-read"],
+	])("%s: retries once without --unlock, answers as the retry does, then goes straight without the flag", async (tool, sub) => {
+		const fake = useFake(oldBinary(sub));
+		const pi = mockPi();
+		const { ctx, ui, views } = mockCtx();
+		const first = await pi.emit("tool_result", resultEvent(tool, [text(`k=${FIXTURE}\n`)]), ctx);
+		expect(first).toEqual({ content: [text("k=[REDACTED:API_KEY]\n")] });
+		expect(argvs(fake)).toEqual([
+			["hook", sub, "--host", "pi", "--unlock"],
+			["hook", sub, "--host", "pi"],
+		]);
+		// the retry carries the same event
+		expect(fake.calls()[1]!.stdin).toBe(fake.calls()[0]!.stdin);
+
+		const second = await pi.emit("tool_result", resultEvent(tool, [text(`k=${FIXTURE}\n`)]), ctx);
+		expect(second).toEqual(first);
+		expect(argvs(fake).slice(2)).toEqual([["hook", sub, "--host", "pi"]]);
+
+		expect(JSON.stringify([first, second])).not.toContain(FIXTURE);
+		expect(everythingShown(ui, views)).not.toContain(FIXTURE);
+		expect(JSON.stringify(vi.mocked(spawn).mock.calls)).not.toContain(FIXTURE);
+	});
+
+	it("a clean output passes through after the retry", async () => {
+		const fake = useFake(oldBinary("post-bash"));
+		const pi = mockPi();
+		const { ctx } = mockCtx();
+		expect(await pi.emit("tool_result", resultEvent("bash", [text("hello")]), ctx)).toBeUndefined();
+		expect(argvs(fake)).toHaveLength(2);
+	});
+
+	it("pre-write: retries once without --unlock, blocks as the retry does, then goes straight without the flag", async () => {
+		const fake = useFake(oldBinary("pre-write"));
+		const pi = mockPi();
+		const { ctx } = mockCtx();
+		const input = { path: "a.txt", content: `k=${FIXTURE}` };
+		expect(await pi.emit("tool_call", callEvent("write", input), ctx)).toEqual({ block: true, reason: DENY });
+		expect(argvs(fake)).toEqual([
+			["hook", "pre-write", "--host", "pi", "--unlock"],
+			["hook", "pre-write", "--host", "pi"],
+		]);
+		expect(await pi.emit("tool_call", callEvent("write", input), ctx)).toEqual({ block: true, reason: DENY });
+		expect(argvs(fake).slice(2)).toEqual([["hook", "pre-write", "--host", "pi"]]);
+		expect(await pi.emit("tool_call", callEvent("write", { path: "a.txt", content: "fine" }), ctx)).toBeUndefined();
+		expect(argvs(fake)).toHaveLength(4);
+	});
+
+	it("the flag is remembered across the hook subcommands", async () => {
+		const fake = useFake(oldBinary("post-bash"));
+		const pi = mockPi();
+		const { ctx } = mockCtx();
+		await pi.emit("tool_result", resultEvent("bash", [text(`k=${FIXTURE}`)]), ctx);
+		await pi.emit("tool_call", callEvent("write", { path: "a.txt", content: `k=${FIXTURE}` }), ctx);
+		expect(argvs(fake).slice(2)).toEqual([["hook", "pre-write", "--host", "pi"]]);
+	});
+
+	it("a retry that fails is withheld with internal error", async () => {
+		const fake = useFake({ hook: { code: 2, raw: "", unlockFails: { code: 2, stderr: oldStderr("post-bash") } } });
+		const pi = mockPi();
+		const { ctx } = mockCtx();
+		// the call without --unlock gets {code:2, raw:""}: a failure of its own
+		expect(await pi.emit("tool_result", resultEvent("bash", [text(`k=${FIXTURE}`)]), ctx)).toEqual({
+			content: [text(withheld("internal error"))],
+		});
+		expect(argvs(fake)).toHaveLength(2);
+	});
+});
+
+describe("a failure that is not the old binary's rejection is never retried", () => {
+	const others: [string, { code: number; stderr: string }][] = [
+		["another exit code with the same text", { code: 1, stderr: oldStderr("post-bash") }],
+		["exit 2 with another text", { code: 2, stderr: "error: something else broke\n" }],
+		["exit 2 with an unknown flag text for another flag", { code: 2, stderr: "error: unknown flag; see 'qbit-vault hook other --help'\n" }],
+		["exit 2 with no text", { code: 2, stderr: "" }],
+		["a crash", { code: 3, stderr: "panic: boom\n" }],
+		["a signal-like exit", { code: 137, stderr: "" }],
+	];
+	it.each(others)("bash: %s stays internal error, one spawn", async (_name, unlockFails) => {
+		const fake = useFake({ hook: { mode: "redact", unlockFails } });
+		const pi = mockPi();
+		const { ctx } = mockCtx();
+		const result = await pi.emit("tool_result", resultEvent("bash", [text(`k=${FIXTURE}`)]), ctx);
+		expect(result).toEqual({ content: [text(withheld("internal error"))] });
+		expect(JSON.stringify(result)).not.toContain(FIXTURE);
+		expect(argvs(fake)).toEqual([["hook", "post-bash", "--host", "pi", "--unlock"]]);
+		// nothing was remembered: the next call still carries the flag
+		await pi.emit("tool_result", resultEvent("bash", [text(`k=${FIXTURE}`)]), ctx);
+		expect(argvs(fake)[1]).toEqual(["hook", "post-bash", "--host", "pi", "--unlock"]);
+	});
+
+	it.each(others)("pre-write: %s stays blocked with internal error, one spawn", async (_name, unlockFails) => {
+		const fake = useFake({ hook: { mode: "redact", unlockFails } });
+		const pi = mockPi();
+		const { ctx } = mockCtx();
+		expect(await pi.emit("tool_call", callEvent("write", { path: "a.txt", content: "x" }), ctx)).toEqual({
+			block: true,
+			reason: unchecked("internal error"),
+		});
+		expect(argvs(fake)).toEqual([["hook", "pre-write", "--host", "pi", "--unlock"]]);
+	});
+
+	it("rejection text on stdout, not stderr, is not a rejection", async () => {
+		const fake = useFake({ hook: { code: 2, raw: oldStderr("post-bash") } });
+		const pi = mockPi();
+		const { ctx } = mockCtx();
+		expect(await pi.emit("tool_result", resultEvent("bash", [text("x")]), ctx)).toEqual({
+			content: [text(withheld("internal error"))],
+		});
+		expect(argvs(fake)).toHaveLength(1);
+	});
+
+	it("a timeout is not retried", async () => {
+		const fake = useFake({ hook: { mode: "redact", unlockFails: { code: 2, stderr: oldStderr("post-bash") } } }, { FAKE_QV_SLEEP_MS: "2000" });
+		const { ctx } = mockCtx();
+		const guard = createGuard({ timeoutMs: 200 });
+		const result = await guard.onToolResult(resultEvent("bash", [text(`k=${FIXTURE}`)]) as never, ctx as never);
+		expect(result).toEqual({ content: [text(withheld("timeout"))] });
+		expect(argvs(fake)).toEqual([["hook", "post-bash", "--host", "pi", "--unlock"]]);
+	});
+
+	it("a pre-write timeout is not retried", async () => {
+		const fake = useFake({ hook: { mode: "redact", unlockFails: { code: 2, stderr: oldStderr("pre-write") } } }, { FAKE_QV_SLEEP_MS: "2000" });
+		const { ctx } = mockCtx();
+		const guard = createGuard({ timeoutMs: 200 });
+		const result = await guard.onToolCall(callEvent("write", { path: "a.txt", content: "x" }) as never, ctx as never);
+		expect(result).toEqual({ block: true, reason: unchecked("timeout") });
+		expect(argvs(fake)).toHaveLength(1);
+	});
+});
+
+describe("a binary that knows --unlock", () => {
+	it("is spawned once, with --unlock, every time", async () => {
+		const fake = useFake(REDACT);
+		const pi = mockPi();
+		const { ctx } = mockCtx();
+		await pi.emit("tool_result", resultEvent("bash", [text(`k=${FIXTURE}`)]), ctx);
+		await pi.emit("tool_result", resultEvent("bash", [text(`k=${FIXTURE}`)]), ctx);
+		expect(argvs(fake)).toEqual([
+			["hook", "post-bash", "--host", "pi", "--unlock"],
+			["hook", "post-bash", "--host", "pi", "--unlock"],
+		]);
 	});
 });
