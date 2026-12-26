@@ -193,3 +193,29 @@ func TestExtensionInstallCommandMatchesThePackageVersion(t *testing.T) {
 		t.Fatalf("install commands %q, %q", pi.ExtensionInstallCommand, pi.ExtensionInstallCommandPi)
 	}
 }
+
+// QBIT_VAULT_SYNC_NO_PI_HINT=1 (internal: `update` sets it when it installs
+// the extension itself) leaves out the Pi suggestion of `sync`, nothing else.
+func TestSyncLeavesOutThePiSuggestionOnlyWithTheInternalVariable(t *testing.T) {
+	uh := isolateUserHome(t)
+	w := newBareWorld(t)
+	withHosts(t, piHost(uh))
+	if code, out, errs := w.run("", "init", "--agents", "pi"); code != exitcode.OK {
+		t.Fatalf("init: code=%d out=%q err=%q", code, out, errs)
+	}
+	code, out, errs := w.runEnv(map[string]string{"QBIT_VAULT_SYNC_NO_PI_HINT": "1"}, "", "sync")
+	if code != exitcode.OK || errs != "" || !strings.Contains(out, "host pi: up to date\n") || strings.Contains(out, "Pi extension (optional") || strings.Contains(out, "with plain Pi") {
+		t.Fatalf("with the variable: code=%d out=%q err=%q", code, out, errs)
+	}
+	for _, v := range []string{"", "0", "true"} {
+		code, out, errs = w.runEnv(map[string]string{"QBIT_VAULT_SYNC_NO_PI_HINT": v}, "", "sync")
+		if code != exitcode.OK || errs != "" || !strings.Contains(out, "host pi: up to date\n"+piInstallLine) {
+			t.Fatalf("value %q: code=%d out=%q err=%q", v, code, out, errs)
+		}
+	}
+	// init keeps printing it: only sync honors the variable.
+	code, out, errs = w.runEnv(map[string]string{"QBIT_VAULT_SYNC_NO_PI_HINT": "1"}, "", "init", "--agents", "pi")
+	if code != exitcode.OK || !strings.Contains(out, piInstallLine) {
+		t.Fatalf("init: code=%d out=%q err=%q", code, out, errs)
+	}
+}

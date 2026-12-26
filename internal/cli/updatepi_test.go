@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/qbitdevz/qbit-vault/internal/exitcode"
 )
@@ -34,7 +35,7 @@ func skipNoShell(t *testing.T) {
 
 // newBinaryAnswering makes the downloaded binary a script that prints body for `version`.
 func (w *updWorld) newBinaryAnswering(body string) {
-	w.setArchive("qbit-vault_linux_amd64.tar.gz", updTarGz(w.t, "qbit-vault", "#!/bin/sh\necho '"+body+"'\n"))
+	w.setArchive("qbit-vault_linux_amd64.tar.gz", updTarGz(w.t, "qbit-vault", "#!/bin/sh\nprintf '%s\\n' '"+body+"'\n"))
 }
 
 func (w *updWorld) withPiHost() {
@@ -269,5 +270,152 @@ func TestUpdatePiInstallerDoesNotInheritStdin(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(marker); string(b) != "none\n" {
 		t.Fatalf("installer stdin: %q", b)
+	}
+}
+
+// installerScript puts one script named name, with the given body, alone on PATH.
+func installerScript(t *testing.T, name, body string) {
+	t.Helper()
+	skipNoShell(t)
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+}
+
+// shortPiTimeouts makes the installer and `version` waits short for a test.
+func shortPiTimeouts(t *testing.T) {
+	t.Helper()
+	oldP, oldV, oldD := piTimeout, versionWait, pipeWaitDelay
+	piTimeout, versionWait, pipeWaitDelay = 300*time.Millisecond, 300*time.Millisecond, 300*time.Millisecond
+	t.Cleanup(func() { piTimeout, versionWait, pipeWaitDelay = oldP, oldV, oldD })
+}
+
+// An installer that writes on both streams must not race with itself: the
+// output is dropped, and the two copies never share a writer (go test -race).
+func TestUpdatePiInstallerWritingOnBothStreamsIsRaceFree(t *testing.T) {
+	w := piWorld(t)
+	installerScript(t, "gentle-shell", `i=0
+while [ $i -lt 400 ]; do
+  echo "out $i"
+  echo "err $i" >&2
+  i=$((i+1))
+done
+`)
+	withBackend(t, answers(yes()))
+	code, out, errs := w.run()
+	if code != exitcode.OK || out != updDoneLine+"installed the Pi extension 0.2.8\n" || errs != "" {
+		t.Fatalf("code=%d out=%q err=%q", code, out, errs)
+	}
+}
+
+// A grandchild that keeps the installer's pipe open cannot keep `update`
+// waiting past the installer's timeout.
+func TestUpdatePiInstallerLeavingAChildOnThePipeDoesNotHang(t *testing.T) {
+	w := piWorld(t)
+	shortPiTimeouts(t)
+	installerScript(t, "gentle-shell", "/bin/sleep 5 &\n/bin/sleep 5\n")
+	withBackend(t, answers(yes()))
+	start := time.Now()
+	code, out, errs := w.run()
+	if took := time.Since(start); took > 3*time.Second {
+		t.Fatalf("update waited %v for an installer that outlived its timeout", took)
+	}
+	if code != exitcode.OK || out != updDoneLine || errs != piFailed+piCmd+"\n" {
+		t.Fatalf("code=%d out=%q err=%q", code, out, errs)
+	}
+}
+
+// The same for the new binary's `--json version`: a hung one is "unknown".
+func TestUpdatePiNewBinaryLeavingAChildOnThePipeDoesNotHang(t *testing.T) {
+	w := piWorld(t)
+	shortPiTimeouts(t)
+	w.setArchive("qbit-vault_linux_amd64.tar.gz", updTarGz(t, "qbit-vault", "#!/bin/sh\n/bin/sleep 5 &\n/bin/sleep 5\n"))
+	log := fakeInstallers(t, map[string]int{"gentle-shell": 0})
+	withBackend(t, answers(yes()))
+	start := time.Now()
+	code, out, errs := w.run()
+	if took := time.Since(start); took > 3*time.Second {
+		t.Fatalf("update waited %v for a version call that outlived its timeout", took)
+	}
+	if code != exitcode.OK || out != updDoneLine || errs != piGeneric || calls(t, log) != "" {
+		t.Fatalf("code=%d out=%q err=%q calls=%q", code, out, errs, calls(t, log))
+	}
+}
+
+// The new binary's version answer is not trusted: whatever is not a plain
+// semantic version installs nothing and gets the generic hint.
+func TestUpdatePiVersionInjectionRefused(t *testing.T) {
+	for name, value := range map[string]string{
+		"newline then a flag": `"0.2.8\n--upload-pack=x"`,
+		"leading v":           `"v0.2.8"`,
+		"second source":       `"0.2.8 git:github.com/evil/x"`,
+		"non-ASCII digit":     `"٠.2.8"`,
+		"fragment":            `"0.2.8#x"`,
+		"at sign":             `"0.2.8@evil"`,
+		"leading zero":        `"01.2.8"`,
+		"an array":            `["0.2.8"]`,
+		"null":                `null`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := piWorld(t)
+			w.newBinaryAnswering(`{"ok":true,"version":"v1.1.0","pi_extension":` + value + `}`)
+			log := fakeInstallers(t, map[string]int{"gentle-shell": 0, "pi": 0})
+			withBackend(t, answers(yes()))
+			code, out, errs := w.run()
+			if code != exitcode.OK || out != updDoneLine || errs != piGeneric || calls(t, log) != "" {
+				t.Fatalf("code=%d out=%q err=%q calls=%q", code, out, errs, calls(t, log))
+			}
+		})
+	}
+}
+
+// piNoticeLine is what the real `sync` prints under a registered Pi host.
+const piNoticeLine = "  Pi extension (optional, run it yourself): gentle-shell -- install " + piSource
+
+// A "new binary" whose `version` and `sync` behave like the real ones as far
+// as this matters: sync prints its Pi suggestion unless QBIT_VAULT_SYNC_NO_PI_HINT=1.
+const newBinaryWithSync = `#!/bin/sh
+if [ "$2" = version ]; then
+  printf '%s\n' '` + newVersionOK + `'
+elif [ "$3" = sync ]; then
+  echo "host pi: up to date"
+  if [ "$QBIT_VAULT_SYNC_NO_PI_HINT" != 1 ]; then echo '` + piNoticeLine + `'; fi
+fi
+`
+
+// S5: when update installs the extension itself, the sync it runs must not
+// also tell the user to install it by hand, then say it was installed.
+func TestUpdateDoesNotSuggestTheExtensionItInstalls(t *testing.T) {
+	w := piWorld(t)
+	updateResync = resyncWithNewBinary // the real step, against the script
+	w.setArchive("qbit-vault_linux_amd64.tar.gz", updTarGz(t, "qbit-vault", newBinaryWithSync))
+	log := fakeInstallers(t, map[string]int{"gentle-shell": 0})
+	withBackend(t, answers(yes()))
+	code, out, errs := w.run()
+	want := updDoneLine + "host pi: up to date\n" + "installed the Pi extension 0.2.8\n"
+	if code != exitcode.OK || out != want || errs != "" {
+		t.Fatalf("code=%d out=%q want=%q err=%q", code, out, want, errs)
+	}
+	if strings.Contains(out, "run it yourself") || calls(t, log) != piCmd+"\n" {
+		t.Fatalf("out=%q calls=%q", out, calls(t, log))
+	}
+}
+
+// With QBIT_VAULT_NO_SYNC=1 no sync runs and no extension is installed, so the
+// suggestion has nothing to hide behind: the variable is not passed on.
+func TestUpdateSyncKeepsItsSuggestionWhenUpdateDoesNotInstallTheExtension(t *testing.T) {
+	skipNoShell(t)
+	w := newUpdWorld(t, "v1.0.0", "v1.1.0")
+	w.withVault() // a vault with no Pi host: update installs no extension
+	updateResync = resyncWithNewBinary
+	w.setArchive("qbit-vault_linux_amd64.tar.gz", updTarGz(t, "qbit-vault", newBinaryWithSync))
+	fakeInstallers(t, map[string]int{})
+	withBackend(t, answers(yes()))
+	code, out, errs := w.run()
+	want := updDoneLine + "host pi: up to date\n" + piNoticeLine + "\n"
+	if code != exitcode.OK || out != want || errs != "" {
+		t.Fatalf("code=%d out=%q want=%q err=%q", code, out, want, errs)
 	}
 }

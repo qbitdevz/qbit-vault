@@ -22,10 +22,15 @@ import (
 // program (`gentle-shell`, else `pi`) that fetches a pinned tag from GitHub;
 // it runs only after the user confirmed `update` and never from an agent.
 
-const (
-	msgPiGeneric = "install the matching Pi extension: see qbit-vault init"
-	piTimeout    = 5 * time.Minute
-	versionWait  = 10 * time.Second
+const msgPiGeneric = "install the matching Pi extension: see qbit-vault init"
+
+// Waits of the extension step; tests shorten them.
+var (
+	piTimeout   = 5 * time.Minute
+	versionWait = 10 * time.Second
+	// pipeWaitDelay is how long a child that outlived its timeout may keep the
+	// output pipe open before Run gives up on it (exec.Cmd.WaitDelay).
+	pipeWaitDelay = 2 * time.Second
 )
 
 // piRegistered reports whether the Pi host is registered in this vault home.
@@ -42,6 +47,12 @@ func (g *globals) piRegistered() bool {
 	return ok
 }
 
+// updateInstallsPi reports whether this `update` installs the Pi extension: the
+// Pi host is registered and QBIT_VAULT_NO_SYNC=1 is not set.
+func (g *globals) updateInstallsPi() bool {
+	return g.piRegistered() && g.getenv(envNoSync) != "1"
+}
+
 // newBinaryPiVersion asks the binary just installed which extension version it
 // goes with (`--json version`, field pi_extension). Not a JSON answer, a
 // missing or non-string field, or anything pi.ExtensionInstall refuses is
@@ -52,6 +63,7 @@ func newBinaryPiVersion(ctx context.Context, target string) (string, bool) {
 	var out bytes.Buffer
 	c := exec.CommandContext(ctx, target, "--json", "version")
 	c.Stdout = &limitedWriter{w: &out, left: maxSyncOutput}
+	c.WaitDelay = pipeWaitDelay
 	if c.Run() != nil {
 		return "", false
 	}
@@ -88,9 +100,10 @@ func installPiExtension(ctx context.Context, target string, stderr io.Writer) st
 		ctx, cancel := context.WithTimeout(ctx, piTimeout)
 		defer cancel()
 		c := exec.CommandContext(ctx, path, args...) // stdin is the null device: it cannot ask anything
-		var sink bytes.Buffer
-		c.Stdout = &limitedWriter{w: &sink, left: maxSyncOutput}
-		c.Stderr = &limitedWriter{w: &sink, left: maxSyncOutput}
+		// The output is not used: the two streams go nowhere, so no writer is shared
+		// between the two copying goroutines.
+		c.Stdout, c.Stderr = io.Discard, io.Discard
+		c.WaitDelay = pipeWaitDelay
 		err = c.Run()
 	}
 	if err != nil {

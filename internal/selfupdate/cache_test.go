@@ -165,3 +165,90 @@ func TestEntryNewerThan(t *testing.T) {
 		}
 	}
 }
+
+// unwritableCache makes the cache path a directory: the write fails for every
+// user (root included), on every platform.
+func unwritableCache(t *testing.T, c *Cache) {
+	t.Helper()
+	if err := os.Mkdir(c.Path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// S2: the API is asked only after the attempt could be recorded. A cache that
+// cannot be written makes no request, however often it is asked, and answers
+// like a failed check (no release known).
+func TestCacheThatCannotBeWrittenMakesNoRequest(t *testing.T) {
+	c, _, _ := newCache(t)
+	unwritableCache(t, c)
+	api := newCacheAPI(t, "v1.2.0")
+	cl := NewClient("v1.0.0", api.srv.URL)
+	for i := 0; i < 3; i++ {
+		if e := c.Get(context.Background(), cl); e.Latest != "" || e.URL != "" {
+			t.Fatalf("call %d: entry %+v", i, e)
+		}
+	}
+	if api.hits.Load() != 0 {
+		t.Fatalf("an unwritable cache still made %d request(s)", api.hits.Load())
+	}
+}
+
+func TestCacheInAMissingHomeMakesNoRequest(t *testing.T) {
+	c, clk, home := newCache(t)
+	c.Path = filepath.Join(home, "gone", CacheFile)
+	api := newCacheAPI(t, "v1.2.0")
+	if e := c.Get(context.Background(), NewClient("v1.0.0", api.srv.URL)); e.Latest != "" || !e.CheckedAt.Equal(clk.now) {
+		t.Fatalf("entry %+v", e)
+	}
+	if api.hits.Load() != 0 {
+		t.Fatalf("a missing home still made %d request(s)", api.hits.Load())
+	}
+	if _, err := os.Stat(filepath.Join(home, "gone")); !os.IsNotExist(err) {
+		t.Fatalf("the home was created: %v", err)
+	}
+}
+
+// The attempt is recorded before the request: a request that never answers
+// leaves the failure marker, so the next use does not ask again at once.
+func TestCacheRecordsTheAttemptBeforeTheRequest(t *testing.T) {
+	c, clk, _ := newCache(t)
+	seen := make(chan Entry, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		e, _ := c.Read()
+		seen <- e
+		http.Error(rw, "no", http.StatusForbidden)
+	}))
+	t.Cleanup(srv.Close)
+	c.Get(context.Background(), NewClient("v1.0.0", srv.URL))
+	if e := <-seen; !e.CheckedAt.Equal(clk.now) || e.Latest != "" {
+		t.Fatalf("the attempt was not on disk when the request was made: %+v", e)
+	}
+}
+
+// Put onto a symlinked cache path replaces the link, never writes through it.
+func TestCachePutOntoASymlinkLeavesTheTargetAlone(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need privileges on Windows")
+	}
+	c, clk, home := newCache(t)
+	target := filepath.Join(t.TempDir(), "victim")
+	if err := os.WriteFile(target, []byte("KEEP-ME"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, c.Path); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Put(Entry{CheckedAt: clk.now, Latest: "v1.2.0"}); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(target); string(b) != "KEEP-ME" {
+		t.Fatalf("the link target was written: %q", b)
+	}
+	st, err := os.Lstat(c.Path)
+	if err != nil || !st.Mode().IsRegular() || st.Mode().Perm() != 0o600 {
+		t.Fatalf("cache path after Put: %v, %v", st, err)
+	}
+	if es, _ := os.ReadDir(home); len(es) != 1 {
+		t.Fatalf("temp files left: %v", es)
+	}
+}

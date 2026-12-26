@@ -24,6 +24,9 @@ import (
 const (
 	envReleasesAPI = "QBIT_VAULT_RELEASES_API"
 	envNoSync      = "QBIT_VAULT_NO_SYNC"
+	// envSyncNoPiHint is internal: `update` sets it for the `sync` it runs when it
+	// installs the Pi extension itself, so sync does not also suggest doing it by hand.
+	envSyncNoPiHint = "QBIT_VAULT_SYNC_NO_PI_HINT"
 
 	defaultReleasesAPI = "https://api.github.com/repos/qbitdevz/qbit-vault/releases/latest"
 
@@ -80,6 +83,9 @@ func resyncWithNewBinary(ctx context.Context, g *globals, target string, stdout,
 	c := exec.CommandContext(ctx, target, "--home", g.Home(), "sync")
 	c.Stdout = stdout
 	c.Stderr = stderr
+	if g.updateInstallsPi() {
+		c.Env = append(os.Environ(), envSyncNoPiHint+"=1")
+	}
 	return c.Run()
 }
 
@@ -169,7 +175,7 @@ func runUpdate(cmd *cobra.Command, g *globals, check bool) error {
 	}
 	piRegistered := g.piRegistered()
 	// The extension is named in the dialog only when this run installs it.
-	withPi := piRegistered && g.getenv(envNoSync) != "1"
+	withPi := g.updateInstallsPi()
 	question := g.loc().T("q.update", current, rel.Tag)
 	if withPi {
 		question = g.loc().T("q.update_pi", current, rel.Tag)

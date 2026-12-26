@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/qbitdevz/qbit-vault/internal/exitcode"
+	"github.com/qbitdevz/qbit-vault/internal/tui"
 )
 
 // Tests of the cached release check (odd/tasks/update-notice.md S2-S4): the
@@ -278,14 +279,19 @@ func TestUpdateCachedNonReleaseBuildMakesNoRequest(t *testing.T) {
 	}
 }
 
-// S2: the cache is only ever kept in an existing home; asking never creates it.
-func TestUpdateCachedWithoutAHomeCreatesNothing(t *testing.T) {
+// S2: the cache is only ever kept in an existing home, and the API is asked
+// only after the attempt could be recorded: with no home there is no request,
+// no notice and nothing created.
+func TestUpdateCachedWithoutAHomeCreatesNothingAndMakesNoRequest(t *testing.T) {
 	setVersion(t, "v1.0.0")
 	api := newAPIStub(t, "v1.1.0")
 	home := filepath.Join(t.TempDir(), "no-vault-here")
-	code, out, _ := cachedCheck(t, api.env(), home)
-	if code != exitcode.OK || !strings.Contains(out, `"latest":"v1.1.0"`) || !strings.Contains(out, `"update_available":true`) {
-		t.Fatalf("code=%d out=%q", code, out)
+	code, out, errs := cachedCheck(t, api.env(), home)
+	if code != exitcode.OK || out != `{"current":"v1.0.0","update_available":false}`+"\n" || errs != "" {
+		t.Fatalf("code=%d out=%q err=%q", code, out, errs)
+	}
+	if api.hits.Load() != 0 {
+		t.Fatalf("%d request(s) made without a home to record them in", api.hits.Load())
 	}
 	if _, err := os.Stat(home); !os.IsNotExist(err) {
 		t.Fatalf("the vault home was created: %v", err)
@@ -512,5 +518,107 @@ func TestOnlyUpdateDoctorAndTheTUIReachTheReleasesCheck(t *testing.T) {
 				t.Errorf("%s uses %s: the release check must not run from here", f, banned)
 			}
 		}
+	}
+}
+
+// ---- a check that cannot be recorded makes no request (S2) ----
+
+// The cache path is a directory, so no write can succeed, whoever runs the test.
+func unwritableCacheHome(t *testing.T, home string) {
+	t.Helper()
+	if err := os.Mkdir(filepath.Join(home, cacheFile), 0o700); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAutomaticCheckThatCannotRecordItsAttemptMakesNoRequest(t *testing.T) {
+	setVersion(t, "v1.0.0")
+	api, w := newAPIStub(t, "v1.1.0"), newWorld(t)
+	unwritableCacheHome(t, w.home)
+	for i := 0; i < 3; i++ {
+		code, out, errs := w.runEnv(api.env(), "", "doctor")
+		if _, _, ok := doctorUpdateCheck(t, out); ok || code != exitcode.OK || errs != "" {
+			t.Fatalf("doctor %d: code=%d err=%q out=%q", i, code, errs, out)
+		}
+	}
+	for i := 0; i < 2; i++ {
+		code, out, errs := cachedCheck(t, api.env(), w.home)
+		if code != exitcode.OK || out != `{"current":"v1.0.0","update_available":false}`+"\n" || errs != "" {
+			t.Fatalf("--cached %d: code=%d out=%q err=%q", i, code, out, errs)
+		}
+	}
+	if api.hits.Load() != 0 {
+		t.Fatalf("a cache that cannot be written still made %d request(s)", api.hits.Load())
+	}
+}
+
+// The TUI's open-time check is the same: no notice, no request.
+func TestTUICheckUpdateThatCannotRecordItsAttemptMakesNoRequest(t *testing.T) {
+	w := newUpdWorld(t, "v1.0.0", "v1.1.0")
+	b := cachedBackend(w)
+	unwritableCacheHome(t, w.home)
+	for i := 0; i < 2; i++ {
+		if _, err := b.CheckUpdate(); err == nil || err.Error() != "could not check for updates" {
+			t.Fatalf("call %d: err = %v", i, err)
+		}
+	}
+	if w.apiHits.Load() != 0 {
+		t.Fatalf("%d request(s) made", w.apiHits.Load())
+	}
+}
+
+// ---- the TUI's `c` key (CheckUpdateNow) ----
+
+// It asks the API whatever the cache holds and leaves the cache file as it was.
+func TestTUICheckUpdateNowAsksTheAPIDespiteAFreshCacheAndLeavesItAlone(t *testing.T) {
+	w := newUpdWorld(t, "v1.0.0", "v1.1.0")
+	b := cachedBackend(w)
+	writeCache(t, w.home, time.Now().Add(-time.Minute), "v1.0.0", cachedNotes)
+	path := filepath.Join(w.home, cacheFile)
+	old := time.Now().Add(-2 * time.Hour)
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.ReadFile(path)
+	beforeStat, _ := os.Stat(path)
+	got, err := b.CheckUpdateNow()
+	want := tui.UpdateInfo{Current: "v1.0.0", Latest: "v1.1.0", URL: w.srv.URL + "/notes", Available: true}
+	if err != nil || got != want || w.apiHits.Load() != 1 {
+		t.Fatalf("got %+v, %v after %d request(s); want %+v and one request", got, err, w.apiHits.Load(), want)
+	}
+	after, _ := os.ReadFile(path)
+	afterStat, _ := os.Stat(path)
+	if string(after) != string(before) || !afterStat.ModTime().Equal(beforeStat.ModTime()) {
+		t.Fatalf("the cache file was touched: %q -> %q", before, after)
+	}
+	if _, err := b.CheckUpdateNow(); err != nil || w.apiHits.Load() != 2 {
+		t.Fatalf("a second `c` must ask again: err=%v hits=%d", err, w.apiHits.Load())
+	}
+}
+
+func TestTUICheckUpdateNowWritesNoCacheWhenThereIsNone(t *testing.T) {
+	w := newUpdWorld(t, "v1.0.0", "v1.1.0")
+	b := cachedBackend(w)
+	if _, err := b.CheckUpdateNow(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(w.home, cacheFile)); !os.IsNotExist(err) {
+		t.Fatalf("a cache was written: %v", err)
+	}
+}
+
+// A failure is one fixed line: no URL, no status, no response text.
+func TestTUICheckUpdateNowFailureIsAFixedLine(t *testing.T) {
+	w := newUpdWorld(t, "v1.0.0", "v1.1.0")
+	b := cachedBackend(w)
+	w.apiStatus.Store(http.StatusForbidden)
+	_, err := b.CheckUpdateNow()
+	if err == nil || err.Error() != "could not check for updates" {
+		t.Fatalf("err = %v", err)
+	}
+	w.apiStatus.Store(0)
+	w.srv.Close()
+	if _, err := b.CheckUpdateNow(); err == nil || err.Error() != "could not check for updates" {
+		t.Fatalf("closed server: err = %v", err)
 	}
 }
