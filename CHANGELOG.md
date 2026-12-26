@@ -4,6 +4,10 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [1.17.1] - 2026-12-26
+
+A new release you were already told about stays visible when a later check fails or is cut short.
+
 ### Fixed
 
 - A failed or interrupted check for a new release no longer hides one already found: `update-check.json` keeps `latest` and `url` and marks the attempt (`failed`), and `doctor`, the TUI and `update --check --cached` keep showing the notice during the one-hour backoff. The hosts e2e battery asserts its release-shaped binary reports `v0.0.1`, and a Windows-only test covers the extension install through `gentle-shell.cmd`.
@@ -638,7 +642,8 @@ First public release. The `v0.1.0-beta.1` tag exists but its release job failed 
 
 - Redaction now also catches the Go 1.26 JSON encoding of a value that contains invalid UTF-8.
 
-[Unreleased]: https://github.com/qbitdevz/qbit-vault/compare/v1.17.0...HEAD
+[Unreleased]: https://github.com/qbitdevz/qbit-vault/compare/v1.17.1...HEAD
+[1.17.1]: https://github.com/qbitdevz/qbit-vault/compare/v1.17.0...v1.17.1
 [1.17.0]: https://github.com/qbitdevz/qbit-vault/compare/v1.16.1...v1.17.0
 [1.16.1]: https://github.com/qbitdevz/qbit-vault/compare/v1.16.0...v1.16.1
 [1.16.0]: https://github.com/qbitdevz/qbit-vault/compare/v1.15.2...v1.16.0
