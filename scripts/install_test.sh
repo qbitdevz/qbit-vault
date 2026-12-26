@@ -198,7 +198,7 @@ if ! command -v python3 >/dev/null 2>&1; then
 	echo "skip releases fallback checks (python3 is needed for the fake server)"
 else
 	cat >"$work/fake-github.py" <<'PY'
-import http.server, os, sys
+import http.server, os, socketserver, sys
 
 PORT_FILE, LOG, DL = sys.argv[1], sys.argv[2], sys.argv[3]
 TAG = "/qbitdevz/qbit-vault/releases/tag/"
@@ -269,14 +269,25 @@ class H(http.server.BaseHTTPRequestHandler):
         self.reply(200, [], b"a web page")
 
 
-srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+class Server(http.server.HTTPServer):
+    # HTTPServer.server_bind asks socket.getfqdn() for the host name, a reverse
+    # DNS lookup that takes many seconds on macOS runners, so the port file came
+    # too late. Nothing here needs that name.
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        self.server_name = "127.0.0.1"
+        self.server_port = self.socket.getsockname()[1]
+
+
+srv = Server(("127.0.0.1", 0), H)
 with open(PORT_FILE, "w") as f:
     f.write(str(srv.server_port))
 srv.serve_forever()
 PY
 	python3 -I "$work/fake-github.py" "$work/port" "$work/server.log" "$work/web" &
 	server_pid=$!
-	for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -s "$work/port" ] && break; sleep 0.25; done
+	for _ in $(seq 1 80); do [ -s "$work/port" ] && break; sleep 0.25; done
+	check "the fake release server is listening" test -s "$work/port"
 	srv="http://127.0.0.1:$(cat "$work/port" 2>/dev/null)"
 	mkrelease "$work/web" v1.2.3
 	mkrelease "$work/web" v0.0.0-test
