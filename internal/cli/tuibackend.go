@@ -336,7 +336,7 @@ var tuiCheckTimeout = 5 * time.Second
 func (b *tuiBackend) CheckUpdate() (tui.UpdateInfo, error) {
 	c := b.g.updateCache()
 	c.Timeout = tuiCheckTimeout
-	return b.updateInfo(c.Get(context.Background(), selfupdate.NewClient(Version, updateAPI(b.g.getenv))))
+	return b.updateInfo(c.Get(context.Background(), b.g.updateClient()))
 }
 
 // CheckUpdateNow is the `c` key: it asks the releases API now, whatever the
@@ -344,7 +344,7 @@ func (b *tuiBackend) CheckUpdate() (tui.UpdateInfo, error) {
 func (b *tuiBackend) CheckUpdateNow() (tui.UpdateInfo, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), tuiCheckTimeout)
 	defer cancel()
-	rel, err := selfupdate.NewClient(Version, updateAPI(b.g.getenv)).Latest(ctx)
+	rel, err := b.g.updateClient().Latest(ctx)
 	if err != nil {
 		return tui.UpdateInfo{}, errors.New("could not check for updates")
 	}

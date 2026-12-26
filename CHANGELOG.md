@@ -4,6 +4,10 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Fixed
+
+- `qbit-vault update` no longer fails with `server answered 403` when GitHub's releases API limit is used up (60 requests per hour per IP, easy to reach on a shared IP or WSL): `update`, `update --check`, the cached check, `doctor` and the TUI find the latest release through github.com's `releases/latest` redirect (its `Location` must be exactly this repository's tag page, and it is never followed) and download it from `releases/download`, with the same SHA-256 and Minisign checks. When neither way works the error says the limit is used up and in how many minutes it resets. New `QBIT_VAULT_RELEASES_WEB` override, for tests.
+
 ## [1.17.1] - 2026-12-26
 
 A new release you were already told about stays visible when a later check fails or is cut short.

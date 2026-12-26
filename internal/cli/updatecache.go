@@ -31,7 +31,7 @@ func (g *globals) autoUpdateCheck() bool {
 // cachedUpdate answers from the cache, asking the releases API only when it
 // is stale (once a day, a failure once an hour, 5 s at most).
 func (g *globals) cachedUpdate(ctx context.Context) selfupdate.Entry {
-	return g.updateCache().Get(ctx, selfupdate.NewClient(Version, updateAPI(g.getenv)))
+	return g.updateCache().Get(ctx, g.updateClient())
 }
 
 // doctorUpdate is doctor's update line source: the cache, refreshed when

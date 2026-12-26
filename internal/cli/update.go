@@ -23,6 +23,10 @@ import (
 
 const (
 	envReleasesAPI = "QBIT_VAULT_RELEASES_API"
+	// envReleasesWeb overrides the web base of the fallback that finds and
+	// downloads a release without the API when the API is rate-limited. Same
+	// rules as the API override: https, or http to a loopback host (tests).
+	envReleasesWeb = "QBIT_VAULT_RELEASES_WEB"
 	envNoSync      = "QBIT_VAULT_NO_SYNC"
 	// envSyncNoPiHint is internal: `update` sets it for the `sync` it runs when it
 	// installs the Pi extension itself, so sync does not also suggest doing it by hand.
@@ -73,6 +77,31 @@ func updateAPI(getenv func(string) string) string {
 		return v
 	}
 	return defaultReleasesAPI
+}
+
+// updateWeb is the web base of the S9.1 fallback (odd/tasks/update-notice.md):
+// QBIT_VAULT_RELEASES_WEB when set, else https://github.com, except when only
+// QBIT_VAULT_RELEASES_API is overridden. Then there is no fallback: an
+// overridden API (a mirror, a test server) means the real GitHub is not the
+// place to look, so a limited answer from it never makes the update contact
+// github.com behind the user's back.
+func updateWeb(getenv func(string) string) string {
+	if v := getenv(envReleasesWeb); v != "" {
+		return v
+	}
+	if getenv(envReleasesAPI) != "" {
+		return ""
+	}
+	return selfupdate.DefaultWeb
+}
+
+// updateClient is the releases client of this process: the API, and the web
+// fallback for when the API is rate-limited. Every caller (update, the cached
+// check, doctor, the TUI) gets the same lookup.
+func (g *globals) updateClient() *selfupdate.Client {
+	c := selfupdate.NewClient(Version, updateAPI(g.getenv))
+	c.Web = updateWeb(g.getenv)
+	return c
 }
 
 func updateFailed(msg string) error { return codedError{"update_failed", msg, exitcode.Failure} }
@@ -143,7 +172,7 @@ func runUpdate(cmd *cobra.Command, g *globals, check bool) error {
 		}
 	}
 
-	client := selfupdate.NewClient(current, updateAPI(g.getenv))
+	client := g.updateClient()
 	client.Key = updateKey
 	rel, err := client.Latest(ctx)
 	if err != nil {
