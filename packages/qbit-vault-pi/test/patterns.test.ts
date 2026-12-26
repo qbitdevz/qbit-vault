@@ -94,6 +94,45 @@ describe("secret-patterns.yaml", () => {
 		expect(findMatches(`API_SECRET=${"a".repeat(40)}`, loadPatterns())).toEqual([]);
 	});
 
+	describe("generic assignment of an absolute path to a location variable", () => {
+		const assign = (name: string, value: string) => [name, value].join("=");
+		const token = "TESTSECRET_aB3dE5gH7jK9mN1pQ3sT5vW7yZ9";
+		const slashToken = `/${token}`;
+		const jdk = ["", "usr", "lib", "jvm", "java-21-openjdk-amd64-custom"].join("/");
+
+		it.each(["HOME", "DIR", "PATH", "ROOT"])("ignores an absolute path assigned to a *_%s name", (suffix) => {
+			const name = ["JAVA", suffix].join("_");
+			expect(findMatches(assign(name, jdk), loadPatterns())).toEqual([]);
+			expect(findMatches(`export ${assign(name, `"${jdk}"`)}`, loadPatterns())).toEqual([]);
+		});
+
+		it.each([
+			["a path under a name without those suffixes", "API_SECRET", jdk],
+			["a token starting with / under another name", "API_SECRET", slashToken],
+			["a suffix without the underscore", "APIPATH", slashToken],
+			["a suffix that is not at the end", "API_PATH_KEY", slashToken],
+			["a non-path value under a *_HOME name", "APP_HOME", token],
+			["a non-path value under a *_PATH name", "APP_PATH", token],
+			["a single-segment value starting with / under a *_HOME name", "APP_HOME", slashToken],
+			["a base64 value with + and = under a *_DIR name", "APP_DIR", `/${token.slice(11)}+/aB3dE5gH7jK9==`],
+		])("still matches %s", (_case, name, value) => {
+			const found = findMatches(assign(name, value), loadPatterns());
+			expect(found).toHaveLength(1);
+			expect(found[0]).toMatchObject({ id: "generic_assignment_high_entropy", suggest: name, value });
+		});
+
+		it.each([11, 21])("ignores the JDK %i home inside a sentence", (version) => {
+			const home = ["", "usr", "lib", "jvm", `java-${version}-openjdk-amd64`].join("/");
+			const text = `Compile with ${assign("JAVA_HOME", home)} and then run the tests.`;
+			expect(findMatches(text, loadPatterns())).toEqual([]);
+		});
+
+		it("keeps specific patterns matching inside a path assigned to a *_HOME name", () => {
+			const value = `/opt/ghp_${alnum36}`;
+			expect(findMatches(assign("APP_HOME", value), loadPatterns()).map((m) => m.id)).toEqual(["github_pat"]);
+		});
+	});
+
 	it("a specific pattern wins over the generic one on the same value", () => {
 		const found = findMatches(`GITHUB_TOKEN=ghp_${alnum36}`, loadPatterns());
 		expect(found.map((m) => m.id)).toEqual(["github_pat"]);
