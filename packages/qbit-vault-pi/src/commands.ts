@@ -1,5 +1,5 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { BAD_NAME, NAME_PATTERN, UPDATE_DECLINED, UPDATE_UNREADABLE, USAGE, failureText } from "./messages.js";
+import { BAD_NAME, NAME_PATTERN, PI_EXTENSION_NOT_INSTALLED, UPDATE_DECLINED, UPDATE_UNREADABLE, USAGE, failureText } from "./messages.js";
 import { runJson, type Outcome } from "./qbitvault.js";
 import type { StatusRefresher } from "./status.js";
 import { present } from "./view.js";
@@ -25,6 +25,28 @@ const LAYERS = ["global", "project"];
 type Row = Record<string, unknown>;
 const rows = (v: unknown): Row[] => (Array.isArray(v) ? v.filter((x): x is Row => typeof x === "object" && x !== null) : []);
 const text = (v: unknown, fallback = ""): string => (typeof v === "string" ? v : fallback);
+
+/**
+ * The install command of this repository's extension, as `qbit-vault update --json` names it when the install
+ * failed: through Gentle Shell or plain Pi, one source, a plain semantic version. Anything else is never shown.
+ */
+const INSTALL_COMMAND =
+	/^(?:gentle-shell -- |pi )install git:github\.com\/qbitdevz\/qbit-vault@pi-v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?$/;
+
+/**
+ * What to tell the user about the extension step of an update (`pi_extension_install` of the binary's answer):
+ * nothing when it was installed or the field is absent or unreadable, the exact command when it failed and the
+ * command is the expected one, otherwise a generic text.
+ */
+function extensionWarning(field: unknown): string | undefined {
+	if (typeof field !== "object" || field === null || Array.isArray(field)) return undefined;
+	const { installed, command } = field as { installed?: unknown; command?: unknown };
+	if (typeof installed === "string" && installed !== "") return undefined;
+	if (typeof command === "string" && INSTALL_COMMAND.test(command)) {
+		return `the Pi extension could not be installed; run: ${command}`;
+	}
+	return PI_EXTENSION_NOT_INSTALLED;
+}
 
 type Completion = { value: string; label: string; description?: string };
 
@@ -168,6 +190,8 @@ export function createVaultHandler(status: StatusRefresher) {
 					status.updated();
 					const change = current && latest ? ` ${current} -> ${latest}` : "";
 					ctx.ui.notify(`updated qbit-vault${change}; restart Gentle Shell so it loads the new version`, "info");
+					const warning = extensionWarning(outcome.data.pi_extension_install);
+					if (warning) ctx.ui.notify(warning, "warning");
 				} else if (outcome.data.update_available === false && current) {
 					ctx.ui.notify(`qbit-vault ${current} is up to date`, "info");
 				} else {

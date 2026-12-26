@@ -167,7 +167,8 @@ func (c *Cache) Put(e Entry) (err error) {
 // releases API once (CheckTimeout), remembers the answer, or the failure, and
 // returns it. A failed check returns an entry with no Latest: the release
 // found before is not kept, so a notice never outlives a check that could not
-// confirm it. A cache that cannot be written (no home yet) still answers.
+// confirm it. A cache that cannot be written (no home yet, a read-only home)
+// makes no request at all and answers like a failed check: see Refresh.
 func (c *Cache) Get(ctx context.Context, cl *Client) Entry {
 	if e, ok := c.Read(); ok && e.Fresh(c.now()) {
 		return e
@@ -175,21 +176,32 @@ func (c *Cache) Get(ctx context.Context, cl *Client) Entry {
 	return c.Refresh(ctx, cl)
 }
 
-// Refresh asks the releases API now and remembers the answer.
+// Refresh asks the releases API now and remembers the answer. The attempt is
+// recorded first (checked_at, no release: the state of a failed check) and the
+// API is asked only if that write worked, so a cache that cannot be written
+// never turns into one request per use, nor loses the failure backoff. The
+// answer then replaces the record; if that second write fails the first one
+// stands and the next use asks again after the failure backoff.
 func (c *Cache) Refresh(ctx context.Context, cl *Client) Entry {
+	e := Entry{CheckedAt: c.now().UTC().Truncate(time.Second)}
+	if c.Put(e) != nil {
+		return e
+	}
 	timeout := c.Timeout
 	if timeout <= 0 {
 		timeout = CheckTimeout
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	e := Entry{CheckedAt: c.now().UTC().Truncate(time.Second)}
 	if rel, err := cl.Latest(ctx); err == nil {
 		e.Latest, e.URL = rel.Tag, rel.URL
 		if !plausibleURL(e.URL) {
 			e.URL = ""
 		}
+		if c.Put(e) != nil {
+			// The answer could not be kept: still say it this once.
+			return e
+		}
 	}
-	_ = c.Put(e)
 	return e
 }

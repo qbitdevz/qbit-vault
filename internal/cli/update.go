@@ -24,6 +24,9 @@ import (
 const (
 	envReleasesAPI = "QBIT_VAULT_RELEASES_API"
 	envNoSync      = "QBIT_VAULT_NO_SYNC"
+	// envSyncNoPiHint is internal: `update` sets it for the `sync` it runs when it
+	// installs the Pi extension itself, so sync does not also suggest doing it by hand.
+	envSyncNoPiHint = "QBIT_VAULT_SYNC_NO_PI_HINT"
 
 	defaultReleasesAPI = "https://api.github.com/repos/qbitdevz/qbit-vault/releases/latest"
 
@@ -55,6 +58,12 @@ type updateBody struct {
 	Latest          string `json:"latest"`
 	UpdateAvailable bool   `json:"update_available"`
 	Updated         bool   `json:"updated,omitempty"`
+	// PiExtension is the extension version installed with the update.
+	PiExtension string `json:"pi_extension,omitempty"`
+	// PiExtensionInstall reports the extension step when the Pi host is
+	// registered, so Gentle Shell (which reads this object, not stderr) can show
+	// the command of a failed install. Absent with no Pi host.
+	PiExtensionInstall *piInstallBody `json:"pi_extension_install,omitempty"`
 }
 
 // updateAPI is the releases API URL: QBIT_VAULT_RELEASES_API when set, as for
@@ -78,6 +87,9 @@ func resyncWithNewBinary(ctx context.Context, g *globals, target string, stdout,
 	c := exec.CommandContext(ctx, target, "--home", g.Home(), "sync")
 	c.Stdout = stdout
 	c.Stderr = stderr
+	if g.updateInstallsPi() {
+		c.Env = append(os.Environ(), envSyncNoPiHint+"=1")
+	}
 	return c.Run()
 }
 
@@ -165,7 +177,14 @@ func runUpdate(cmd *cobra.Command, g *globals, check bool) error {
 	if err != nil {
 		return refusal.New(refusal.NotModelCallable, "")
 	}
-	ok, err := ask.Confirm(g.loc().T("q.update", current, rel.Tag))
+	piRegistered := g.piRegistered()
+	// The extension is named in the dialog only when this run installs it.
+	withPi := g.updateInstallsPi()
+	question := g.loc().T("q.update", current, rel.Tag)
+	if withPi {
+		question = g.loc().T("q.update_pi", current, rel.Tag)
+	}
+	ok, err := ask.Confirm(question)
 	switch {
 	case errors.Is(err, prompt.ErrUnavailable):
 		return refusal.New(refusal.NotModelCallable, "")
@@ -202,13 +221,28 @@ func runUpdate(cmd *cobra.Command, g *globals, check bool) error {
 			syncText = syncOut.String()
 		}
 	}
+	// The Pi extension of the new binary, when the Pi host is registered.
+	var piText string
+	if piRegistered {
+		if g.getenv(envNoSync) == "1" {
+			fmt.Fprintln(stderr, "skipped the Pi extension install (QBIT_VAULT_NO_SYNC=1); "+msgPiGeneric)
+			body.PiExtensionInstall = &piInstallBody{}
+		} else {
+			res := installPiExtension(ctx, target, stderr)
+			body.PiExtensionInstall = &res
+			if res.Installed != "" {
+				body.PiExtension = res.Installed
+				piText = "installed the Pi extension " + res.Installed + "\n"
+			}
+		}
+	}
 	if g.JSON {
 		return writeJSON(out, body)
 	}
 	if _, err = fmt.Fprintf(out, "updated qbit-vault %s -> %s; restart your agents so they load the new version\n", current, rel.Tag); err != nil {
 		return err
 	}
-	_, err = io.WriteString(out, syncText)
+	_, err = io.WriteString(out, syncText+piText)
 	return err
 }
 

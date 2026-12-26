@@ -1283,9 +1283,11 @@ func updBackend(w *updWorld) *tuiBackend {
 	return &tuiBackend{g: &globals{getenv: envFrom(w.env), home: w.home}}
 }
 
+// The open-time check records its attempt in the vault home first (S2), so these
+// run in a home that exists, as the TUI does.
 func TestTUICheckUpdateReportsANewerRelease(t *testing.T) {
 	w := newUpdWorld(t, "v1.0.0", "v1.1.0")
-	got, err := updBackend(w).CheckUpdate()
+	got, err := cachedBackend(w).CheckUpdate()
 	want := tui.UpdateInfo{Current: "v1.0.0", Latest: "v1.1.0", URL: w.srv.URL + "/notes", Available: true}
 	if err != nil || got != want {
 		t.Fatalf("got %+v, %v; want %+v", got, err, want)
@@ -1297,7 +1299,7 @@ func TestTUICheckUpdateReportsANewerRelease(t *testing.T) {
 
 func TestTUICheckUpdateUpToDate(t *testing.T) {
 	w := newUpdWorld(t, "v1.1.0", "v1.1.0")
-	got, err := updBackend(w).CheckUpdate()
+	got, err := cachedBackend(w).CheckUpdate()
 	if err != nil || got.Available || got.Latest != "v1.1.0" || got.Current != "v1.1.0" {
 		t.Fatalf("got %+v, %v", got, err)
 	}
@@ -1305,7 +1307,7 @@ func TestTUICheckUpdateUpToDate(t *testing.T) {
 
 func TestTUICheckUpdateNonReleaseBuildIsOlderThanAnyRelease(t *testing.T) {
 	w := newUpdWorld(t, "dev", "v1.1.0")
-	got, err := updBackend(w).CheckUpdate()
+	got, err := cachedBackend(w).CheckUpdate()
 	if err != nil || !got.Available || got.Current != "dev" || got.Latest != "v1.1.0" {
 		t.Fatalf("got %+v, %v; want the release offered, like update --check", got, err)
 	}
@@ -1314,7 +1316,7 @@ func TestTUICheckUpdateNonReleaseBuildIsOlderThanAnyRelease(t *testing.T) {
 func TestTUICheckUpdateFailureIsAFixedLine(t *testing.T) {
 	w := newUpdWorld(t, "v1.0.0", "v1.1.0")
 	w.srv.Close()
-	_, err := updBackend(w).CheckUpdate()
+	_, err := cachedBackend(w).CheckUpdate()
 	if err == nil || strings.Contains(err.Error(), w.srv.URL) {
 		t.Fatalf("err = %v, want a failure that does not echo the URL", err)
 	}
@@ -1330,7 +1332,7 @@ func TestTUICheckUpdateTimesOut(t *testing.T) {
 	tuiCheckTimeout = 100 * time.Millisecond
 	t.Cleanup(func() { tuiCheckTimeout = old })
 	start := time.Now()
-	if _, err := updBackend(w).CheckUpdate(); err == nil || time.Since(start) > 3*time.Second {
+	if _, err := cachedBackend(w).CheckUpdate(); err == nil || time.Since(start) > 3*time.Second {
 		t.Fatalf("err = %v after %v, want a timeout error", err, time.Since(start))
 	}
 }

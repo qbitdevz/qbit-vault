@@ -16,6 +16,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/qbitdevz/qbit-vault/internal/exitcode"
+	"github.com/qbitdevz/qbit-vault/internal/hosts/pi"
 	"github.com/qbitdevz/qbit-vault/internal/refusal"
 )
 
@@ -193,6 +194,10 @@ type versionBody struct {
 	Go      string `json:"go"`
 	OS      string `json:"os"`
 	Arch    string `json:"arch"`
+	// PiExtension is the version of the Pi / Gentle Shell extension this
+	// build goes with: `update` reads it from the new binary to install the
+	// matching extension (odd/tasks/update-notice.md S5).
+	PiExtension string `json:"pi_extension"`
 }
 
 func writeJSON(w io.Writer, v any) error {
@@ -316,6 +321,7 @@ func printVersion(g *globals, out io.Writer) error {
 		return writeJSON(out, versionBody{
 			OK: true, Version: Version, Commit: Commit,
 			Go: runtime.Version(), OS: runtime.GOOS, Arch: runtime.GOARCH,
+			PiExtension: pi.ExtensionVersion,
 		})
 	}
 	_, err := fmt.Fprintf(out, "qbit-vault %s (%s, %s/%s)\n", Version, Commit, runtime.GOOS, runtime.GOARCH)

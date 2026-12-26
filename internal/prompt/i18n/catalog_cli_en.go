@@ -111,6 +111,7 @@ func init() {
 		"q.ssh_export":        "Export the private SSH key %[1]s (%[2]s) to %[3]s? Anyone with this file and its passphrase can use the key.",
 		"q.restore":           "Restore the vault from %[1]s? The current vault is backed up first.",
 		"q.update":            "Update QBit Vault %[1]s to %[2]s?",
+		"q.update_pi":         "Update QBit Vault %[1]s to %[2]s and its Pi extension?",
 		"q.uninstall":         "Revert the qbit-vault registrations in %[1]s? The vault stays.",
 		"reason.purge":        "Type '%[1]s' to revert %[2]d host registration(s) and permanently delete the vault at %[3]s and its key in the OS keychain",
 		"name.confirmation":   "confirmation",

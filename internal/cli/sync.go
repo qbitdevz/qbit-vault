@@ -158,7 +158,11 @@ func newSync(g *globals) *cobra.Command {
 					hb.Status = statusUpToDate
 				}
 				lines = append(lines, syncLine(r, hb))
-				for _, hint := range []string{extensionHint(r), codexTrustHint(r), codexPathHint(r)} {
+				piHint := extensionHint(r)
+				if g.getenv(envSyncNoPiHint) == "1" {
+					piHint = ""
+				}
+				for _, hint := range []string{piHint, codexTrustHint(r), codexPathHint(r)} {
 					if hint != "" {
 						lines = append(lines, hint)
 					}
