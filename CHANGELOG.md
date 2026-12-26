@@ -4,7 +4,7 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
-`init` and `sync` now suggest the Pi / Gentle Shell extension 0.2.6 (git tag `pi-v0.2.6`, pushed at release): a session that cannot ask withholds a matched value and sends the message on.
+`init` and `sync` now suggest the Pi / Gentle Shell extension 0.2.7 (git tag `pi-v0.2.7`, pushed at release): its guard works with a qbit-vault binary older than v1.16.0 (0.2.5 and 0.2.6 withheld every output with one), and a session that cannot ask withholds a matched value and sends the message on.
 
 ### Fixed
 
