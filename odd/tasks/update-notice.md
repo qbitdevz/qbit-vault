@@ -63,12 +63,28 @@ updated separately, and on 2026-12-26 the extension 0.2.6 with binary 1.15.2 wit
   - S8.3 On Windows, the extension install through a `gentle-shell.cmd` (npm shim) found on PATH runs with the exact
     arguments and its failure prints the exact command; covered by a Windows-only test that CI runs.
 
+- S9. User (verbatim): "no puedo actualizar desde mi wsl" — `qbit-vault update` answered `error: could not query
+  the releases: server answered 403` because GitHub's unauthenticated API limit (60 requests per hour per IP) was used
+  up. Decision: "Sí, arreglalo y sacá v1.17.2".
+  - S9.1 When the releases API answers 403 or 429, the latest release is found without the API: a request to
+    `https://github.com/qbitdevz/qbit-vault/releases/latest` that does not follow the redirect, whose `Location` must
+    be exactly `https://github.com/qbitdevz/qbit-vault/releases/tag/<tag>` with a release tag, and the assets are
+    downloaded from `https://github.com/qbitdevz/qbit-vault/releases/download/<tag>/<asset>`. Verification is unchanged
+    (SHA-256 of `checksums.txt` and its Minisign signature with the pinned key). It applies to `update`,
+    `update --check` (human and `--json`) and the cached check. Any other `Location` or answer is a failure.
+  - S9.2 When neither way works and the API said its limit was reached, the error says so in plain words:
+    `GitHub's release API limit for this network is used up; try again in <N> minutes` (N from `X-RateLimit-Reset`
+    when present, else without the minutes), instead of only `server answered 403`.
+
+## Tasks
+
 | ID | Title | Specs | Route | Risk | Commit |
 | --- | --- | --- | --- | --- | --- |
 | T1 | Go: cache, `update --check --json --cached`, doctor line, TUI uses cache, update installs the Pi extension | S2-S5, S7 | worker | 5 (installer runs a host program), 6 | 793b8f6, b3eb74f |
 | T2 | Pi extension: footer + notify, `/vault update`, 0.2.8 | S6, S7 | worker | 2 (extension), 5 | efd8c60, 12b0b7d |
 | T1b | Review and verifier fixes: installer race, WaitDelay, cache write first, CheckUpdateNow tests, sync hint, `pi_extension_install` + Pi warning | S2, S5, S6 | worker | 5, 4 | b76190b, 24fa1d7 |
 | T5 | Follow-ups: e2e version assert, failed refresh keeps the release, Windows .cmd installer test | S8 | worker | 6 | 71abb5b, 3e74638, 07c0382 |
+| T6 | Releases without the API when it is rate-limited; plain rate-limit error | S9 | worker | 5 | |
 | T3 | Threat model, changelog, docs review, release | S7 | inline | none | |
 
 ## Log
@@ -108,3 +124,6 @@ updated separately, and on 2026-12-26 the extension 0.2.6 with binary 1.15.2 wit
   (`runPiInstaller` seam; Windows-only `gentle-shell.cmd` tests, run only in CI). Native reviews approved; WARNING
   R3-refresh-failure-contract refuted: the TUI `c` path (CheckUpdateNow) calls Latest directly, not Refresh, and its
   `could not re-check` text is tested (internal/tui/update_test.go:174).
+- L9. 2026-12-26. User: "no puedo actualizar desde mi wsl". `qbit-vault update --check`: `error: could not query the
+  releases: server answered 403`; GitHub core rate limit for the IP: 0 of 60. Decision: fix and release v1.17.2 → S9,
+  T6 on branch fix/update-rate-limit. (The S8 edit had dropped the `## Tasks` heading; restored.)
