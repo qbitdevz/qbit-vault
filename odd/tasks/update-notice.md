@@ -92,7 +92,7 @@ updated separately, and on 2026-12-26 the extension 0.2.6 with binary 1.15.2 wit
 | T1b | Review and verifier fixes: installer race, WaitDelay, cache write first, CheckUpdateNow tests, sync hint, `pi_extension_install` + Pi warning | S2, S5, S6 | worker | 5, 4 | b76190b, 24fa1d7 |
 | T5 | Follow-ups: e2e version assert, failed refresh keeps the release, Windows .cmd installer test | S8 | worker | 6 | 71abb5b, 3e74638, 07c0382 |
 | T6 | Releases without the API when it is rate-limited; plain rate-limit error | S9 | worker | 5 | ca83d57 |
-| T7 | Installers: latest release without the API when it is rate-limited | S10 | worker | 5 | |
+| T7 | Installers: latest release without the API when it is rate-limited | S10 | worker | 5 | 0e8ba24, wget scheme fix |
 | T3 | Threat model, changelog, docs review, release | S7 | inline | none | |
 
 ## Log
@@ -148,3 +148,8 @@ updated separately, and on 2026-12-26 the extension 0.2.6 with binary 1.15.2 wit
   temporary test that swallowed the panic). A3 (the message names GitHub with a mirror API override) left: test-only.
 - L12. 2026-12-26. The user updated to v1.17.2 (doctor healthy, `update up to date`). User: "ok terminalo asi
   cerramos" → S10, T7 on branch fix/installer-rate-limit.
+- L13. 2026-12-26. T7 0e8ba24: install.sh (curl and wget) and install.ps1 (HttpWebRequest with AllowAutoRedirect off:
+  `-MaximumRedirection 0` loses the Location on Windows PowerShell 5.1) fall back through the non-followed redirect;
+  RED sh 51, ps1 27; GREEN sh 171, ps1 151 on PowerShell 5.1 (pwsh 7 only in CI). Native review approved; WARNING the
+  wget branch had no scheme rule → fixed (RED: the run hung on a TEST-NET http base; GREEN 173 ok); WARNING
+  "install_test.ps1 now needs Go" refuted: it already built its fakes with `go build`.
