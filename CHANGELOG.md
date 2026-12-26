@@ -4,6 +4,10 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [1.16.1] - 2026-12-26
+
+The Pi / Gentle Shell extension is fixed in three places: a directory such as a JDK home is no longer taken for a secret, a subagent prompt is never dropped silently (the value is withheld and the message goes on), and the extension keeps working with a qbit-vault binary older than v1.16.0. Thanks to @MiguezPablo for the report and the fix (#154, #155).
+
 `init` and `sync` now suggest the Pi / Gentle Shell extension 0.2.7 (git tag `pi-v0.2.7`, pushed at release): its guard works with a qbit-vault binary older than v1.16.0 (0.2.5 and 0.2.6 withheld every output with one), and a session that cannot ask withholds a matched value and sends the message on.
 
 ### Fixed
@@ -618,7 +622,8 @@ First public release. The `v0.1.0-beta.1` tag exists but its release job failed 
 
 - Redaction now also catches the Go 1.26 JSON encoding of a value that contains invalid UTF-8.
 
-[Unreleased]: https://github.com/qbitdevz/qbit-vault/compare/v1.16.0...HEAD
+[Unreleased]: https://github.com/qbitdevz/qbit-vault/compare/v1.16.1...HEAD
+[1.16.1]: https://github.com/qbitdevz/qbit-vault/compare/v1.16.0...v1.16.1
 [1.16.0]: https://github.com/qbitdevz/qbit-vault/compare/v1.15.2...v1.16.0
 [1.15.2]: https://github.com/qbitdevz/qbit-vault/compare/v1.15.1...v1.15.2
 [1.15.1]: https://github.com/qbitdevz/qbit-vault/compare/v1.15.0...v1.15.1
