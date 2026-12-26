@@ -1,7 +1,7 @@
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { USAGE } from "../src/messages.js";
+import { PI_EXTENSION_NOT_INSTALLED, USAGE } from "../src/messages.js";
 import { OUTDATED_FOOTER, createStatusRefresher } from "../src/status.js";
 import { cleanupFake, err, everythingShown, FIXTURE, mockCtx, mockPi, ok, useFake } from "./helpers.js";
 import { OUTDATED_BINARY, NOT_INSTALLED } from "../src/messages.js";
@@ -412,6 +412,92 @@ describe("update-notice S6: /vault update", () => {
 		expect(ui.select).not.toHaveBeenCalled();
 		expect(ui.input).not.toHaveBeenCalled();
 		expect(ui.custom).not.toHaveBeenCalled();
+		nothingForTheModel(harness.pi);
+		expect(everythingShown(ui, views)).not.toContain(FIXTURE);
+	});
+});
+
+describe("update-notice S6: /vault update reports the extension step", () => {
+	const GENTLE = "gentle-shell -- install git:github.com/qbitdevz/qbit-vault@pi-v0.2.8";
+	const PLAIN = "pi install git:github.com/qbitdevz/qbit-vault@pi-v0.2.8";
+	const RESTART = "updated qbit-vault v1.16.1 -> v1.16.2; restart Gentle Shell so it loads the new version";
+	const updated = { ok: true, current: "v1.16.1", latest: "v1.16.2", update_available: true, updated: true };
+
+	async function runUpdate(body: Record<string, unknown>) {
+		useFake({ grants: emptyGrants, update: ok(body) });
+		const harness = mockPi();
+		const shown = mockCtx();
+		await harness.command().handler("update", shown.ctx);
+		return { harness, ...shown };
+	}
+
+	it.each([
+		["gentle-shell", GENTLE],
+		["plain pi", PLAIN],
+		["a prerelease version", "pi install git:github.com/qbitdevz/qbit-vault@pi-v0.3.0-rc.1"],
+	])("shows the exact command of a failed install as a warning (%s)", async (_name, command) => {
+		const { ui, harness } = await runUpdate({ ...updated, pi_extension_install: { command } });
+		expect(ui.notify.mock.calls).toEqual([
+			[RESTART, "info"],
+			[`the Pi extension could not be installed; run: ${command}`, "warning"],
+		]);
+		nothingForTheModel(harness.pi);
+	});
+
+	it("says nothing more when the extension was installed", async () => {
+		const { ui } = await runUpdate({ ...updated, pi_extension: "0.2.8", pi_extension_install: { installed: "0.2.8" } });
+		expect(ui.notify.mock.calls).toEqual([[RESTART, "info"]]);
+	});
+
+	it.each([
+		["an empty object (no command could be named)", {}],
+		["a command that does not start with an install of this repository", { command: "rm -rf ~" }],
+		["another repository", { command: "gentle-shell -- install git:github.com/evil/x@pi-v0.2.8" }],
+		["a second command", { command: `${GENTLE}; rm -rf ~` }],
+		["a newline", { command: `${GENTLE}\nrm -rf ~` }],
+		["a second source", { command: `${GENTLE} git:github.com/evil/x` }],
+		["a version that is not plain", { command: "pi install git:github.com/qbitdevz/qbit-vault@pi-v0.2.8@evil" }],
+		["a leading-v version", { command: "pi install git:github.com/qbitdevz/qbit-vault@pi-vv0.2.8" }],
+		["a flag", { command: "pi install --force git:github.com/qbitdevz/qbit-vault@pi-v0.2.8" }],
+		["a terminal escape", { command: `${GENTLE}\u001b[31m` }],
+		["a command that is not a string", { command: ["pi", "install"] }],
+		["an empty command", { command: "" }],
+	])("shows only a generic text for %s", async (_name, install) => {
+		const { ui } = await runUpdate({ ...updated, pi_extension_install: install });
+		expect(ui.notify.mock.calls).toEqual([
+			[RESTART, "info"],
+			[PI_EXTENSION_NOT_INSTALLED, "warning"],
+		]);
+		expect(JSON.stringify(ui.notify.mock.calls)).not.toMatch(/rm -rf|evil|u001b|--force/);
+	});
+
+	it.each([
+		["absent (an old binary, or no Pi host)", undefined],
+		["null", null],
+		["a string", "pi install x"],
+		["an array", [{ command: GENTLE }]],
+	])("shows nothing about the extension when the field is %s", async (_name, install) => {
+		const body: Record<string, unknown> = { ...updated };
+		if (install !== undefined) body.pi_extension_install = install;
+		const { ui } = await runUpdate(body);
+		expect(ui.notify.mock.calls).toEqual([[RESTART, "info"]]);
+	});
+
+	it("does not report the extension when the binary was not updated", async () => {
+		const { ui } = await runUpdate({
+			ok: true,
+			current: "v1.16.2",
+			latest: "v1.16.2",
+			update_available: false,
+			pi_extension_install: { command: GENTLE },
+		});
+		expect(ui.notify.mock.calls).toEqual([["qbit-vault v1.16.2 is up to date", "info"]]);
+	});
+
+	it("keeps the footer fix and the restart line when the warning appears", async () => {
+		const { ui, harness, views } = await runUpdate({ ...updated, pi_extension_install: { command: GENTLE } });
+		expect(ui.select).not.toHaveBeenCalled();
+		expect(ui.input).not.toHaveBeenCalled();
 		nothingForTheModel(harness.pi);
 		expect(everythingShown(ui, views)).not.toContain(FIXTURE);
 	});

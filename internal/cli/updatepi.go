@@ -79,14 +79,24 @@ func newBinaryPiVersion(ctx context.Context, target string) (string, bool) {
 	return v.PiExtension, true
 }
 
-// installPiExtension runs the extension install of the new binary and returns
-// the version it installed ("" when nothing was installed). A failure never
-// fails the update: stderr gets the exact command to run by hand.
-func installPiExtension(ctx context.Context, target string, stderr io.Writer) string {
+// piInstallBody is the extension step as `update --json` reports it
+// (pi_extension_install): Installed is the version that was installed; Command
+// is the exact command to run by hand when the install failed. Both empty (an
+// empty object) means no command could be named: the new binary reported no
+// valid extension version, or QBIT_VAULT_NO_SYNC=1 skipped the step.
+type piInstallBody struct {
+	Installed string `json:"installed,omitempty"`
+	Command   string `json:"command,omitempty"`
+}
+
+// installPiExtension runs the extension install of the new binary. A failure
+// never fails the update: stderr gets the exact command to run by hand, and
+// the result carries it too.
+func installPiExtension(ctx context.Context, target string, stderr io.Writer) piInstallBody {
 	version, ok := newBinaryPiVersion(ctx, target)
 	if !ok {
 		fmt.Fprintln(stderr, msgPiGeneric)
-		return ""
+		return piInstallBody{}
 	}
 	path, err := exec.LookPath("gentle-shell")
 	gentle := err == nil
@@ -108,7 +118,7 @@ func installPiExtension(ctx context.Context, target string, stderr io.Writer) st
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, "the Pi extension could not be installed; run: "+shown)
-		return ""
+		return piInstallBody{Command: shown}
 	}
-	return version
+	return piInstallBody{Installed: version}
 }

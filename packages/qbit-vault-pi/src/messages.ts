@@ -28,3 +28,7 @@ export function failureText(failure: Failure): string {
 	if (error) return error.message;
 	return typeof failure.code === "number" ? `qbit-vault failed (exit ${failure.code})` : "qbit-vault failed";
 }
+
+/** The extension step of `update` failed or was skipped and the binary named no command to run. */
+export const PI_EXTENSION_NOT_INSTALLED =
+	"the matching Pi extension was not installed; run 'qbit-vault init' in a terminal to see its install command";

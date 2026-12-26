@@ -60,6 +60,10 @@ type updateBody struct {
 	Updated         bool   `json:"updated,omitempty"`
 	// PiExtension is the extension version installed with the update.
 	PiExtension string `json:"pi_extension,omitempty"`
+	// PiExtensionInstall reports the extension step when the Pi host is
+	// registered, so Gentle Shell (which reads this object, not stderr) can show
+	// the command of a failed install. Absent with no Pi host.
+	PiExtensionInstall *piInstallBody `json:"pi_extension_install,omitempty"`
 }
 
 // updateAPI is the releases API URL: QBIT_VAULT_RELEASES_API when set, as for
@@ -222,9 +226,14 @@ func runUpdate(cmd *cobra.Command, g *globals, check bool) error {
 	if piRegistered {
 		if g.getenv(envNoSync) == "1" {
 			fmt.Fprintln(stderr, "skipped the Pi extension install (QBIT_VAULT_NO_SYNC=1); "+msgPiGeneric)
-		} else if v := installPiExtension(ctx, target, stderr); v != "" {
-			body.PiExtension = v
-			piText = "installed the Pi extension " + v + "\n"
+			body.PiExtensionInstall = &piInstallBody{}
+		} else {
+			res := installPiExtension(ctx, target, stderr)
+			body.PiExtensionInstall = &res
+			if res.Installed != "" {
+				body.PiExtension = res.Installed
+				piText = "installed the Pi extension " + res.Installed + "\n"
+			}
 		}
 	}
 	if g.JSON {

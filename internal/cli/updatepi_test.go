@@ -250,7 +250,7 @@ func TestUpdateJSONNamesTheInstalledPiExtension(t *testing.T) {
 	fakeInstallers(t, map[string]int{"gentle-shell": 0})
 	withBackend(t, answers(yes()))
 	code, out, errs := w.run("--json")
-	want := `{"ok":true,"current":"v1.0.0","latest":"v1.1.0","update_available":true,"updated":true,"pi_extension":"0.2.8"}` + "\n"
+	want := `{"ok":true,"current":"v1.0.0","latest":"v1.1.0","update_available":true,"updated":true,"pi_extension":"0.2.8","pi_extension_install":{"installed":"0.2.8"}}` + "\n"
 	if code != exitcode.OK || out != want || errs != "" {
 		t.Fatalf("code=%d out=%q err=%q", code, out, errs)
 	}
@@ -417,5 +417,69 @@ func TestUpdateSyncKeepsItsSuggestionWhenUpdateDoesNotInstallTheExtension(t *tes
 	want := updDoneLine + "host pi: up to date\n" + piNoticeLine + "\n"
 	if code != exitcode.OK || out != want || errs != "" {
 		t.Fatalf("code=%d out=%q want=%q err=%q", code, out, want, errs)
+	}
+}
+
+// S6: `update --json` reports the extension step, so Gentle Shell (which only
+// reads that object) can show the user the exact command when it failed.
+const jsonHead = `{"ok":true,"current":"v1.0.0","latest":"v1.1.0","update_available":true,"updated":true`
+
+func TestUpdateJSONReportsTheExtensionCommandWhenTheInstallFailed(t *testing.T) {
+	for name, c := range map[string]struct {
+		installers map[string]int
+		want       string
+	}{
+		"gentle-shell failed": {map[string]int{"gentle-shell": 1, "pi": 0}, "gentle-shell -- install " + piSource},
+		"plain pi failed":     {map[string]int{"pi": 1}, "pi install " + piSource},
+		"no installer":        {map[string]int{}, "gentle-shell -- install " + piSource},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := piWorld(t)
+			fakeInstallers(t, c.installers)
+			withBackend(t, answers(yes()))
+			code, out, errs := w.run("--json")
+			want := jsonHead + `,"pi_extension_install":{"command":"` + c.want + `"}}` + "\n"
+			if code != exitcode.OK || out != want || !strings.HasPrefix(errs, piFailed) {
+				t.Fatalf("code=%d out=%q want=%q err=%q", code, out, want, errs)
+			}
+		})
+	}
+}
+
+// With no valid version to name (the new binary did not report one, or
+// QBIT_VAULT_NO_SYNC=1 skipped the step) there is no command: an empty object.
+func TestUpdateJSONHasNoCommandWhenNoneCanBeNamed(t *testing.T) {
+	t.Run("version missing", func(t *testing.T) {
+		w := piWorld(t)
+		w.newBinaryAnswering(`{"ok":true,"pi_extension":"0.2.8; touch x"}`)
+		log := fakeInstallers(t, map[string]int{"gentle-shell": 0})
+		withBackend(t, answers(yes()))
+		code, out, errs := w.run("--json")
+		if code != exitcode.OK || out != jsonHead+`,"pi_extension_install":{}}`+"\n" || errs != piGeneric || calls(t, log) != "" {
+			t.Fatalf("code=%d out=%q err=%q", code, out, errs)
+		}
+	})
+	t.Run("no sync", func(t *testing.T) {
+		w := piWorld(t)
+		w.env["QBIT_VAULT_NO_SYNC"] = "1"
+		fakeInstallers(t, map[string]int{"gentle-shell": 0})
+		withBackend(t, answers(yes()))
+		code, out, _ := w.run("--json")
+		if code != exitcode.OK || out != jsonHead+`,"pi_extension_install":{}}`+"\n" {
+			t.Fatalf("code=%d out=%q", code, out)
+		}
+	})
+}
+
+// PRESERVE: no Pi host registered, no field; a plain update keeps its object.
+func TestUpdateJSONWithoutAPiHostHasNoExtensionField(t *testing.T) {
+	skipNoShell(t)
+	w := newUpdWorld(t, "v1.0.0", "v1.1.0")
+	w.withVault()
+	fakeInstallers(t, map[string]int{"gentle-shell": 0})
+	withBackend(t, answers(yes()))
+	code, out, errs := w.run("--json")
+	if code != exitcode.OK || out != jsonHead+"}\n" || errs != "" {
+		t.Fatalf("code=%d out=%q err=%q", code, out, errs)
 	}
 }
