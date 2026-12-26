@@ -235,15 +235,72 @@ describe("paste interception: drop and refusal", () => {
 });
 
 describe("paste interception: no UI", () => {
+	const WITHHELD = (label: string) =>
+		`[withheld by QBit Vault: looks like a ${label}; store it with qbit-vault set and use secret://NAME]`;
+	const NOTICE_WITHHELD = "a value that looks like a secret was withheld from the message";
+
 	it.each([
 		["hasUI is false", { hasUI: false, mode: "tui" }],
 		["the mode is not tui", { hasUI: true, mode: "rpc" }],
-	])("%s: never sent, never asked, dropped with the notice", async (_n, ctx) => {
+		["no UI and rpc mode", { hasUI: false, mode: "rpc" }],
+	])("%s: the message continues with the value replaced by a fixed placeholder, never asked or stored", async (_n, ctx) => {
 		const s = setup({ ctx });
-		expect(await s.input(`x ${TOKEN}`)).toEqual({ action: "handled" });
+		const result = await s.input(`use ${TOKEN} to push, thanks`);
+		expect(result).toEqual({ action: "transform", text: `use ${WITHHELD("GitHub fine-grained token")} to push, thanks` });
+		expect(JSON.stringify(result)).not.toContain("TESTSECRET_");
 		expect(s.ui.select).not.toHaveBeenCalled();
-		expect(s.ui.notify).toHaveBeenCalledWith(NOTICE_DROPPED, "warning");
+		expect(s.ui.input).not.toHaveBeenCalled();
 		expect(s.fake.calls()).toEqual([]);
+		expect(surfaces(s)).not.toContain("TESTSECRET_");
+		expect(s.ui.notify).toHaveBeenCalledWith(NOTICE_WITHHELD, "warning");
+	});
+
+	it("an rpc source in a session that cannot ask is transformed, not handled", async () => {
+		const s = setup({ ctx: { hasUI: false, mode: "rpc" } });
+		const result = await s.input(`token ${TOKEN}`, "rpc");
+		expect(result).toEqual({ action: "transform", text: `token ${WITHHELD("GitHub fine-grained token")}` });
+	});
+
+	it("a context with no ui object at all still continues transformed", async () => {
+		const s = setup({ ctx: { hasUI: false, mode: "rpc" } });
+		(s.ctx as { ui?: unknown }).ui = undefined;
+		const result = await s.input(`token ${TOKEN}`, "rpc");
+		expect(result).toEqual({ action: "transform", text: `token ${WITHHELD("GitHub fine-grained token")}` });
+	});
+
+	it("a notify that throws does not stop the message", async () => {
+		const s = setup({ ctx: { hasUI: false, mode: "rpc" } });
+		s.ui.notify.mockImplementation(() => {
+			throw new Error("no ui");
+		});
+		const result = await s.input(`token ${TOKEN}`, "rpc");
+		expect(result).toEqual({ action: "transform", text: `token ${WITHHELD("GitHub fine-grained token")}` });
+	});
+
+	it("several matches: each is replaced with its own kind, repeats too, and the rest is kept", async () => {
+		const s = setup({ ctx: { hasUI: false, mode: "rpc" } });
+		const images = [{ type: "image", data: "AAAA", mimeType: "image/png" }];
+		const result = await s.input(`a ${TOKEN}\nb ${TOKEN2} c ${TOKEN} d`, "rpc", { images });
+		expect(result).toEqual({
+			action: "transform",
+			text: `a ${WITHHELD("GitHub fine-grained token")}\nb ${WITHHELD("GitHub token")} c ${WITHHELD("GitHub fine-grained token")} d`,
+			images,
+		});
+		expect(JSON.stringify(result)).not.toContain("TESTSECRET_");
+		expect(JSON.stringify(result)).not.toContain(TOKEN2);
+		expect(surfaces(s)).not.toContain(TOKEN2);
+		expect(s.fake.calls()).toEqual([]);
+	});
+
+	it("text with no match passes untouched without a UI", async () => {
+		const s = setup({ ctx: { hasUI: false, mode: "rpc" } });
+		expect(await s.input("deploy the app to staging, please", "rpc")).toEqual({ action: "continue" });
+		expect(s.ui.notify).not.toHaveBeenCalled();
+	});
+
+	it("an extension input is still never touched without a UI", async () => {
+		const s = setup({ ctx: { hasUI: false, mode: "rpc" } });
+		expect(await s.input(`token ${TOKEN}`, "extension")).toEqual({ action: "continue" });
 	});
 });
 
