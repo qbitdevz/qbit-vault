@@ -57,8 +57,8 @@ updated separately, and on 2026-12-26 the extension 0.2.6 with binary 1.15.2 wit
 
 | ID | Title | Specs | Route | Risk | Commit |
 | --- | --- | --- | --- | --- | --- |
-| T1 | Go: cache, `update --check --json --cached`, doctor line, TUI uses cache, update installs the Pi extension | S2-S5, S7 | worker | 5 (installer runs a host program), 6 | |
-| T2 | Pi extension: footer + notify, `/vault update`, 0.2.8 | S6, S7 | worker | 2 (extension), 5 | |
+| T1 | Go: cache, `update --check --json --cached`, doctor line, TUI uses cache, update installs the Pi extension | S2-S5, S7 | worker | 5 (installer runs a host program), 6 | 793b8f6, b3eb74f |
+| T2 | Pi extension: footer + notify, `/vault update`, 0.2.8 | S6, S7 | worker | 2 (extension), 5 | efd8c60, 12b0b7d |
 | T3 | Threat model, changelog, docs review, release | S7 | inline | none | |
 
 ## Log
@@ -73,3 +73,9 @@ updated separately, and on 2026-12-26 the extension 0.2.6 with binary 1.15.2 wit
 - L3. 2026-12-26. T1 question: the dialog cannot name the new extension version before the confirm (only the new
   binary knows it, downloaded after the confirm). Decided: dialog without the version; `version --json` gains
   `pi_extension`; the update reads it from the new binary after the swap; no fallback to the old binary's version.
+- L4. 2026-12-26. T1 793b8f6 (cache, --cached, doctor, TUI) + b3eb74f (update installs the Pi extension; `version
+  --json` `pi_extension`). Accepted writer decisions: `update --check --json` without `--cached` keeps its old shape;
+  the restart sentence comes before the sync and extension lines (existing order); the cache is written only into an
+  existing home; a failed check keeps only `checked_at`; TUI `c` asks the API directly. T2 efd8c60 + 12b0b7d (footer +
+  one notify, `/vault update`, 0.2.8). Parent: ExtensionVersion 0.2.8, INSTALL/PRD/THREAT_MODEL tag lines, THREAT_MODEL
+  L57, CHANGELOG.
