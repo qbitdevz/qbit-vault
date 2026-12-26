@@ -16,8 +16,8 @@ import (
 // The cached release check (odd/tasks/update-notice.md S2). The answer of the
 // releases API is kept in <home>/update-check.json so that the TUI, doctor and
 // Gentle Shell spend one request a day, not one per use. The file holds the
-// time of the check, the tag of the latest release and the release notes URL:
-// no secret, no vault data. It is written atomically and owner-only, and only
+// time of the check, the tag of the latest release, the release notes URL and
+// whether the last attempt failed: no secret, no vault data. It is written atomically and owner-only, and only
 // into a home that exists (it never creates the vault home).
 const (
 	// CacheFile is the file name inside the vault home.
@@ -37,18 +37,23 @@ const (
 	clockSkew = time.Minute
 )
 
-// Entry is the content of the cache file. An entry with no Latest records a
-// failed check: only its time counts.
+// Entry is the content of the cache file. Failed marks an attempt that did not
+// get an answer (or has not got one yet): Latest and URL are then the release
+// found by an earlier check, if any, which keeps being reported. A file with
+// no Latest and no Failed (the format before Failed existed) also records a
+// failed check.
 type Entry struct {
 	CheckedAt time.Time
 	Latest    string
 	URL       string
+	Failed    bool
 }
 
 type entryJSON struct {
 	CheckedAt string `json:"checked_at"`
 	Latest    string `json:"latest,omitempty"`
 	URL       string `json:"url,omitempty"`
+	Failed    bool   `json:"failed,omitempty"`
 }
 
 // NewerThan reports whether the cached release is newer than current. A
@@ -104,7 +109,7 @@ func (c *Cache) Read() (Entry, bool) {
 	if raw.URL != "" && !plausibleURL(raw.URL) {
 		return Entry{}, false
 	}
-	return Entry{CheckedAt: at.UTC(), Latest: raw.Latest, URL: raw.URL}, true
+	return Entry{CheckedAt: at.UTC(), Latest: raw.Latest, URL: raw.URL, Failed: raw.Failed}, true
 }
 
 func plausibleURL(s string) bool {
@@ -121,10 +126,10 @@ func plausibleURL(s string) bool {
 }
 
 // Fresh reports whether e answers a check made at now: 24 hours for a release
-// that was found, 1 hour for a failed check.
+// that was found, 1 hour for a failed check (Failed, or no release known).
 func (e Entry) Fresh(now time.Time) bool {
 	ttl := CacheTTL
-	if e.Latest == "" {
+	if e.Failed || e.Latest == "" {
 		ttl = FailureTTL
 	}
 	return now.Sub(e.CheckedAt) < ttl
@@ -133,7 +138,7 @@ func (e Entry) Fresh(now time.Time) bool {
 // Put writes e atomically (temp file in the same directory, fsync, rename),
 // owner-only. The directory must exist.
 func (c *Cache) Put(e Entry) (err error) {
-	b, err := json.Marshal(entryJSON{CheckedAt: e.CheckedAt.UTC().Format(time.RFC3339), Latest: e.Latest, URL: e.URL})
+	b, err := json.Marshal(entryJSON{CheckedAt: e.CheckedAt.UTC().Format(time.RFC3339), Latest: e.Latest, URL: e.URL, Failed: e.Failed})
 	if err != nil {
 		return err
 	}
@@ -165,10 +170,11 @@ func (c *Cache) Put(e Entry) (err error) {
 
 // Get answers from the cache while it is fresh; otherwise it asks the
 // releases API once (CheckTimeout), remembers the answer, or the failure, and
-// returns it. A failed check returns an entry with no Latest: the release
-// found before is not kept, so a notice never outlives a check that could not
-// confirm it. A cache that cannot be written (no home yet, a read-only home)
-// makes no request at all and answers like a failed check: see Refresh.
+// returns it. A failed check returns the entry that was recorded before the
+// request: it keeps the release found earlier (Failed set), so a notice does
+// not vanish because one refresh could not be made. A cache that cannot be
+// written (no home yet, a read-only home) makes no request at all and answers
+// like a failed check: see Refresh.
 func (c *Cache) Get(ctx context.Context, cl *Client) Entry {
 	if e, ok := c.Read(); ok && e.Fresh(c.now()) {
 		return e
@@ -177,13 +183,18 @@ func (c *Cache) Get(ctx context.Context, cl *Client) Entry {
 }
 
 // Refresh asks the releases API now and remembers the answer. The attempt is
-// recorded first (checked_at, no release: the state of a failed check) and the
-// API is asked only if that write worked, so a cache that cannot be written
-// never turns into one request per use, nor loses the failure backoff. The
-// answer then replaces the record; if that second write fails the first one
-// stands and the next use asks again after the failure backoff.
+// recorded first (checked_at, Failed, and the release of the previous entry if
+// it had a usable one) and the API is asked only if that write worked, so a
+// cache that cannot be written never turns into one request per use, nor
+// loses the failure backoff, and a process that ends before the answer leaves
+// the earlier release visible with a one-hour backoff. The answer then
+// replaces the record without the mark; if that second write fails, or the
+// request fails, the first one stands.
 func (c *Cache) Refresh(ctx context.Context, cl *Client) Entry {
-	e := Entry{CheckedAt: c.now().UTC().Truncate(time.Second)}
+	e := Entry{CheckedAt: c.now().UTC().Truncate(time.Second), Failed: true}
+	if prev, ok := c.Read(); ok && prev.Latest != "" {
+		e.Latest, e.URL = prev.Latest, prev.URL
+	}
 	if c.Put(e) != nil {
 		return e
 	}
@@ -194,14 +205,14 @@ func (c *Cache) Refresh(ctx context.Context, cl *Client) Entry {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	if rel, err := cl.Latest(ctx); err == nil {
-		e.Latest, e.URL = rel.Tag, rel.URL
-		if !plausibleURL(e.URL) {
-			e.URL = ""
+		ok := Entry{CheckedAt: e.CheckedAt, Latest: rel.Tag, URL: rel.URL}
+		if !plausibleURL(ok.URL) {
+			ok.URL = ""
 		}
-		if c.Put(e) != nil {
-			// The answer could not be kept: still say it this once.
-			return e
-		}
+		// If the answer cannot be kept the failure record stands, but the
+		// answer is still said this once.
+		c.Put(ok)
+		return ok
 	}
 	return e
 }

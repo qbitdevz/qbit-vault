@@ -36,7 +36,8 @@ func (g *globals) cachedUpdate(ctx context.Context) selfupdate.Entry {
 
 // doctorUpdate is doctor's update line source: the cache, refreshed when
 // stale. Nothing is said with the check off, on a non-release build or when
-// the check failed.
+// the check failed and no release is known; a release found earlier is still
+// reported while a failed refresh backs off.
 func (g *globals) doctorUpdate(ctx context.Context) (doctor.UpdateInfo, bool) {
 	if !g.autoUpdateCheck() {
 		return doctor.UpdateInfo{}, false

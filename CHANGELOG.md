@@ -4,6 +4,10 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Fixed
+
+- A failed or interrupted check for a new release no longer hides one already found: `update-check.json` keeps `latest` and `url` and marks the attempt (`failed`), and `doctor`, the TUI and `update --check --cached` keep showing the notice during the one-hour backoff. The hosts e2e battery asserts its release-shaped binary reports `v0.0.1`, and a Windows-only test covers the extension install through `gentle-shell.cmd`.
+
 ## [1.17.0] - 2026-12-26
 
 A new release now finds you: `qbit-vault doctor`, the TUI and the Gentle Shell footer say when one exists (checked at most once a day), and `qbit-vault update` (or `/vault update` in Gentle Shell) brings the binary and its Pi extension to the same release after one confirmation.

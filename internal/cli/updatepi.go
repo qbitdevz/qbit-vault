@@ -98,6 +98,15 @@ func installPiExtension(ctx context.Context, target string, stderr io.Writer) pi
 		fmt.Fprintln(stderr, msgPiGeneric)
 		return piInstallBody{}
 	}
+	return runPiInstaller(ctx, version, stderr)
+}
+
+// runPiInstaller runs the install command for a validated extension version:
+// the host program found on PATH (`gentle-shell`, else `pi`; on Windows an npm
+// shim such as gentle-shell.cmd is found through PATHEXT). It is separate from
+// installPiExtension so a test can drive the installer with a given version,
+// without a new binary that answers `--json version`.
+func runPiInstaller(ctx context.Context, version string, stderr io.Writer) piInstallBody {
 	path, err := exec.LookPath("gentle-shell")
 	gentle := err == nil
 	if !gentle {
