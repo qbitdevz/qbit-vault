@@ -42,6 +42,16 @@ const (
 	apiTimeout          = 20 * time.Second
 	downloadTimeout     = 10 * time.Minute
 	maxRedirects        = 5
+	// maxResetWait is the longest "try again in N minutes" that is believed: the
+	// API's window is an hour, so a reset beyond a day is not a reset.
+	maxResetWait = 24 * time.Hour
+
+	// DefaultWeb is the web side of the repository's releases, which finds and
+	// serves a release without the API (S9.1 of odd/tasks/update-notice.md).
+	DefaultWeb = "https://github.com"
+	// webReleases is the path of the releases of qbitdevz/qbit-vault under the web
+	// base. Nothing else is ever asked of the web side.
+	webReleases = "/qbitdevz/qbit-vault/releases"
 )
 
 // Release is the release the lookup picked.
@@ -49,14 +59,35 @@ type Release struct {
 	Tag    string
 	URL    string            // release notes page
 	Assets map[string]string // asset name -> download URL
+	// assetBase is set for a release found through the web side: the assets are
+	// then <assetBase>/<name>, built from the tag, not listed by the API.
+	assetBase string
+}
+
+// assetURL is the download URL of an asset: the one the API listed, else the
+// one built from the tag when the release was found without the API.
+func (r Release) assetURL(name string) (string, bool) {
+	if u, ok := r.Assets[name]; ok {
+		return u, true
+	}
+	if r.assetBase != "" {
+		return r.assetBase + "/" + name, true
+	}
+	return "", false
 }
 
 // Client talks to the releases API and the asset hosts, over HTTPS only (plain
 // HTTP only for a loopback host, for tests).
 type Client struct {
-	HTTP         *http.Client
-	UserAgent    string
-	API          string
+	HTTP      *http.Client
+	UserAgent string
+	API       string
+	// Web is the web base used when the API answers 403 or 429, "https://github.com"
+	// for the real repository. Empty means no fallback: nothing but the API is
+	// asked. It follows the same rules as API: https, or http to a loopback host.
+	Web string
+	// Now is time.Now when nil; tests set it.
+	Now          func() time.Time
 	MaxArchive   int64
 	MaxChecksums int64
 	// Key verifies checksums.txt.minisig. Nil means the release key pinned in
@@ -240,9 +271,63 @@ var errTooLarge = errors.New("response is larger than allowed")
 
 // statusError is a non-200 answer; a 404 is told apart from the other
 // failures (a release without a signature file vs a download that failed).
-type statusError int
+// Header is what the server said, kept for the rate-limit headers.
+type statusError struct {
+	Code   int
+	Header http.Header
+}
 
-func (e statusError) Error() string { return fmt.Sprintf("server answered %d", int(e)) }
+func (e statusError) Error() string { return fmt.Sprintf("server answered %d", e.Code) }
+
+func (e statusError) is(code int) bool { return e.Code == code }
+
+// limited reports whether the answer says the rate limit was reached: a 429,
+// or a 403 with no request left.
+func (e statusError) limited() bool {
+	return e.Code == http.StatusTooManyRequests ||
+		(e.Code == http.StatusForbidden && strings.TrimSpace(e.Header.Get("X-RateLimit-Remaining")) == "0")
+}
+
+// ErrRateLimited matches (errors.Is) the error of a lookup that failed because
+// the releases API said its limit was reached and the web side did not work.
+var ErrRateLimited = errors.New("rate limited")
+
+// rateLimitError is S9.2: the plain sentence instead of "server answered 403".
+type rateLimitError struct{ minutes int }
+
+func (e rateLimitError) Error() string {
+	const s = "GitHub's release API limit for this network is used up; try again"
+	switch {
+	case e.minutes <= 0:
+		return s + " later"
+	case e.minutes == 1:
+		return s + " in 1 minute"
+	}
+	return s + " in " + strconv.Itoa(e.minutes) + " minutes"
+}
+
+func (rateLimitError) Is(target error) bool { return target == ErrRateLimited }
+
+func (c *Client) now() time.Time {
+	if c.Now != nil {
+		return c.Now()
+	}
+	return time.Now()
+}
+
+// rateLimit builds the S9.2 error from the headers of the answer: the minutes
+// come from X-RateLimit-Reset (unix seconds) when it is in the future.
+func (c *Client) rateLimit(e statusError) error {
+	reset, err := strconv.ParseInt(strings.TrimSpace(e.Header.Get("X-RateLimit-Reset")), 10, 64)
+	if err != nil || reset <= 0 || reset > c.now().Add(maxResetWait).Unix() {
+		return rateLimitError{}
+	}
+	wait := time.Unix(reset, 0).Sub(c.now())
+	if wait <= 0 {
+		return rateLimitError{}
+	}
+	return rateLimitError{minutes: int((wait + time.Minute - 1) / time.Minute)}
+}
 
 func (c *Client) get(ctx context.Context, raw string, limit int64, accept string) ([]byte, error) {
 	u, err := url.Parse(raw)
@@ -270,7 +355,7 @@ func (c *Client) get(ctx context.Context, raw string, limit int64, accept string
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, statusError(resp.StatusCode)
+		return nil, statusError{Code: resp.StatusCode, Header: resp.Header.Clone()}
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
@@ -285,11 +370,29 @@ func (c *Client) get(ctx context.Context, raw string, limit int64, accept string
 // Latest picks the release the installers would: the API answers either one
 // release (/releases/latest) or a list, from which the newest published
 // non-draft, non-prerelease is taken. A prerelease is never chosen.
+//
+// When the API answers 403 or 429 (its limit for this network is used up) and
+// a web base is set, the latest release is found without the API: see
+// latestWeb. If that does not work either, and the API said its limit was
+// reached, the error says so in plain words (S9.2 of odd/tasks/update-notice.md).
 func (c *Client) Latest(ctx context.Context) (Release, error) {
-	ctx, cancel := context.WithTimeout(ctx, apiTimeout)
-	defer cancel()
-	body, err := c.get(ctx, c.API, maxAPIBody, "application/vnd.github+json")
+	body, err := func() ([]byte, error) {
+		ctx, cancel := context.WithTimeout(ctx, apiTimeout)
+		defer cancel()
+		return c.get(ctx, c.API, maxAPIBody, "application/vnd.github+json")
+	}()
 	if err != nil {
+		var se statusError
+		if errors.As(err, &se) && (se.is(http.StatusForbidden) || se.is(http.StatusTooManyRequests)) {
+			if c.Web != "" {
+				if rel, werr := c.latestWeb(ctx); werr == nil {
+					return rel, nil
+				}
+			}
+			if se.limited() {
+				err = c.rateLimit(se)
+			}
+		}
 		return Release{}, fmt.Errorf("could not query the releases: %w", err)
 	}
 	var list []apiRelease
@@ -323,6 +426,57 @@ func (c *Client) Latest(ctx context.Context) (Release, error) {
 		return Release{}, errors.New("no release found")
 	}
 	return best.release(), nil
+}
+
+// latestWeb finds the latest release without the API: it asks
+// <Web>/qbitdevz/qbit-vault/releases/latest and does not follow the redirect.
+// The answer must be a 3xx whose Location is exactly
+// <Web>/qbitdevz/qbit-vault/releases/tag/<tag> with a release tag (IsRelease);
+// anything else, however it looks, is a failure. The assets are then
+// <Web>/qbitdevz/qbit-vault/releases/download/<tag>/<asset>, verified like any
+// other (SHA-256 of checksums.txt and its Minisign signature).
+func (c *Client) latestWeb(ctx context.Context) (Release, error) {
+	base := strings.TrimRight(c.Web, "/")
+	latest := base + webReleases + "/latest"
+	u, err := url.Parse(latest)
+	if err != nil || allowedURL(u) != nil {
+		return Release{}, errors.New("the web base is not allowed")
+	}
+	ctx, cancel := context.WithTimeout(ctx, apiTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, latest, nil)
+	if err != nil {
+		return Release{}, errors.New("invalid URL")
+	}
+	req.Header.Set("User-Agent", c.UserAgent)
+	// A client used only for this request: it never follows the redirect, so
+	// the page the Location names is not fetched, only compared.
+	hc := &http.Client{
+		Transport: c.HTTP.Transport,
+		Timeout:   c.HTTP.Timeout,
+		Jar:       c.HTTP.Jar,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	resp, err := hc.Do(req)
+	if err != nil {
+		return Release{}, errors.New("request failed")
+	}
+	resp.Body.Close()
+	if resp.StatusCode < 300 || resp.StatusCode > 399 {
+		return Release{}, statusError{Code: resp.StatusCode}
+	}
+	locs := resp.Header.Values("Location")
+	prefix := base + webReleases + "/tag/"
+	if len(locs) != 1 || !strings.HasPrefix(locs[0], prefix) {
+		return Release{}, errors.New("the redirect does not name a release")
+	}
+	tag := strings.TrimPrefix(locs[0], prefix)
+	if !IsRelease(tag) {
+		return Release{}, errors.New("the redirect does not name a release")
+	}
+	return Release{Tag: tag, URL: locs[0], Assets: map[string]string{}, assetBase: base + webReleases + "/download/" + tag}, nil
 }
 
 // ErrNotSigned matches (errors.Is) the Download error of a release whose
@@ -359,13 +513,14 @@ func (c *Client) verifySignature(ctx context.Context, rel Release, sums []byte) 
 			return notSigned(rel.Tag)
 		}
 	}
-	sigURL, ok := rel.Assets["checksums.txt.minisig"]
+	sigURL, ok := rel.assetURL("checksums.txt.minisig")
 	if !ok {
 		return notSigned(rel.Tag)
 	}
 	sig, err := c.get(ctx, sigURL, maxSignature, "")
 	if err != nil {
-		if se, ok := err.(statusError); ok && se == http.StatusNotFound {
+		var se statusError
+		if errors.As(err, &se) && se.is(http.StatusNotFound) {
 			return notSigned(rel.Tag)
 		}
 		if errors.Is(err, errTooLarge) {
@@ -384,11 +539,11 @@ func (c *Client) verifySignature(ctx context.Context, rel Release, sums []byte) 
 // nothing is left behind.
 func (c *Client) Download(ctx context.Context, rel Release, goos, goarch, dir string) (string, error) {
 	archive := ArchiveName(goos, goarch)
-	archiveURL, ok := rel.Assets[archive]
+	archiveURL, ok := rel.assetURL(archive)
 	if !ok {
 		return "", fmt.Errorf("release %s has no %s", rel.Tag, archive)
 	}
-	sumsURL, ok := rel.Assets["checksums.txt"]
+	sumsURL, ok := rel.assetURL("checksums.txt")
 	if !ok {
 		return "", fmt.Errorf("release %s has no checksums.txt", rel.Tag)
 	}

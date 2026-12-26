@@ -37,6 +37,7 @@ type updWorld struct {
 	hits      atomic.Int32 // asset downloads
 	apiHits   atomic.Int32 // requests to the releases API
 	apiStatus atomic.Int32 // when set, the releases API answers with this status
+	apiHeader http.Header  // sent with that status (rate-limit headers)
 	latest    string
 	assets    map[string][]byte
 	checksums string
@@ -63,6 +64,9 @@ func newUpdWorld(t *testing.T, current, latest string) *updWorld {
 	mux.HandleFunc("/api", func(rw http.ResponseWriter, r *http.Request) {
 		w.apiHits.Add(1)
 		if st := w.apiStatus.Load(); st != 0 {
+			for k, v := range w.apiHeader {
+				rw.Header()[k] = v
+			}
 			http.Error(rw, "no", int(st))
 			return
 		}
