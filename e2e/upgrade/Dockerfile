@@ -62,6 +62,7 @@ WORKDIR /home/qbv/work
 # the controlling terminal, which ptyrun provides.
 ENV HOME=/home/qbv/fresh \
     XDG_RUNTIME_DIR=/dev/shm/qbv-run \
+    QBIT_VAULT_NO_UPDATE_CHECK=1 \
     QBIT_VAULT_LOCALE=en \
     NO_COLOR=1
 ENTRYPOINT ["/usr/local/bin/upgrade-scenario"]

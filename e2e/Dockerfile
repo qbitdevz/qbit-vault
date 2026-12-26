@@ -12,6 +12,7 @@ RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY . .
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 go build -trimpath -tags e2eprompt -o /out/qbit-vault ./cmd/qbit-vault && \
+    CGO_ENABLED=0 go build -trimpath -tags e2eprompt -ldflags "-X github.com/qbitdevz/qbit-vault/internal/cli.Version=v0.0.1" -o /out/qbit-vault-release-shaped ./cmd/qbit-vault && \
     CGO_ENABLED=0 go build -trimpath -o /out/proxy ./e2e/proxy && \
     CGO_ENABLED=0 go build -trimpath -o /out/leakscan ./e2e/leakscan &&     CGO_ENABLED=0 go build -trimpath -o /out/mcpclient ./e2e/mcpclient
 
@@ -26,6 +27,7 @@ COPY --from=build /out/qbit-vault /out/leakscan /usr/local/bin/
 USER qbv
 WORKDIR /home/qbv
 ENV QBIT_VAULT_HOME=/home/qbv/vault \
+    QBIT_VAULT_NO_UPDATE_CHECK=1 \
     QBIT_VAULT_PROMPT=scripted \
     QBIT_VAULT_LOCALE=en \
     QBIT_VAULT_SCRIPTED_PASSPHRASE_FILE=/home/qbv/passphrase \
@@ -39,13 +41,18 @@ CMD ["sleep", "infinity"]
 # binary is installed: the scenario only creates their config directories.
 FROM alpine:3.21 AS hosts
 RUN apk add --no-cache bash jq python3 coreutils && adduser -D -u 1000 qbv
-COPY --from=build /out/qbit-vault /out/leakscan /out/mcpclient /usr/local/bin/
+# The hosts binary carries a release-shaped version (v0.0.1): the automatic
+# update check never runs in a "dev" build, and the scenario checks that doctor
+# records a failed check. The environment keeps the check off everywhere else.
+COPY --from=build /out/qbit-vault-release-shaped /usr/local/bin/qbit-vault
+COPY --from=build /out/leakscan /out/mcpclient /usr/local/bin/
 COPY --chmod=755 e2e/hosts/scenario.sh /usr/local/bin/hosts-scenario
 USER qbv
 WORKDIR /home/qbv
 ENV HOME=/home/qbv/fakehome \
     XDG_RUNTIME_DIR=/dev/shm/qbv-run \
     QBIT_VAULT_HOME=/home/qbv/vault \
+    QBIT_VAULT_NO_UPDATE_CHECK=1 \
     QBIT_VAULT_PROMPT=scripted \
     QBIT_VAULT_LOCALE=en \
     QBIT_VAULT_SCRIPTED_PASSPHRASE_FILE=/home/qbv/passphrase \

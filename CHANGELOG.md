@@ -4,6 +4,14 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Added
+
+- A new release is shown without you looking for it: the check is cached once a day in `<home>/update-check.json` (a failed check is not retried for an hour) and shown as an `update` line in `qbit-vault doctor` (a warning that does not make the report unhealthy), in the TUI header and, with the Gentle Shell extension 0.2.8, in its footer with one notice per session. `qbit-vault update --check --json --cached` prints it for tools. `QBIT_VAULT_NO_UPDATE_CHECK=1` turns every automatic check off.
+- `qbit-vault update` also installs the matching Pi extension when the Pi host is registered (named in the confirmation; a failure prints the exact command and does not fail the update; `QBIT_VAULT_NO_SYNC=1` skips it), so binary and extension stay on the same release. `qbit-vault version --json` gains `pi_extension`, and `update --json` reports the extension step in `pi_extension_install`; `/vault update` shows the exact install command when the extension could not be installed. The automatic check writes its attempt to `update-check.json` before it asks the releases API, and makes no request when that write fails.
+- Gentle Shell extension 0.2.8: `/vault update` runs `qbit-vault update` (its confirmation is the one click) and tells you to restart Gentle Shell; nothing is sent to the model.
+
+`init` and `sync` now suggest the Pi / Gentle Shell extension 0.2.8 (git tag `pi-v0.2.8`, pushed at release).
+
 ## [1.16.1] - 2026-12-26
 
 The Pi / Gentle Shell extension is fixed in three places: a directory such as a JDK home is no longer taken for a secret, a subagent prompt is never dropped silently (the value is withheld and the message goes on), and the extension keeps working with a qbit-vault binary older than v1.16.0. Thanks to @MiguezPablo for the report and the fix (#154, #155).

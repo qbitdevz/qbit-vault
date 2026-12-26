@@ -153,6 +153,24 @@ for chk in host.claude-code.mcp host.claude-code.hooks host.claude-code.deny hos
   if grep -qE "^ok +$chk " <<<"$OUT"; then pass "doctor: $chk ok"; else fail "doctor: $chk ok" "$(snippet "$OUT")"; fi
 done
 
+# The automatic update check (odd/tasks/update-notice.md S2, S4): the image sets
+# QBIT_VAULT_NO_UPDATE_CHECK=1 so no battery reaches the real releases API. For
+# this one command the opt-out is off and the API is a closed local port: doctor
+# exits as before, says nothing about an update, and records the failed check
+# (only checked_at, owner-only); a second doctor within the hour leaves it as is.
+UC=$VAULT/update-check.json
+rm -f "$UC"
+run env -u QBIT_VAULT_NO_UPDATE_CHECK QBIT_VAULT_RELEASES_API=http://127.0.0.1:9/ qbit-vault doctor
+expect_rc "doctor with an unreachable releases API exits 0 as before" 0
+expect_no_out "doctor with an unreachable releases API prints no update line" "update available"
+jqt "update-check.json: the failed check holds only checked_at" "$UC" 'keys == ["checked_at"]'
+expect_eq "update-check.json: owner-only (mode 600)" "$(stat -c %a "$UC")" "600"
+CHECKED_AT=$(jq -r .checked_at "$UC")
+run env -u QBIT_VAULT_NO_UPDATE_CHECK QBIT_VAULT_RELEASES_API=http://127.0.0.1:9/ qbit-vault doctor
+expect_rc "a second doctor within the hour exits 0" 0
+expect_eq "a second doctor within the hour keeps checked_at" "$(jq -r .checked_at "$UC")" "$CHECKED_AT"
+rm -f "$UC"
+
 # ---- step 3: idempotence ----
 
 step "3. second init and sync change nothing"
