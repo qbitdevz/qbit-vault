@@ -68,7 +68,7 @@ updated separately, and on 2026-12-26 the extension 0.2.6 with binary 1.15.2 wit
 | T1 | Go: cache, `update --check --json --cached`, doctor line, TUI uses cache, update installs the Pi extension | S2-S5, S7 | worker | 5 (installer runs a host program), 6 | 793b8f6, b3eb74f |
 | T2 | Pi extension: footer + notify, `/vault update`, 0.2.8 | S6, S7 | worker | 2 (extension), 5 | efd8c60, 12b0b7d |
 | T1b | Review and verifier fixes: installer race, WaitDelay, cache write first, CheckUpdateNow tests, sync hint, `pi_extension_install` + Pi warning | S2, S5, S6 | worker | 5, 4 | b76190b, 24fa1d7 |
-| T5 | Follow-ups: e2e version assert, failed refresh keeps the release, Windows .cmd installer test | S8 | worker | 6 | |
+| T5 | Follow-ups: e2e version assert, failed refresh keeps the release, Windows .cmd installer test | S8 | worker | 6 | 71abb5b, 3e74638, 07c0382 |
 | T3 | Threat model, changelog, docs review, release | S7 | inline | none | |
 
 ## Log
@@ -103,3 +103,8 @@ updated separately, and on 2026-12-26 the extension 0.2.6 with binary 1.15.2 wit
 - L7. 2026-12-26. Released v1.17.0 (#166-#170) and pi-v0.2.8, artifact verified; the user updated (binary v1.17.0,
   extension 0.2.8, doctor healthy, update-check.json 600 with checked_at/latest/url). User: "vamos con las 3 mejoras
   chicas asi ya cerramos completo" → S8, T5 on branch fix/update-notice-followups.
+- L8. 2026-12-26. T5: S8.1 71abb5b (hosts battery 170/0 with the v0.0.1 assertion), S8.2 3e74638 (RED: 5 selfupdate +
+  5 cli tests; `failed` mark, the previous release kept during the 1 h backoff, old format read as before), S8.3 07c0382
+  (`runPiInstaller` seam; Windows-only `gentle-shell.cmd` tests, run only in CI). Native reviews approved; WARNING
+  R3-refresh-failure-contract refuted: the TUI `c` path (CheckUpdateNow) calls Latest directly, not Refresh, and its
+  `could not re-check` text is tested (internal/tui/update_test.go:174).
