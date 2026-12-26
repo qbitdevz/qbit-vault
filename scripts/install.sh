@@ -6,6 +6,8 @@
 # Environment:
 #   QBIT_VAULT_VERSION      tag to install (default: the newest release, pre-releases included)
 #   QBIT_VAULT_RELEASES_API release list to pick the newest from (default: the GitHub releases API)
+#   QBIT_VAULT_RELEASES_WEB web base used to find the latest release when that API answers 403 or 429, its
+#                           rate limit (default: https://github.com, none when only the API is overridden)
 #   QBIT_VAULT_INSTALL_DIR  target directory (default: where qbit-vault already is, else $HOME/.local/bin)
 #   QBIT_VAULT_RELEASE_URL  base download URL (default: the GitHub releases of qbitdevz/qbit-vault)
 #   QBIT_VAULT_NO_SYNC      set to 1 to skip `qbit-vault sync` after an upgrade
@@ -24,6 +26,13 @@ RELEASE_URL="${QBIT_VAULT_RELEASE_URL:-https://github.com/$REPO/releases/downloa
 INSTALL_DIR="${QBIT_VAULT_INSTALL_DIR:-}"
 VERSION="${QBIT_VAULT_VERSION:-}"
 VAULT_HOME="${QBIT_VAULT_HOME:-$HOME/.qbit-vault}"
+# The web base of the fallback for a rate-limited API (S10 of
+# odd/tasks/update-notice.md): QBIT_VAULT_RELEASES_WEB, else github.com, except
+# when only the API is overridden (a mirror or a test server: the real GitHub
+# is not the place to look then).
+WEB="${QBIT_VAULT_RELEASES_WEB:-}"
+if [ -z "$WEB" ] && [ -z "${QBIT_VAULT_RELEASES_API:-}" ]; then WEB="https://github.com"; fi
+while [ "${WEB%/}" != "$WEB" ]; do WEB="${WEB%/}"; done
 
 # The release public key (key id BAC5F0F9E8487D3C; the second line of
 # defaults/release-key.pub, which a test keeps equal to this) and the first
@@ -80,6 +89,98 @@ fetch_sig() {
 	die "curl or wget is required"
 }
 
+# loopback_http URL: true for a plain http:// URL that names this machine (a
+# test server), with no user info. Every other URL must be https (or file for
+# the release list).
+loopback_http() {
+	case "$1" in
+		http://127.0.0.1 | http://127.0.0.1[:/]* | http://localhost | http://localhost[:/]* | 'http://[::1]' | 'http://[::1]'[:/]*) ;;
+		*) return 1 ;;
+	esac
+	_auth="${1#http://}"
+	_auth="${_auth%%/*}"
+	case "$_auth" in *@*) return 1 ;; esac
+	return 0
+}
+
+# wget_url_ok URL [file]: the scheme rule curl gets from --proto, for wget,
+# which has no such option: https, a loopback http:// (loopback_http), and
+# file:// only when a second argument is given.
+wget_url_ok() {
+	case "$1" in
+		https://*) return 0 ;;
+		file://*) [ -n "${2:-}" ] && return 0 ;;
+	esac
+	loopback_http "$1" && return 0
+	echo "qbit-vault install: refusing $1: only https:// (or http:// on this machine) is used" >&2
+	return 1
+}
+
+# fetch_api URL FILE: the download of the release list. Returns 0 when it
+# arrived, 1 otherwise, with the HTTP status in API_CODE when the server
+# answered one. curl is told not to wait on a Retry-After longer than a few
+# seconds: GitHub sends one with its rate limit.
+API_CODE=""
+fetch_api() {
+	API_CODE=""
+	if command -v curl >/dev/null 2>&1; then
+		_proto='=https,file'
+		if loopback_http "$1"; then _proto='=https,file,http'; fi
+		_code="$(curl -sSL --proto "$_proto" --retry 2 --retry-max-time 10 -o "$2" -w '%{http_code}' "$1")" && _rc=0 || _rc=$?
+		if [ "$_rc" -eq 0 ]; then
+			case "$_code" in
+				2[0-9][0-9] | 000) return 0 ;;
+				[0-9][0-9][0-9]) API_CODE="$_code" ;;
+			esac
+		fi
+		rm -f "$2"
+		return 1
+	elif command -v wget >/dev/null 2>&1; then
+		wget_url_ok "$1" file || return 1
+		_log="$(wget -S -q -O "$2" "$1" 2>&1)" && return 0
+		rm -f "$2"
+		API_CODE="$(printf '%s
+' "$_log" | awk '/^ *HTTP\//{ c = $2 } END { print c }')"
+		case "$API_CODE" in [0-9][0-9][0-9]) ;; *) API_CODE="" ;; esac
+		return 1
+	fi
+	die "curl or wget is required"
+}
+
+# latest_via_web: S10. The API said its rate limit is used up, so ask
+# $WEB/$REPO/releases/latest, WITHOUT following its redirect, and take the tag
+# from the Location, which must be exactly $WEB/$REPO/releases/tag/vX.Y.Z (a
+# stable tag): one Location, a 3xx answer, no other host, repository, scheme,
+# path, query, fragment or pre-release. Sets VERSION and returns 0, or returns 1.
+# The download and its SHA-256 and Minisign checks are the usual ones.
+latest_via_web() {
+	[ -n "$WEB" ] || return 1
+	_url="$WEB/$REPO/releases/latest"
+	_hdr="$tmp/latest.headers"
+	if command -v curl >/dev/null 2>&1; then
+		_proto='=https'
+		if loopback_http "$_url"; then _proto='=https,http'; fi
+		curl -sS --proto "$_proto" --max-redirs 0 --max-time 30 -o /dev/null -D "$_hdr" "$_url" >/dev/null 2>&1 || true
+	elif command -v wget >/dev/null 2>&1; then
+		wget_url_ok "$_url" || return 1
+		wget -S -q --max-redirect=0 -O /dev/null "$_url" >"$_hdr" 2>&1 || true
+	else
+		return 1
+	fi
+	[ -s "$_hdr" ] || return 1
+	_res="$(awk '
+		{ sub(/\r$/, "") }
+		/^[ \t]*HTTP\// { st = $2; n = 0; loc = ""; next }
+		tolower($0) ~ /^[ \t]*location[ \t]*:/ { n++; v = $0; sub(/^[^:]*:[ \t]*/, "", v); sub(/[ \t]+$/, "", v); loc = v }
+		END { if (st ~ /^3[0-9][0-9]$/ && n == 1) print "ok " loc; else print "no" }' "$_hdr")"
+	case "$_res" in "ok "*) _loc="${_res#ok }" ;; *) return 1 ;; esac
+	_prefix="$WEB/$REPO/releases/tag/"
+	case "$_loc" in "$_prefix"?*) _tag="${_loc#"$_prefix"}" ;; *) return 1 ;; esac
+	printf '%s\n' "$_tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || return 1
+	VERSION="$_tag"
+	return 0
+}
+
 sha256() {
 	if command -v sha256sum >/dev/null 2>&1; then
 		sha256sum "$1" | cut -d' ' -f1
@@ -133,10 +234,22 @@ if [ -z "$VERSION" ]; then
 	# releases/latest skips pre-releases, so list releases of any kind. The API
 	# orders them by tag text (v0.1.0-beta.10 after v0.1.0-beta.9), so take the
 	# newest publish date; a draft has none.
-	fetch "${QBIT_VAULT_RELEASES_API:-https://api.github.com/repos/$REPO/releases?per_page=100}" "$tmp/releases.json" ||
-		die "could not query the releases of $REPO"
+	if ! fetch_api "${QBIT_VAULT_RELEASES_API:-https://api.github.com/repos/$REPO/releases?per_page=100}" "$tmp/releases.json"; then
+		case "$API_CODE" in
+			403 | 429)
+				# The API's rate limit (60 requests an hour per address, shared by
+				# a WSL, an office or a CI runner): releases/latest on the web is not limited.
+				if latest_via_web; then
+					say "the GitHub releases API answered $API_CODE (its rate limit); the latest release is $VERSION"
+				else
+					die "GitHub's release API limit for this network is probably used up (it answered $API_CODE) and the latest release could not be found without it; set QBIT_VAULT_VERSION=vX.Y.Z (a tag from https://github.com/$REPO/releases) and run the installer again, or try again later"
+				fi
+				;;
+			*) die "could not query the releases of $REPO; set QBIT_VAULT_VERSION=vX.Y.Z (a tag from https://github.com/$REPO/releases) and run the installer again" ;;
+		esac
+	fi
 	# One field per line first, so minified JSON reads like the indented kind.
-	VERSION="$(tr ',{}[]' '\n\n\n\n\n' <"$tmp/releases.json" | awk '
+	[ -n "$VERSION" ] || VERSION="$(tr ',{}[]' '\n\n\n\n\n' <"$tmp/releases.json" | awk '
 		/"tag_name"[[:space:]]*:/ { t = $0; sub(/.*"tag_name"[[:space:]]*:[[:space:]]*"/, "", t); sub(/".*/, "", t) }
 		/"published_at"[[:space:]]*:[[:space:]]*"/ { p = $0; sub(/.*"published_at"[[:space:]]*:[[:space:]]*"/, "", p); sub(/".*/, "", p); if (p > best) { best = p; tag = t } }
 		END { print tag }')"

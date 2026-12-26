@@ -4,6 +4,10 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Fixed
+
+- The installers (`install.sh`, `install.ps1`) find the latest release without the GitHub API when it is rate-limited (403 or 429), through the `releases/latest` redirect (never followed; only this repository's stable tag page is accepted), with the same SHA-256 and Minisign checks; their errors now name `QBIT_VAULT_VERSION=vX.Y.Z` and say when the API limit is the likely cause. Under wget, a plain `http://` base is accepted only on this machine, as with curl and PowerShell.
+
 ## [1.17.2] - 2026-12-26
 
 `qbit-vault update` works on a network that used up GitHub's releases API limit, such as a shared IP or WSL.

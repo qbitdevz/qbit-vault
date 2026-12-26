@@ -161,6 +161,7 @@ function Invoke-MsInstall($release, $dest, $ver, $withStub = $true) {
 }
 
 $realArch = $env:PROCESSOR_ARCHITECTURE
+$ghProc = $null
 try {
     New-Release (Join-Path $work 'good')
 
@@ -301,6 +302,189 @@ try {
     Check 'API failure names the way out' (($r.Out -replace '[\s|]+', ' ') -match [regex]::Escape('could not reach the GitHub API (rate limit or network); set QBIT_VAULT_VERSION=vX.Y.Z and try again'))
     Check 'API failure installs nothing' (-not (Test-Path -LiteralPath (Join-Path $work 'dest14')))
 
+    # 14b. S10 of odd/tasks/update-notice.md: when the releases API answers 403
+    # or 429 (its rate limit), the installer finds the latest release through the
+    # redirect of <web>/qbitdevz/qbit-vault/releases/latest, which it does not
+    # follow, and goes on with the same download and verification. A fake
+    # server built here (Go) plays GitHub: /api/<status> is the API,
+    # /m/<mode>/... is the web (the redirect depends on <mode>); it logs every
+    # path it is asked for. This script runs under PowerShell 7 and under
+    # Windows PowerShell 5.1 (CI runs both), which report a refused redirect
+    # differently.
+    $ghSrc = Join-Path $work 'ghsrv'
+    New-Item -ItemType Directory -Path $ghSrc | Out-Null
+    Set-Content -LiteralPath (Join-Path $ghSrc 'go.mod') -Value 'module fakegithub'
+    Set-Content -LiteralPath (Join-Path $ghSrc 'main.go') -Value @'
+package main
+
+import (
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+)
+
+const tag = "/qbitdevz/qbit-vault/releases/tag/"
+const list = `[{"tag_name":"v0.0.0-test","draft":false,"published_at":"2026-11-06T17:00:26Z"}]`
+
+// locations is the redirect of every mode of /m/<mode>/qbitdevz/qbit-vault/releases/latest.
+func locations(host, mode string) (int, []string) {
+	base := "http://" + host + "/m/" + mode
+	good := base + tag + "v1.2.3"
+	switch mode {
+	case "good":
+		return 302, []string{good}
+	case "other-repo":
+		return 302, []string{base + "/evil/repo/releases/tag/v1.2.3"}
+	case "other-host":
+		return 302, []string{"http://evil.example/m/other-host" + tag + "v1.2.3"}
+	case "other-scheme":
+		return 302, []string{"https://" + host + "/m/other-scheme" + tag + "v1.2.3"}
+	case "extra-path":
+		return 302, []string{good + "/assets"}
+	case "trailing-slash":
+		return 302, []string{good + "/"}
+	case "query":
+		return 302, []string{good + "?x=1"}
+	case "fragment":
+		return 302, []string{good + "#x"}
+	case "prerelease":
+		return 302, []string{good + "-beta.1"}
+	case "no-v":
+		return 302, []string{base + tag + "1.2.3"}
+	case "two-parts":
+		return 302, []string{base + tag + "v1.2"}
+	case "word":
+		return 302, []string{base + tag + "latest"}
+	case "relative":
+		return 302, []string{tag + "v1.2.3"}
+	case "missing":
+		return 302, nil
+	case "multiple":
+		return 302, []string{good, good}
+	case "ok200":
+		return 200, []string{good}
+	}
+	return 404, nil
+}
+
+func main() {
+	portFile, logFile := os.Args[1], os.Args[2]
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if f, err := os.OpenFile(logFile, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
+			fmt.Fprintln(f, r.URL.RequestURI())
+			f.Close()
+		}
+		parts := strings.Split(r.URL.Path, "/")
+		switch {
+		case len(parts) >= 3 && parts[1] == "api":
+			code, _ := strconv.Atoi(parts[2])
+			if code == 200 {
+				w.Header().Set("Content-Type", "application/json")
+				fmt.Fprint(w, list)
+				return
+			}
+			if code == 403 || code == 429 {
+				w.Header().Set("Retry-After", "3600")
+			}
+			w.WriteHeader(code)
+		case len(parts) >= 3 && parts[1] == "m" && strings.HasSuffix(r.URL.Path, "/releases/latest"):
+			code, locs := locations(r.Host, parts[2])
+			for _, l := range locs {
+				w.Header().Add("Location", l)
+			}
+			w.WriteHeader(code)
+		default:
+			fmt.Fprint(w, "a web page")
+		}
+	})
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		os.Exit(1)
+	}
+	os.WriteFile(portFile, []byte(strconv.Itoa(ln.Addr().(*net.TCPAddr).Port)), 0o600)
+	http.Serve(ln, h)
+}
+'@
+    Push-Location $ghSrc
+    try { go build -o (Join-Path $work 'fakegithub.exe') . } finally { Pop-Location }
+    if ($LASTEXITCODE -ne 0) { throw 'could not build the fake GitHub server' }
+    $ghPort = Join-Path $work 'gh.port'
+    $ghLog = Join-Path $work 'gh.log'
+    Set-Content -LiteralPath $ghLog -Value $null
+    $ghProc = Start-Process -FilePath (Join-Path $work 'fakegithub.exe') -ArgumentList @("`"$ghPort`"", "`"$ghLog`"") -PassThru -NoNewWindow
+    for ($i = 0; $i -lt 40 -and -not ((Test-Path -LiteralPath $ghPort) -and (Get-Item -LiteralPath $ghPort).Length -gt 0); $i++) { Start-Sleep -Milliseconds 250 }
+    $srv = 'http://127.0.0.1:' + (Get-Content -Raw -LiteralPath $ghPort).Trim()
+    New-Release (Join-Path $work 'web') 'v1.2.3'
+    New-Release (Join-Path $work 'web') 'v0.0.0-test'
+    $limit = "GitHub's release API limit for this network is probably used up"
+    $wayOut = 'QBIT_VAULT_VERSION=vX.Y.Z'
+    $webRuns = 0
+
+    # Invoke-WebInstall MODE API_STATUS: no QBIT_VAULT_VERSION; the web base is
+    # <server>/m/MODE, or not set when MODE is empty. Returns Code, Out, Dest
+    # and Log (the paths the server was asked for).
+    function Invoke-WebInstall($mode, $status) {
+        $script:webRuns++
+        $dest = Join-Path $work ('dest-web-' + $script:webRuns)
+        Set-Content -LiteralPath $ghLog -Value $null
+        $env:QBIT_VAULT_RELEASES_API = "$srv/api/$status"
+        if ($mode) { $env:QBIT_VAULT_RELEASES_WEB = "$srv/m/$mode" } else { Remove-Item Env:QBIT_VAULT_RELEASES_WEB -ErrorAction SilentlyContinue }
+        try {
+            $r = Invoke-Install 'AMD64' (Join-Path $work 'web') $dest $null $null ''
+        } finally {
+            Remove-Item Env:QBIT_VAULT_RELEASES_API, Env:QBIT_VAULT_RELEASES_WEB -ErrorAction SilentlyContinue
+        }
+        $r.Dest = $dest
+        $r.Log = "$(Get-Content -Raw -LiteralPath $ghLog -ErrorAction SilentlyContinue)"
+        return $r
+    }
+    function Get-FlatOut($r) { $r.Out -replace '[\s|]+', ' ' }
+    function Get-InstalledVersion($dest) {
+        $f = Join-Path $dest 'qbit-vault.exe'
+        if (Test-Path -LiteralPath $f) { ((& $f version | Out-String).Trim() -split '\s+')[1] } else { '' }
+    }
+    function Get-Asked($r, $pattern) { ([regex]::Matches($r.Log, $pattern)).Count }
+
+    foreach ($status in 403, 429) {
+        $r = Invoke-WebInstall 'good' $status
+        Check "API ${status}: the latest release is found through the redirect and installs" ($r.Code -eq 0 -and (Test-Path -LiteralPath (Join-Path $r.Dest 'qbit-vault.exe')))
+        Check "API ${status}: the installed version is the tag of the redirect" ((Get-InstalledVersion $r.Dest) -eq 'v1.2.3')
+        Check "API ${status}: the output names the tag" ($r.Out -match [regex]::Escape('installing qbit-vault v1.2.3 (windows/amd64)'))
+        Check "API ${status}: the redirect page is asked, never followed" ((Get-Asked $r '/releases/tag/') -eq 0 -and (Get-Asked $r '/releases/latest') -eq 1)
+        Check "API ${status}: the API was asked once" ((Get-Asked $r "(?m)^/api/$status\r?$") -eq 1)
+    }
+
+    # Anything but exactly <web>/qbitdevz/qbit-vault/releases/tag/vX.Y.Z is refused, with no download.
+    foreach ($mode in 'other-repo', 'other-host', 'other-scheme', 'extra-path', 'trailing-slash', 'query', 'fragment', 'prerelease', 'no-v', 'two-parts', 'word', 'relative', 'missing', 'multiple', 'ok200', 'notfound') {
+        $r = Invoke-WebInstall $mode 403
+        Check "hostile redirect ($mode) installs nothing" ($r.Code -ne 0 -and -not (Test-Path -LiteralPath (Join-Path $r.Dest 'qbit-vault.exe')) -and $r.Out -notmatch 'installing qbit-vault')
+        Check "hostile redirect ($mode) says the API limit is the likely cause" ((Get-FlatOut $r) -match [regex]::Escape($limit))
+        Check "hostile redirect ($mode) names the workaround" ((Get-FlatOut $r) -match [regex]::Escape($wayOut))
+        Check "hostile redirect ($mode) is never followed" ((Get-Asked $r '/releases/tag/') -eq 0)
+    }
+
+    # Other API failures keep the old error: no fallback, nothing asked of the web.
+    foreach ($status in 404, 500) {
+        $r = Invoke-WebInstall 'good' $status
+        Check "API ${status}: no fallback, nothing installed" ($r.Code -ne 0 -and -not (Test-Path -LiteralPath (Join-Path $r.Dest 'qbit-vault.exe')))
+        Check "API ${status}: the web was not asked" ((Get-Asked $r '/releases/latest') -eq 0)
+        Check "API ${status}: the old error, with the workaround" ((Get-FlatOut $r) -match [regex]::Escape("could not reach the GitHub API (rate limit or network); set $wayOut and try again"))
+        Check "API ${status}: no claim about a rate limit" ((Get-FlatOut $r) -notmatch [regex]::Escape($limit))
+    }
+
+    # Only the API overridden: the real github.com is never the place to look.
+    $r = Invoke-WebInstall '' 403
+    Check 'API overridden alone: no fallback' ($r.Code -ne 0 -and -not (Test-Path -LiteralPath (Join-Path $r.Dest 'qbit-vault.exe')))
+    Check 'API overridden alone: the web was not asked' ((Get-Asked $r '/releases/latest') -eq 0)
+
+    # A healthy API never touches the web.
+    $r = Invoke-WebInstall 'good' 200
+    Check 'API 200: installs the newest release of the list' ($r.Code -eq 0 -and (Get-InstalledVersion $r.Dest) -eq 'v0.0.0-test')
+    Check 'API 200: the web was not asked' ((Get-Asked $r '/releases/latest') -eq 0)
+
     # 15. Minisign (S6): the stub stands in for the real tool.
     New-SignedRelease (Join-Path $work 's-valid') 'v1.4.0' 'STUB-VALID'
     $r = Invoke-MsInstall (Join-Path $work 's-valid') (Join-Path $work 'dest15a') 'v1.4.0'
@@ -363,9 +547,10 @@ try {
         Check "unreadable signature of $ver never runs minisign" ((Get-Item -LiteralPath $env:QBV_TEST_MINISIGN_LOG).Length -le 2)
     }
 } finally {
+    if ($ghProc) { Stop-Process -Id $ghProc.Id -Force -ErrorAction SilentlyContinue }
     $env:Path = $realPath
     $env:PROCESSOR_ARCHITECTURE = $realArch
-    'QBIT_VAULT_USER_PATH', 'QBIT_VAULT_VERSION', 'QBIT_VAULT_RELEASES_API', 'QBIT_VAULT_RELEASE_URL', 'QBIT_VAULT_INSTALL_DIR', 'QBIT_VAULT_NO_PATH', 'QBIT_VAULT_NO_SYNC', 'QBIT_VAULT_HOME', 'QBV_TEST_SYNC_LOG', 'QBV_TEST_KEY', 'QBV_TEST_MINISIGN_LOG' | ForEach-Object { Remove-Item "Env:$_" -ErrorAction SilentlyContinue }
+    'QBIT_VAULT_USER_PATH', 'QBIT_VAULT_VERSION', 'QBIT_VAULT_RELEASES_API', 'QBIT_VAULT_RELEASES_WEB', 'QBIT_VAULT_RELEASE_URL', 'QBIT_VAULT_INSTALL_DIR', 'QBIT_VAULT_NO_PATH', 'QBIT_VAULT_NO_SYNC', 'QBIT_VAULT_HOME', 'QBV_TEST_SYNC_LOG', 'QBV_TEST_KEY', 'QBV_TEST_MINISIGN_LOG' | ForEach-Object { Remove-Item "Env:$_" -ErrorAction SilentlyContinue }
     Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
 }
 
