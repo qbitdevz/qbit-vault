@@ -4,6 +4,10 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [1.17.0] - 2026-12-26
+
+A new release now finds you: `qbit-vault doctor`, the TUI and the Gentle Shell footer say when one exists (checked at most once a day), and `qbit-vault update` (or `/vault update` in Gentle Shell) brings the binary and its Pi extension to the same release after one confirmation.
+
 ### Added
 
 - A new release is shown without you looking for it: the check is cached once a day in `<home>/update-check.json` (a failed check is not retried for an hour) and shown as an `update` line in `qbit-vault doctor` (a warning that does not make the report unhealthy), in the TUI header and, with the Gentle Shell extension 0.2.8, in its footer with one notice per session. `qbit-vault update --check --json --cached` prints it for tools. `QBIT_VAULT_NO_UPDATE_CHECK=1` turns every automatic check off.
@@ -630,7 +634,8 @@ First public release. The `v0.1.0-beta.1` tag exists but its release job failed 
 
 - Redaction now also catches the Go 1.26 JSON encoding of a value that contains invalid UTF-8.
 
-[Unreleased]: https://github.com/qbitdevz/qbit-vault/compare/v1.16.1...HEAD
+[Unreleased]: https://github.com/qbitdevz/qbit-vault/compare/v1.17.0...HEAD
+[1.17.0]: https://github.com/qbitdevz/qbit-vault/compare/v1.16.1...v1.17.0
 [1.16.1]: https://github.com/qbitdevz/qbit-vault/compare/v1.16.0...v1.16.1
 [1.16.0]: https://github.com/qbitdevz/qbit-vault/compare/v1.15.2...v1.16.0
 [1.15.2]: https://github.com/qbitdevz/qbit-vault/compare/v1.15.1...v1.15.2
