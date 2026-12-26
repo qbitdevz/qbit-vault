@@ -23,6 +23,8 @@ const grantsOf = (...sessions: Array<string | null>) =>
 		ok: true,
 		grants: sessions.map((session, i) => ({ name: `N${i}`, layer: "global", scope: "session", session, expires_at: null })),
 	});
+// The session-start release check (update-notice S6) is its own call; these tests are about the grants refresh.
+const grantsCalls = (fake: ReturnType<typeof useFake>) => fake.calls().filter((c) => c.argv[0] !== "update").map((c) => c.argv);
 const statusCalls = (ui: ReturnType<typeof mockCtx>["ui"]) => ui.setStatus.mock.calls;
 
 describe("S5 status text", () => {
@@ -47,7 +49,7 @@ describe("zero-friction unlock (odd/tasks/unlock-zero-friction.md S5)", () => {
 		const { ctx } = mockCtx();
 		await harness.emit("session_start", {}, ctx);
 		await harness.emit("tool_result", { toolName: "mcp__qbit_vault__secret_request" }, ctx);
-		const calls = fake.calls().map((c) => c.argv);
+		const calls = grantsCalls(fake);
 		expect(calls.length).toBeGreaterThan(0);
 		for (const argv of calls) expect(argv).toEqual(["grants", "--no-prompt", "--json"]);
 	});
@@ -82,7 +84,7 @@ describe("a binary older than 1.4.0 (polish-1.4.1 S5)", () => {
 		const { ctx } = mockCtx();
 		await harness.emit("session_start", {}, ctx);
 		await harness.emit("tool_result", { toolName: "mcp__qbit_vault__secret_request" }, ctx);
-		const calls = fake.calls().map((c) => c.argv);
+		const calls = grantsCalls(fake);
 		expect(calls.length).toBeGreaterThan(0);
 		for (const argv of calls) expect(argv).toEqual(["grants", "--no-prompt", "--json"]);
 	});
@@ -114,7 +116,7 @@ describe("S5 refresh on session_start", () => {
 		const harness = mockPi();
 		const { ctx, ui } = mockCtx();
 		await harness.emit("session_start", { type: "session_start", reason: "startup" }, ctx);
-		expect(fake.calls().map((c) => c.argv)).toEqual([["grants", "--no-prompt", "--json"]]);
+		expect(grantsCalls(fake)).toEqual([["grants", "--no-prompt", "--json"]]);
 		expect(statusCalls(ui)).toEqual([["qbit-vault", "🔐 2 grants"]]);
 		expect(ui.notify).not.toHaveBeenCalled();
 	});

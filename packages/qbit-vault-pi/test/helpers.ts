@@ -15,7 +15,7 @@ export const SESSION = `pi:${SESSION_ID}`;
 
 export type Canned = Record<
 	string,
-	{ code?: number; stdout?: unknown; raw?: string; mode?: "redact"; unlockFails?: { code: number; stderr: string } }
+	{ code?: number; stdout?: unknown; raw?: string; mode?: "redact"; sleepMs?: number; unlockFails?: { code: number; stderr: string } }
 >;
 export type Call = { argv: string[]; stdin: string };
 

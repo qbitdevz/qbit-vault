@@ -10,6 +10,7 @@
 // "unlockFails": { code, stderr } under "hook" makes a call that carries --unlock print that stderr and
 // exit with that code, with no stdout (a binary older than v1.16.0 rejecting the flag); a call without
 // --unlock gets the normal response.
+// "sleepMs" in a response delays only that command's answer (FAKE_QV_SLEEP_MS delays every command).
 import { appendFileSync, readFileSync } from "node:fs";
 
 let stdin = "";
@@ -55,7 +56,7 @@ let response = responses[argv[0]] ?? { code: 1, stdout: { ok: false, error: { co
 const unlockFails = argv[0] === "hook" && argv.includes("--unlock") ? response.unlockFails : undefined;
 if (argv[0] === "hook" && response.mode === "redact") response = hookAnswer();
 if (unlockFails) response = { raw: "", code: unlockFails.code, stderr: unlockFails.stderr };
-const sleep = Number(process.env.FAKE_QV_SLEEP_MS ?? 0);
+const sleep = Number(process.env.FAKE_QV_SLEEP_MS ?? 0) + Number(response.sleepMs ?? 0);
 
 setTimeout(() => {
 	const flood = Number(process.env.FAKE_QV_FLOOD_BYTES ?? 0);

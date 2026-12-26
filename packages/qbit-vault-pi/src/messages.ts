@@ -5,10 +5,12 @@ export const NOT_INSTALLED =
 export const LOCKED = "vault is locked; QBit Vault asks for the passphrase when a tool or a /vault command needs it";
 export const OUTDATED_BINARY = "qbit-vault-pi needs qbit-vault 1.4.0 or newer; run 'qbit-vault update'";
 export const NOT_INITIALIZED = "no vault here; run 'qbit-vault init'";
+export const UPDATE_DECLINED = "update declined; nothing was changed";
+export const UPDATE_UNREADABLE = "qbit-vault update finished with an answer the extension cannot read";
 export const TIMEOUT = "qbit-vault did not answer in time";
 
 export const USAGE =
-	"usage: /vault list [global|project|all] | set NAME [global|project] | rm NAME [global|project] | revoke NAME|--all | audit [--tail N] | doctor";
+	"usage: /vault list [global|project|all] | set NAME [global|project] | rm NAME [global|project] | revoke NAME|--all | audit [--tail N] | doctor | update";
 export const BAD_NAME = "invalid name: use capital letters, digits and _ (up to 64), starting with a letter";
 
 /** Secret names as the contract defines them. */

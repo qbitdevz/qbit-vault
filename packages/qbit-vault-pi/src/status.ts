@@ -1,18 +1,24 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { LOCKED, NOT_INSTALLED, OUTDATED_BINARY } from "./messages.js";
-import { runJson } from "./qbitvault.js";
+import { run, runJson } from "./qbitvault.js";
 import { sessionId } from "./session.js";
+import { version } from "./version.js";
 
 export const STATUS_KEY = "qbit-vault";
 /** Footer for a qbit-vault older than 1.4.0, which does not know `grants --no-prompt`. */
 export const OUTDATED_FOOTER = "🔐 update qbit-vault";
 const STATUS_TIMEOUT_MS = 10_000;
+/** The cached release check (`update --check --json --cached`) has its own budget: a stale cache asks the network. */
+const UPDATE_CHECK_TIMEOUT_MS = 10_000;
 
 export function statusText(grants: number | null): string {
 	if (grants === null) return "🔒 locked";
 	if (grants === 0) return "🔐 vault";
 	return `🔐 ${grants} ${grants === 1 ? "grant" : "grants"}`;
 }
+
+/** The footer and the notice when a newer release exists (`latest` is a checked version string). */
+export const updateAvailableText = (latest: string): string => `🔐 qbit-vault ${latest} available: /vault update`;
 
 const GUARD_OFF = "⚠ paste guard off";
 export const PATTERNS_UNAVAILABLE =
@@ -23,16 +29,40 @@ export type StatusRefresher = {
 	guardOff(ctx: ExtensionContext): void;
 	/** Re-reads the grants and updates the footer. `announce` also reports a missing binary, a locked vault or a binary that is too old, once. */
 	refresh(ctx: ExtensionContext, options?: { announce?: boolean }): Promise<void>;
+	/**
+	 * Asks the binary, from its cache, whether a newer release exists (update-notice S6). A newer one adds
+	 * `🔐 qbit-vault <latest> available: /vault update` to the footer and says so once. Any failure, timeout
+	 * or unknown answer shows nothing, and the call never rejects.
+	 */
+	checkUpdate(ctx: ExtensionContext): Promise<void>;
+	/** The binary was just updated: the new-release notice no longer applies. */
+	updated(): void;
 };
 
-export function createStatusRefresher(): StatusRefresher {
+export function createStatusRefresher(options: { updateTimeoutMs?: number } = {}): StatusRefresher {
+	const updateTimeoutMs = options.updateTimeoutMs ?? UPDATE_CHECK_TIMEOUT_MS;
 	let latest = 0;
 	const announced = new Set<"not_installed" | "locked" | "outdated">();
 	let pasteGuardOff = false;
 	let guardWarned = false;
 	let base: string | undefined; // the vault part of the footer, as of the last refresh
+	let refreshed = false; // a refresh finished: the footer knows whether the binary is too old for the extension
+	let newer: string | undefined; // the latest release when it is newer than the binary
+	let newerAnnounced = false;
+	let checks = 0;
 
-	const compose = () => [base, pasteGuardOff ? GUARD_OFF : undefined].filter(Boolean).join(" · ") || undefined;
+	// A binary too old for the extension keeps the footer: its fix (`qbit-vault update`) comes first.
+	const newerText = () => (newer !== undefined && refreshed && base !== OUTDATED_FOOTER ? updateAvailableText(newer) : undefined);
+	const compose = () => [base, newerText(), pasteGuardOff ? GUARD_OFF : undefined].filter(Boolean).join(" · ") || undefined;
+	/** Updates the footer and says once that a release exists. Throws on a stale context: callers catch. */
+	const show = (ctx: ExtensionContext) => {
+		ctx.ui.setStatus(STATUS_KEY, compose());
+		const text = newerText();
+		if (text && !newerAnnounced) {
+			newerAnnounced = true;
+			ctx.ui.notify(text, "info");
+		}
+	};
 
 	return {
 		guardOff(ctx) {
@@ -84,7 +114,8 @@ export function createStatusRefresher(): StatusRefresher {
 				// A newer refresh owns the footer, but a one-time announcement is not its to drop.
 				if (mine === latest) {
 					base = text;
-					ctx.ui.setStatus(STATUS_KEY, compose());
+					refreshed = true;
+					show(ctx);
 				}
 				if (options.announce && problem && !announced.has(problem)) {
 					announced.add(problem);
@@ -93,6 +124,34 @@ export function createStatusRefresher(): StatusRefresher {
 			} catch {
 				// The context can be stale after a session switch; the footer is best effort.
 			}
+		},
+
+		async checkUpdate(ctx) {
+			if (!ctx.hasUI) return;
+			const mine = ++checks;
+			let found: string | undefined;
+			try {
+				const result = await run(["update", "--check", "--json", "--cached"], { timeoutMs: updateTimeoutMs, cwd: ctx.cwd });
+				const body = result.kind === "done" && result.code === 0 ? result.json : undefined;
+				if (typeof body === "object" && body !== null && !Array.isArray(body)) {
+					const { update_available, latest } = body as Record<string, unknown>;
+					if (update_available === true) found = version(latest);
+				}
+			} catch {
+				found = undefined;
+			}
+			if (mine !== checks || found === newer) return;
+			newer = found;
+			try {
+				if (refreshed) show(ctx);
+			} catch {
+				// A stale context: the next refresh shows it.
+			}
+		},
+
+		updated() {
+			checks++;
+			newer = undefined;
 		},
 	};
 }

@@ -1,8 +1,9 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { BAD_NAME, NAME_PATTERN, USAGE, failureText } from "./messages.js";
+import { BAD_NAME, NAME_PATTERN, UPDATE_DECLINED, UPDATE_UNREADABLE, USAGE, failureText } from "./messages.js";
 import { runJson, type Outcome } from "./qbitvault.js";
 import type { StatusRefresher } from "./status.js";
 import { present } from "./view.js";
+import { version } from "./version.js";
 
 const QUERY_TIMEOUT_MS = 15_000;
 /** `set` and `rm` wait for the user in a native dialog. */
@@ -17,6 +18,7 @@ const SUBCOMMANDS: Array<{ value: string; description: string }> = [
 	{ value: "revoke", description: "Revoke grants: NAME or --all" },
 	{ value: "audit", description: "Recent audit records" },
 	{ value: "doctor", description: "Health report" },
+	{ value: "update", description: "Update qbit-vault (asks you to confirm in its own dialog)" },
 ];
 const LAYERS = ["global", "project"];
 
@@ -147,6 +149,27 @@ export function createVaultHandler(status: StatusRefresher) {
 				}
 				const { lines, problems } = formatDoctor(rows(outcome.data.checks));
 				await present(ctx, "QBit Vault: doctor", lines, problems > 0 ? "warning" : "info");
+				break;
+			}
+			case "update": {
+				if (rest.length > 0) return usage();
+				// The binary's own confirm dialog is the one click; the extension asks nothing and the model never sees this.
+				const outcome = await runJson(["update"], { timeoutMs: DIALOG_TIMEOUT_MS, cwd: ctx.cwd });
+				if (!outcome.ok) {
+					if (outcome.error?.code === "cancelled") ctx.ui.notify(UPDATE_DECLINED, "warning");
+					else fail(outcome);
+					break;
+				}
+				const current = version(outcome.data.current);
+				const latest = version(outcome.data.latest);
+				if (outcome.data.updated === true && current && latest) {
+					status.updated();
+					ctx.ui.notify(`updated qbit-vault ${current} -> ${latest}; restart Gentle Shell so it loads the new version`, "info");
+				} else if (outcome.data.update_available === false && current) {
+					ctx.ui.notify(`qbit-vault ${current} is up to date`, "info");
+				} else {
+					ctx.ui.notify(UPDATE_UNREADABLE, "warning");
+				}
 				break;
 			}
 			default:
