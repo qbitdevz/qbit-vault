@@ -483,3 +483,21 @@ func TestUpdateJSONWithoutAPiHostHasNoExtensionField(t *testing.T) {
 		t.Fatalf("code=%d out=%q err=%q", code, out, errs)
 	}
 }
+
+// An installer that succeeds and leaves a background child behind installed
+// the extension: its output goes nowhere, so the child holds no pipe and the
+// install is not reported as failed (native review R3-waitdelay-success-exit).
+func TestUpdatePiInstallerThatSucceedsLeavingAChildIsInstalled(t *testing.T) {
+	w := piWorld(t)
+	shortPiTimeouts(t)
+	installerScript(t, "gentle-shell", "/bin/sleep 5 &\nexit 0\n")
+	withBackend(t, answers(yes()))
+	start := time.Now()
+	code, out, errs := w.run()
+	if took := time.Since(start); took > 3*time.Second {
+		t.Fatalf("update waited %v for the installer's background child", took)
+	}
+	if code != exitcode.OK || out != updDoneLine+"installed the Pi extension 0.2.8\n" || errs != "" {
+		t.Fatalf("code=%d out=%q err=%q", code, out, errs)
+	}
+}

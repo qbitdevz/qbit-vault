@@ -110,9 +110,10 @@ func installPiExtension(ctx context.Context, target string, stderr io.Writer) pi
 		ctx, cancel := context.WithTimeout(ctx, piTimeout)
 		defer cancel()
 		c := exec.CommandContext(ctx, path, args...) // stdin is the null device: it cannot ask anything
-		// The output is not used: the two streams go nowhere, so no writer is shared
-		// between the two copying goroutines.
-		c.Stdout, c.Stderr = io.Discard, io.Discard
+		// The output is not used. Leaving Stdout and Stderr nil gives the child the
+		// null device, not a pipe: there is no copying goroutine to share a writer,
+		// and a background child it leaves behind holds no pipe, so a successful
+		// install is not reported as failed when Run waits.
 		c.WaitDelay = pipeWaitDelay
 		err = c.Run()
 	}

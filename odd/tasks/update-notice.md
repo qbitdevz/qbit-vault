@@ -86,3 +86,8 @@ updated separately, and on 2026-12-26 the extension 0.2.6 with binary 1.15.2 wit
   d49b15e makes the suite hermetic (setup file, unresolvable binary, temp HOME, PATH filter, guard; canary empty).
   Independent verify at 4a4badf: S2, S3, S5 met, S4 met (TUI by unit tests), S6 partial (`/vault update` hid an
   extension install failure). T1b b76190b + 24fa1d7 fix all of them (`go test -race` ok, Pi 354 passed).
+- L6. 2026-12-26. Native reviews approved: b76190b (WARNING R3-waitdelay-success-exit: an installer that succeeds
+  but leaves a background child was reported failed → fixed: Stdout/Stderr nil, the null device, no pipe; RED test
+  TestUpdatePiInstallerThatSucceedsLeavingAChildIsInstalled; WARNING R4-refresh-interrupted-wipes-notice accepted:
+  an interrupted refresh hides the notice for at most the 1 h failure backoff, the price of record-before-request)
+  and 24fa1d7 (no findings).
