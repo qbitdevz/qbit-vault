@@ -7,6 +7,7 @@ import { runJson } from "./qbitvault.js";
 
 const SET_TIMEOUT_MS = 20_000;
 const DROPPED = "message not sent: it contained a secret";
+const WITHHELD = "a value that looks like a secret was withheld from the message";
 const STORE_FAILED = "qbit-vault could not store the secret";
 const DROP = "Don't store, drop the message";
 const OTHER_NAME = "Store under another name…";
@@ -48,17 +49,41 @@ async function choose(ctx: ExtensionContext, match: Match, repo: boolean): Promi
 	}
 }
 
-function dropNotice(ctx: ExtensionContext): void {
+function notice(ctx: ExtensionContext, text: string): void {
 	try {
-		ctx.ui?.notify(DROPPED, "warning");
+		ctx.ui?.notify(text, "warning");
 	} catch {
-		// no UI to tell: the message is dropped all the same
+		// no UI to tell: the message goes on (or is dropped) all the same
 	}
+}
+
+function dropNotice(ctx: ExtensionContext): void {
+	notice(ctx, DROPPED);
+}
+
+/**
+ * The text a session that cannot ask sends instead: every matched value is replaced by a fixed
+ * placeholder that names the kind and nothing of the value, so the model and the client see why.
+ */
+function withhold(text: string, found: Match[]): string {
+	let out = text;
+	// Spans do not overlap and come in text order; replacing from the end keeps the earlier offsets valid.
+	for (const match of [...found].reverse()) {
+		const label = PATTERN_LABELS[match.id] ?? "secret";
+		const placeholder = `[withheld by QBit Vault: looks like a ${label}; store it with qbit-vault set and use secret://NAME]`;
+		out = out.slice(0, match.start) + placeholder + out.slice(match.end);
+	}
+	// The same value anywhere else the scan did not claim.
+	for (const match of found) {
+		if (match.value) out = out.split(match.value).join("[withheld by QBit Vault]");
+	}
+	return out;
 }
 
 /**
  * `pi.on("input")` handler (S6). A typed or pasted value that looks like a secret is never sent as
  * typed: the user stores it (and the text carries `secret://NAME` instead) or the message is dropped.
+ * A session that cannot ask sends the message with each value replaced by a placeholder.
  */
 export function createPasteHandler(onPatternsUnavailable: (ctx: ExtensionContext) => void = () => {}) {
 	return async (event: InputEvent, ctx: ExtensionContext): Promise<InputEventResult> => {
@@ -85,8 +110,11 @@ export function createPasteHandler(onPatternsUnavailable: (ctx: ExtensionContext
 		let text = event.text;
 		try {
 			if (!ctx.hasUI || ctx.mode !== "tui") {
-				dropNotice(ctx);
-				return { action: "handled" };
+				// Nobody to ask (subagents run `--mode rpc`): never send the value, never drop the message
+				// silently. It goes on with the values withheld and the client can see why.
+				text = withhold(text, found);
+				notice(ctx, WITHHELD);
+				return event.images ? { action: "transform", text, images: event.images } : { action: "transform", text };
 			}
 
 			const repo = insideRepository(ctx.cwd);
