@@ -32,6 +32,7 @@ ENV HOME=/home/qbv/fresh \
     PATH=/home/qbv/go/bin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
     XDG_RUNTIME_DIR=/dev/shm/qbv-run \
     QBIT_VAULT_HOME=/home/qbv/vault \
+    QBIT_VAULT_NO_UPDATE_CHECK=1 \
     QBIT_VAULT_PROMPT=scripted \
     QBIT_VAULT_LOCALE=en \
     QBIT_VAULT_SCRIPTED_PASSPHRASE_FILE=/home/qbv/passphrase \
