@@ -167,6 +167,13 @@ function entropy(s) {
         bits -= (n / total) * Math.log2(n / total);
     return bits;
 }
+/** Variables that hold a location, such as a JDK home: an absolute path there is not a secret. */
+const LOCATION_NAME = /_(HOME|DIR|PATH|ROOT)$/;
+/**
+ * An absolute path of two or more segments made only of path characters. A base64 secret can
+ * start with "/" too, but it usually holds "+" or "=", and one long segment is not a path.
+ */
+const ABSOLUTE_PATH = /^(?:\/[A-Za-z0-9._@-]+){2,}\/?$/;
 /**
  * Finds the secret-shaped values in `text`, in text order and without overlaps. When two patterns
  * claim overlapping text the longer span wins; on a tie a specific pattern beats the generic
@@ -185,17 +192,17 @@ export function findMatches(text, patterns) {
             let start = m.index;
             let end = m.index + m[0].length;
             let suggest = pattern.suggest;
+            const key = /^[A-Z][A-Z0-9_]*/.exec(m[0])?.[0] ?? "SECRET";
             if (pattern.entropyMin !== undefined) {
                 const captured = m[1];
                 if (captured === undefined || entropy(captured) < pattern.entropyMin)
                     continue;
+                if (LOCATION_NAME.test(key) && ABSOLUTE_PATH.test(captured))
+                    continue;
                 start = m.index + m[0].lastIndexOf(captured);
                 end = start + captured.length;
             }
-            if (suggest.includes("{KEY}")) {
-                const key = /^[A-Z][A-Z0-9_]*/.exec(m[0])?.[0] ?? "SECRET";
-                suggest = suggest.replace("{KEY}", key);
-            }
+            suggest = suggest.replace("{KEY}", key);
             if (pattern.multiline) {
                 // The header starts a block; take it through its END line, or the end of the text.
                 const close = /-----END [A-Z ]*PRIVATE KEY-----/.exec(text.slice(end));
