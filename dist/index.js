@@ -15,7 +15,7 @@ const SHUTDOWN_TIMEOUT_MS = 3_000;
 export default function qbitVaultPi(pi) {
     const status = createStatusRefresher();
     pi.registerCommand("vault", {
-        description: "QBit Vault: list, set, rm, revoke, audit, doctor",
+        description: "QBit Vault: list, set, rm, revoke, audit, doctor, update",
         getArgumentCompletions: completeArguments,
         handler: createVaultHandler(status),
     });
@@ -27,6 +27,9 @@ export default function qbitVaultPi(pi) {
         catch {
             status.guardOff(ctx);
         }
+        // A new release is a courtesy: asked in the background with its own timeout, never awaited here, and
+        // any failure shows nothing.
+        void status.checkUpdate(ctx).catch(() => { });
         await status.refresh(ctx, { announce: true });
     });
     // Output and write guard (output-guard S6). Registered before the footer handler below, so the check

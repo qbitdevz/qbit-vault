@@ -1,10 +1,13 @@
 import { LOCKED, NOT_INSTALLED, OUTDATED_BINARY } from "./messages.js";
-import { runJson } from "./qbitvault.js";
+import { run, runJson } from "./qbitvault.js";
 import { sessionId } from "./session.js";
+import { version } from "./version.js";
 export const STATUS_KEY = "qbit-vault";
 /** Footer for a qbit-vault older than 1.4.0, which does not know `grants --no-prompt`. */
 export const OUTDATED_FOOTER = "🔐 update qbit-vault";
 const STATUS_TIMEOUT_MS = 10_000;
+/** The cached release check (`update --check --json --cached`) has its own budget: a stale cache asks the network. */
+const UPDATE_CHECK_TIMEOUT_MS = 10_000;
 export function statusText(grants) {
     if (grants === null)
         return "🔒 locked";
@@ -12,15 +15,34 @@ export function statusText(grants) {
         return "🔐 vault";
     return `🔐 ${grants} ${grants === 1 ? "grant" : "grants"}`;
 }
+/** The footer and the notice when a newer release exists (`latest` is a checked version string). */
+export const updateAvailableText = (latest) => `🔐 qbit-vault ${latest} available: /vault update`;
 const GUARD_OFF = "⚠ paste guard off";
 export const PATTERNS_UNAVAILABLE = "qbit-vault-pi could not load its secret patterns; pasted secrets are not caught. Reinstall the extension.";
-export function createStatusRefresher() {
+export function createStatusRefresher(options = {}) {
+    const updateTimeoutMs = options.updateTimeoutMs ?? UPDATE_CHECK_TIMEOUT_MS;
     let latest = 0;
     const announced = new Set();
     let pasteGuardOff = false;
     let guardWarned = false;
     let base; // the vault part of the footer, as of the last refresh
-    const compose = () => [base, pasteGuardOff ? GUARD_OFF : undefined].filter(Boolean).join(" · ") || undefined;
+    let refreshed = false; // a refresh finished: the footer knows whether the binary is too old for the extension
+    let newer; // the latest release when it is newer than the binary
+    let newerAnnounced = false;
+    let checks = 0;
+    // A binary too old for the extension keeps the footer: its fix (`qbit-vault update`) comes first. Without a vault
+    // (no binary, not initialized, a failed read) the footer shows nothing, the notice included.
+    const newerText = () => newer !== undefined && refreshed && base !== undefined && base !== OUTDATED_FOOTER ? updateAvailableText(newer) : undefined;
+    const compose = () => [base, newerText(), pasteGuardOff ? GUARD_OFF : undefined].filter(Boolean).join(" · ") || undefined;
+    /** Updates the footer and says once that a release exists. Throws on a stale context: callers catch. */
+    const show = (ctx) => {
+        ctx.ui.setStatus(STATUS_KEY, compose());
+        const text = newerText();
+        if (text && !newerAnnounced) {
+            newerAnnounced = true;
+            ctx.ui.notify(text, "info");
+        }
+    };
     return {
         guardOff(ctx) {
             pasteGuardOff = true;
@@ -74,7 +96,8 @@ export function createStatusRefresher() {
                 // A newer refresh owns the footer, but a one-time announcement is not its to drop.
                 if (mine === latest) {
                     base = text;
-                    ctx.ui.setStatus(STATUS_KEY, compose());
+                    refreshed = true;
+                    show(ctx);
                 }
                 if (options.announce && problem && !announced.has(problem)) {
                     announced.add(problem);
@@ -84,6 +107,42 @@ export function createStatusRefresher() {
             catch {
                 // The context can be stale after a session switch; the footer is best effort.
             }
+        },
+        async checkUpdate(ctx) {
+            if (!ctx.hasUI)
+                return;
+            const mine = ++checks;
+            // Only a readable answer changes what is known: a newer release (`string`) or "nothing newer" (`null`).
+            // A failed, timed-out or unreadable check leaves a release found earlier in place.
+            let answer;
+            try {
+                const result = await run(["update", "--check", "--json", "--cached"], { timeoutMs: updateTimeoutMs, cwd: ctx.cwd });
+                const body = result.kind === "done" && result.code === 0 ? result.json : undefined;
+                if (typeof body === "object" && body !== null && !Array.isArray(body)) {
+                    const { update_available, latest } = body;
+                    if (update_available === true)
+                        answer = version(latest);
+                    else if (update_available === false)
+                        answer = null;
+                }
+            }
+            catch {
+                answer = undefined;
+            }
+            if (mine !== checks || answer === undefined || (answer ?? undefined) === newer)
+                return;
+            newer = answer ?? undefined;
+            try {
+                if (refreshed)
+                    show(ctx);
+            }
+            catch {
+                // A stale context: the next refresh shows it.
+            }
+        },
+        updated() {
+            checks++;
+            newer = undefined;
         },
     };
 }

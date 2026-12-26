@@ -1,6 +1,7 @@
-import { BAD_NAME, NAME_PATTERN, USAGE, failureText } from "./messages.js";
+import { BAD_NAME, NAME_PATTERN, PI_EXTENSION_NOT_INSTALLED, UPDATE_DECLINED, UPDATE_UNREADABLE, USAGE, failureText } from "./messages.js";
 import { runJson } from "./qbitvault.js";
 import { present } from "./view.js";
+import { version } from "./version.js";
 const QUERY_TIMEOUT_MS = 15_000;
 /** `set` and `rm` wait for the user in a native dialog. */
 const DIALOG_TIMEOUT_MS = 10 * 60_000;
@@ -13,10 +14,32 @@ const SUBCOMMANDS = [
     { value: "revoke", description: "Revoke grants: NAME or --all" },
     { value: "audit", description: "Recent audit records" },
     { value: "doctor", description: "Health report" },
+    { value: "update", description: "Update qbit-vault (asks you to confirm in its own dialog)" },
 ];
 const LAYERS = ["global", "project"];
 const rows = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === "object" && x !== null) : []);
 const text = (v, fallback = "") => (typeof v === "string" ? v : fallback);
+/**
+ * The install command of this repository's extension, as `qbit-vault update --json` names it when the install
+ * failed: through Gentle Shell or plain Pi, one source, a plain semantic version. Anything else is never shown.
+ */
+const INSTALL_COMMAND = /^(?:gentle-shell -- |pi )install git:github\.com\/qbitdevz\/qbit-vault@pi-v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?$/;
+/**
+ * What to tell the user about the extension step of an update (`pi_extension_install` of the binary's answer):
+ * nothing when it was installed or the field is absent or unreadable, the exact command when it failed and the
+ * command is the expected one, otherwise a generic text.
+ */
+function extensionWarning(field) {
+    if (typeof field !== "object" || field === null || Array.isArray(field))
+        return undefined;
+    const { installed, command } = field;
+    if (typeof installed === "string" && installed !== "")
+        return undefined;
+    if (typeof command === "string" && INSTALL_COMMAND.test(command)) {
+        return `the Pi extension could not be installed; run: ${command}`;
+    }
+    return PI_EXTENSION_NOT_INSTALLED;
+}
 export function completeArguments(prefix) {
     const parts = prefix.split(/\s+/);
     const [sub = ""] = parts;
@@ -144,6 +167,38 @@ export function createVaultHandler(status) {
                 }
                 const { lines, problems } = formatDoctor(rows(outcome.data.checks));
                 await present(ctx, "QBit Vault: doctor", lines, problems > 0 ? "warning" : "info");
+                break;
+            }
+            case "update": {
+                if (rest.length > 0)
+                    return usage();
+                // The binary's own confirm dialog is the one click; the extension asks nothing and the model never sees this.
+                const outcome = await runJson(["update"], { timeoutMs: DIALOG_TIMEOUT_MS, cwd: ctx.cwd });
+                if (!outcome.ok) {
+                    if (outcome.error?.code === "cancelled")
+                        ctx.ui.notify(UPDATE_DECLINED, "warning");
+                    else
+                        fail(outcome);
+                    break;
+                }
+                const current = version(outcome.data.current);
+                const latest = version(outcome.data.latest);
+                if (outcome.data.updated === true) {
+                    // The binary was replaced: the new-release notice is over and Gentle Shell must restart,
+                    // whether or not the versions in the answer are readable (unreadable strings are never shown).
+                    status.updated();
+                    const change = current && latest ? ` ${current} -> ${latest}` : "";
+                    ctx.ui.notify(`updated qbit-vault${change}; restart Gentle Shell so it loads the new version`, "info");
+                    const warning = extensionWarning(outcome.data.pi_extension_install);
+                    if (warning)
+                        ctx.ui.notify(warning, "warning");
+                }
+                else if (outcome.data.update_available === false && current) {
+                    ctx.ui.notify(`qbit-vault ${current} is up to date`, "info");
+                }
+                else {
+                    ctx.ui.notify(UPDATE_UNREADABLE, "warning");
+                }
                 break;
             }
             default:
