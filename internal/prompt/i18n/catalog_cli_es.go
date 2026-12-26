@@ -96,6 +96,7 @@ func init() {
 		"q.ssh_export":        "¿Exportar la llave SSH privada %[1]s (%[2]s) a %[3]s? Cualquiera con este archivo y su frase de contraseña puede usar la llave.",
 		"q.restore":           "¿Restaurar la bóveda desde %[1]s? Antes se hace una copia de seguridad de la bóveda actual.",
 		"q.update":            "¿Actualizar QBit Vault %[1]s a %[2]s?",
+		"q.update_pi":         "¿Actualizar QBit Vault %[1]s a %[2]s y su extensión de Pi?",
 		"q.uninstall":         "¿Revertir los registros de qbit-vault en %[1]s? La bóveda se conserva.",
 		"reason.purge":        "Escribe '%[1]s' para revertir %[2]d registro(s) de host y eliminar de forma permanente la bóveda en %[3]s y su clave en el llavero del sistema operativo",
 		"name.confirmation":   "confirmación",

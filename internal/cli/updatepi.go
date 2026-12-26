@@ -1,0 +1,101 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/qbitdevz/qbit-vault/internal/hosts/pi"
+	"github.com/qbitdevz/qbit-vault/internal/vault"
+)
+
+// The Pi extension travels with the binary (odd/tasks/update-notice.md S5):
+// after the swap and the `sync`, `update` installs the extension version the
+// NEW binary goes with, when the Pi host is registered. The install is a host
+// program (`gentle-shell`, else `pi`) that fetches a pinned tag from GitHub;
+// it runs only after the user confirmed `update` and never from an agent.
+
+const (
+	msgPiGeneric = "install the matching Pi extension: see qbit-vault init"
+	piTimeout    = 5 * time.Minute
+	versionWait  = 10 * time.Second
+)
+
+// piRegistered reports whether the Pi host is registered in this vault home.
+// state.json is read (not the vault); a missing or damaged one says no.
+func (g *globals) piRegistered() bool {
+	if _, err := os.Stat(filepath.Join(g.Home(), "state.json")); err != nil {
+		return false
+	}
+	hosts, err := vault.ReadHosts(g.Home())
+	if err != nil {
+		return false
+	}
+	_, ok := hosts[pi.Name]
+	return ok
+}
+
+// newBinaryPiVersion asks the binary just installed which extension version it
+// goes with (`--json version`, field pi_extension). Not a JSON answer, a
+// missing or non-string field, or anything pi.ExtensionInstall refuses is
+// "unknown": the old binary's own version is never used instead.
+func newBinaryPiVersion(ctx context.Context, target string) (string, bool) {
+	ctx, cancel := context.WithTimeout(ctx, versionWait)
+	defer cancel()
+	var out bytes.Buffer
+	c := exec.CommandContext(ctx, target, "--json", "version")
+	c.Stdout = &limitedWriter{w: &out, left: maxSyncOutput}
+	if c.Run() != nil {
+		return "", false
+	}
+	var v struct {
+		PiExtension string `json:"pi_extension"`
+	}
+	if json.Unmarshal(out.Bytes(), &v) != nil {
+		return "", false
+	}
+	if _, _, ok := pi.ExtensionInstall(v.PiExtension, true); !ok {
+		return "", false
+	}
+	return v.PiExtension, true
+}
+
+// installPiExtension runs the extension install of the new binary and returns
+// the version it installed ("" when nothing was installed). A failure never
+// fails the update: stderr gets the exact command to run by hand.
+func installPiExtension(ctx context.Context, target string, stderr io.Writer) string {
+	version, ok := newBinaryPiVersion(ctx, target)
+	if !ok {
+		fmt.Fprintln(stderr, msgPiGeneric)
+		return ""
+	}
+	path, err := exec.LookPath("gentle-shell")
+	gentle := err == nil
+	if !gentle {
+		path, err = exec.LookPath("pi")
+	}
+	// With neither program installed the user is shown the Gentle Shell form.
+	prog, args, _ := pi.ExtensionInstall(version, gentle || err != nil)
+	shown := prog + " " + strings.Join(args, " ")
+	if err == nil {
+		ctx, cancel := context.WithTimeout(ctx, piTimeout)
+		defer cancel()
+		c := exec.CommandContext(ctx, path, args...) // stdin is the null device: it cannot ask anything
+		var sink bytes.Buffer
+		c.Stdout = &limitedWriter{w: &sink, left: maxSyncOutput}
+		c.Stderr = &limitedWriter{w: &sink, left: maxSyncOutput}
+		err = c.Run()
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, "the Pi extension could not be installed; run: "+shown)
+		return ""
+	}
+	return version
+}

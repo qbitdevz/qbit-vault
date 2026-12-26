@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/qbitdevz/qbit-vault/internal/exitcode"
+	"github.com/qbitdevz/qbit-vault/internal/hosts/pi"
 )
 
 const fixture = "TESTSECRET_panic_value_0123456789"
@@ -57,7 +58,7 @@ func TestVersionJSON(t *testing.T) {
 	if dec.More() || !strings.HasSuffix(out, "\n") {
 		t.Fatalf("stdout must be exactly one JSON object: %q", out)
 	}
-	want := map[string]any{"ok": true, "version": Version, "commit": Commit, "go": runtime.Version(), "os": runtime.GOOS, "arch": runtime.GOARCH}
+	want := map[string]any{"ok": true, "version": Version, "commit": Commit, "go": runtime.Version(), "os": runtime.GOOS, "arch": runtime.GOARCH, "pi_extension": pi.ExtensionVersion}
 	if len(got) != len(want) {
 		t.Fatalf("unexpected keys: %v", got)
 	}
