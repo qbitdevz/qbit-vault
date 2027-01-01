@@ -166,7 +166,7 @@ func TestSessionTTLBounds(t *testing.T) {
 			}
 		})
 	}
-	for _, sc := range []Scope{ScopeOnce, ScopeProject} {
+	for _, sc := range []Scope{ScopeOnce} {
 		req := Request{Name: "A_KEY", Layer: projLayer("shop"), Session: sessA, Scope: sc, TTL: time.Hour}
 		req.RecordID = testRec
 		if _, err := Add(&Store{}, req, t0); !errors.Is(err, ErrInvalidTTL) {
@@ -726,5 +726,53 @@ func TestProjectGrantOnAGlobalSecretIsBoundToItsRepository(t *testing.T) {
 	}
 	if _, err := Add(&Store{}, Request{Name: "A_KEY", Layer: GlobalLayer, Scope: ScopeProject, RecordID: testRec, ProjectRoot: shop, Sensitive: true}, t0); !errors.Is(err, ErrScopeNotAllowed) {
 		t.Fatalf("sensitive: err = %v", err)
+	}
+}
+
+func TestProjectTTL(t *testing.T) {
+	proj := projLayer("shop")
+	req := Request{Name: "A_KEY", Layer: proj, Scope: ScopeProject, RecordID: testRec}
+	for _, ttl := range []time.Duration{time.Minute - time.Nanosecond, 24*time.Hour + time.Nanosecond, -time.Minute} {
+		s, r := &Store{}, req
+		r.TTL = ttl
+		if _, err := Add(s, r, t0); !errors.Is(err, ErrInvalidTTL) || len(s.Grants) != 0 {
+			t.Fatalf("%v: err = %v", ttl, err)
+		}
+	}
+	s, r := &Store{}, req
+	r.TTL = 12 * time.Hour
+	g := mustAdd(t, s, r, t0)
+	if g.ExpiresAt == nil || !g.ExpiresAt.Equal(t0.Add(12*time.Hour)) || g.Session != "" {
+		t.Fatalf("timed = %+v", g)
+	}
+	if !allowed(s, "A_KEY", proj, "", rootOf("shop"), t0.Add(11*time.Hour)) || allowed(s, "A_KEY", proj, "", rootOf("other"), t0) ||
+		!g.ExpiresAt.Equal(*s.Grants[0].ExpiresAt) || allowed(s, "A_KEY", proj, "", rootOf("shop"), t0.Add(12*time.Hour)) {
+		t.Fatalf("coverage: %+v", s.Grants)
+	}
+	if g = mustAdd(t, s, req, t0); g.ExpiresAt != nil || len(s.Grants) != 1 {
+		t.Fatalf("unlimited does not replace timed: %+v", s.Grants)
+	}
+	if mustAdd(t, s, r, t0); len(s.Grants) != 1 || s.Grants[0].ExpiresAt == nil {
+		t.Fatalf("timed does not replace unlimited: %+v", s.Grants)
+	}
+}
+
+func TestTokenBindsAProjectTTL(t *testing.T) {
+	proj := projLayer("shop")
+	redeem := func(bound, asked time.Duration) error {
+		s := &Store{}
+		tok := IssueToken(s, "A_KEY", proj, "", ScopeProject, "", bound, t0)
+		_, err := ConsumeToken(s, tok, "A_KEY", proj, "", ScopeProject, "", asked, t0)
+		return err
+	}
+	for _, d := range []time.Duration{0, time.Hour} {
+		if err := redeem(d, d); err != nil {
+			t.Fatalf("%v: %v", d, err)
+		}
+	}
+	for _, c := range [][2]time.Duration{{0, DefaultSessionTTL}, {time.Hour, 0}, {time.Hour, 2 * time.Hour}} {
+		if err := redeem(c[0], c[1]); !errors.Is(err, ErrBadToken) {
+			t.Fatalf("%v: err = %v", c, err)
+		}
 	}
 }

@@ -181,8 +181,8 @@ func (gf grantFlags) parse(cmd *cobra.Command, scope, session string) (grants.Sc
 		if sc == grants.ScopeAllProjects {
 			return "", 0, usageError{"--ttl does not apply to the all_projects scope: it lasts until revoked"} // all_projects has no expiry
 		}
-		if sc != grants.ScopeSession {
-			return "", 0, usageError{"--ttl applies to the session scope only"}
+		if sc == grants.ScopeOnce {
+			return "", 0, usageError{"--ttl applies to the session and project scopes only"}
 		}
 		ttl = gf.ttl
 		if ttl < grants.MinTTL || ttl > grants.MaxTTL {
@@ -244,14 +244,18 @@ func (g *globals) confirm(cmd *cobra.Command, s *session, req grants.Request, la
 	default:
 		who = req.Session
 	}
+	scope := string(req.Scope)
+	if req.Scope == grants.ScopeProject && req.TTL != 0 {
+		scope = loc.T("val.scope_expires", scope, ttlText(req.TTL))
+	}
 	it := layerItem(loc, req.Name, layer)
 	grid := prompt.Grid{Rows: []prompt.Row{
 		{Label: loc.T("row.who"), Value: who},
 		secretRow(loc, []allowItem{it}),
 		savedInRow(loc, it.where, it.wide),
-		{Label: loc.T("row.scope"), Value: string(req.Scope)},
+		{Label: loc.T("row.scope"), Value: scope},
 	}, Tail: loc.T("q.grant_tail")}
-	ok, err := prompt.ConfirmGrid(b, loc.T("q.grant", req.Name, it.where, who, req.Scope), grid)
+	ok, err := prompt.ConfirmGrid(b, loc.T("q.grant", req.Name, it.where, who, scope), grid)
 	switch {
 	case errors.Is(err, prompt.ErrUnavailable):
 		return "", noQuestionRefusal(req.Name)
@@ -464,7 +468,7 @@ func newGrant(g *globals) *cobra.Command {
 	}
 	lf.bind(cmd)
 	cmd.Flags().StringVar(&gf.scope, "scope", "", "once, session, project or all_projects")
-	cmd.Flags().DurationVar(&gf.ttl, "ttl", 0, "session scope lifetime, 1m to 24h (default 12h)")
+	cmd.Flags().DurationVar(&gf.ttl, "ttl", 0, "session or project lifetime, 1m to 24h (session default 12h; a project grant without it lasts until revoked)")
 	cmd.Flags().StringVar(&gf.token, "from-prompt-token", "", "confirm with a token issued by the prompt backend instead of a terminal")
 	return cmd
 }

@@ -90,8 +90,9 @@ func ProjectRootOf(layer string) (string, bool) {
 	return root, ok && root != ""
 }
 
-// Grant is one permission. Session is empty and ExpiresAt nil for project and
-// all_projects scope; ProjectRoot is set only for project scope.
+// Grant is one permission. Session is empty for project and all_projects scope;
+// ExpiresAt is nil for all_projects and for a project grant without a TTL;
+// ProjectRoot is set only for project scope.
 type Grant struct {
 	ID              string     `json:"id"`
 	Name            string     `json:"name"`
@@ -147,7 +148,7 @@ type Request struct {
 	RecordID        string // id of the resolved record the user granted
 	Session         string
 	Scope           Scope
-	TTL             time.Duration // session scope only; 0 means DefaultSessionTTL
+	TTL             time.Duration // session and project; 0: DefaultSessionTTL, or no expiry for project
 	Sensitive       bool          // the record's flag; sensitive records accept once only
 	PromptTokenHash string
 	// ProjectRoot is the repository a project grant of a global record is
@@ -189,10 +190,7 @@ func Validate(req Request) error {
 	if req.Scope != ScopeProject && req.Scope != ScopeAllProjects && req.Session == "" {
 		return ErrInvalidRequest
 	}
-	if req.TTL != 0 && req.Scope != ScopeSession { // project and all_projects take none
-		return ErrInvalidTTL
-	}
-	if req.Scope == ScopeSession && req.TTL != 0 && (req.TTL < MinTTL || req.TTL > MaxTTL) {
+	if req.TTL != 0 && (req.Scope != ScopeSession && req.Scope != ScopeProject || req.TTL < MinTTL || req.TTL > MaxTTL) {
 		return ErrInvalidTTL
 	}
 	return nil
@@ -228,6 +226,9 @@ func Add(s *Store, req Request, now time.Time) (Grant, error) {
 		var isProject bool
 		if g.ProjectRoot, isProject = ProjectRootOf(req.Layer); !isProject {
 			g.ProjectRoot = req.ProjectRoot
+		}
+		if req.TTL != 0 {
+			g.ExpiresAt = at(now.Add(req.TTL))
 		}
 	}
 	kept := s.Grants[:0]

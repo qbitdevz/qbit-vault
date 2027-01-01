@@ -31,8 +31,12 @@ func hashToken(plaintext string) string {
 }
 
 // bindTTL is the TTL a token is bound to: the session scope's effective
-// lifetime (omitted means the default), 0 for scopes without one.
+// lifetime (omitted means the default), the requested one for a project grant
+// (0: until revoked), 0 for scopes without one.
 func bindTTL(scope Scope, ttl time.Duration) int64 {
+	if scope == ScopeProject {
+		return int64(ttl)
+	}
 	if scope != ScopeSession {
 		return 0
 	}

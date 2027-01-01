@@ -483,7 +483,7 @@ func TestPreservedScopeRulesAndUnknownScopesStayRejected(t *testing.T) {
 		{"once needs a session", Request{Name: "K", Layer: GlobalLayer, Scope: ScopeOnce}, ErrInvalidRequest},
 		{"session sensitive", Request{Name: "K", Layer: GlobalLayer, Scope: ScopeSession, Session: sessA, Sensitive: true}, ErrScopeNotAllowed},
 		{"project outside a repository", Request{Name: "K", Layer: GlobalLayer, Scope: ScopeProject}, ErrNeedsProject},
-		{"project ttl", Request{Name: "K", Layer: GlobalLayer, Scope: ScopeProject, ProjectRoot: shop, TTL: time.Hour}, ErrInvalidTTL},
+		{"project ttl", Request{Name: "K", Layer: GlobalLayer, Scope: ScopeProject, ProjectRoot: shop, TTL: time.Hour}, nil},
 		{"unknown scope", Request{Name: "K", Layer: GlobalLayer, Scope: "forever", Session: sessA, ProjectRoot: shop}, ErrInvalidRequest},
 		{"empty scope", Request{Name: "K", Layer: GlobalLayer, Session: sessA, ProjectRoot: shop}, ErrInvalidRequest},
 		{"near miss", Request{Name: "K", Layer: GlobalLayer, Scope: "all-projects", Session: sessA, ProjectRoot: shop}, ErrInvalidRequest},

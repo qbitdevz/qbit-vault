@@ -20,6 +20,7 @@ func init() {
 		"q.grant_tail":        "¿Concederlo?",
 		"val.name_saved":      "%[1]s (ya guardado)",
 		"grant.this_project":  "este proyecto",
+		"val.scope_expires":   "%[1]s, vence en %[2]s",
 
 		"q.where_saved":     "¿Dónde se debe guardar %[1]s?",
 		"q.where_live":      "¿Dónde se debe guardar %[1]s?",

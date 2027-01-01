@@ -93,7 +93,7 @@ Response:
   "grant": { "scope": "session", "expires_at": "2026-10-16T09:12:00Z" } }
 ```
 
-A single-`name` request also carries `ref` and `layer` of that one field, so draft.1 callers keep working. `layer` is per field because a field already stored keeps its own layer. `expires_at` is `null` for `project` and `all_projects`. For `once`, each field's grant is consumed by the next `exec` in the same session that references that name.
+A single-`name` request also carries `ref` and `layer` of that one field, so draft.1 callers keep working. `layer` is per field because a field already stored keeps its own layer. `expires_at` is `null` for the `project` and `all_projects` grants `request` makes. For `once`, each field's grant is consumed by the next `exec` in the same session that references that name.
 
 #### Generating an SSH key (`generate`)
 
@@ -352,6 +352,8 @@ Only the host UI (the planned Pi extension prompt, or the native dialog) may sen
 
 Request: `{ "op": "grant", "name": "GITHUB_TOKEN", "layer": "global", "scope": "session", "ttl_ms": 43200000 }`
 Response: `{ "ok": true, "grant": { "scope": "session", "expires_at": "…" } }`
+
+`ttl_ms` is accepted with scope `session` only. A `project` grant with an expiry is made only by the user, with `qbit-vault grant --ttl`; `list` then reports its `expires_at`.
 
 ### `revoke` — drop grants (user-callable)
 
