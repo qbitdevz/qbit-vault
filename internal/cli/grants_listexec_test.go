@@ -69,7 +69,7 @@ func refusalMessage(m map[string]any) string {
 func (w *world) approveProjectGrant() {
 	w.t.Helper()
 	w.mustRun("TESTSECRET_global\n", "set", "A", "--global", "--stdin")
-	withBackend(w.t, answers(pick(1)))
+	withBackend(w.t, answers(pick(2)))
 	code, m, _ := w.broker("request", reqFor(w.repo, ""))
 	if code != exitcode.OK || m["grant"].(map[string]any)["scope"] != "project" {
 		w.t.Fatalf("approval: code=%d m=%v", code, m)

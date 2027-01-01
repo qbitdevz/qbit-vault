@@ -232,7 +232,7 @@ func TestAgentUnlockOptOut(t *testing.T) {
 func grantedLockedWorld(t *testing.T) *world {
 	t.Helper()
 	w := lockedWorld(t)
-	withBackend(t, answers(val(fxPass), pick(1)))
+	withBackend(t, answers(val(fxPass), pick(2)))
 	if code, m, out := w.broker("request", reqFor(w.repo, "")); code != exitcode.OK || m["ok"] != true {
 		t.Fatalf("approval: code=%d out=%s", code, out)
 	}

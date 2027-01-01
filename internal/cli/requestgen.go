@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -184,7 +185,7 @@ func (g *globals) generateDialog(ask prompt.Backend, e broker.Envelope, r broker
 	if len(scopes) == 0 {
 		return layer, "", refusal.New(refusal.ScopeNotAllowed, name)
 	}
-	scopes = withAllProjects(scopes, g.allProjectsOffered(s.v, e.Cwd, name, layer, false, nil))
+	scopes = dialogAnswers(withAllProjects(scopes, g.allProjectsOffered(s.v, e.Cwd, name, layer, false, nil)))
 	opts, def := scopeLabels(loc, scopes, grants.ScopeOnce, true)
 	who := prompt.RequesterIn(loc, hostOf(e.Session), "")
 	where := whereText(loc, layer)
@@ -240,14 +241,15 @@ var grantGeneratedStep = (*globals).grantGenerated
 // grantGenerated creates the permission the user chose, for the record that
 // was just stored in layer (found there, not by what the working directory
 // resolves the name to), through the prompt-token path of a capture.
-func (g *globals) grantGenerated(e broker.Envelope, s *session, layer vault.Layer, name string, scope grants.Scope) (grants.Grant, error) {
+func (g *globals) grantGenerated(e broker.Envelope, s *session, layer vault.Layer, name string, answer grants.Scope) (grants.Grant, error) {
+	scope, ttl := answerGrant(answer)
 	en, err := findEntry(s, name, layerFlags{global: !layer.Project, project: layer.Project}, e.Cwd)
 	if err != nil {
 		return grants.Grant{}, err
 	}
 	en.Record.Value.Wipe()
 	cmd := quiet()
-	req := g.grantRequest(en.Name, layer, en.Record.ID, scope, noTTLOverride, en.Record.Sensitive)
+	req := g.grantRequest(en.Name, layer, en.Record.ID, scope, cmp.Or(ttl, noTTLOverride), en.Record.Sensitive)
 	hash, err := g.promptToken(cmd, s, req)
 	if err != nil {
 		return grants.Grant{}, err

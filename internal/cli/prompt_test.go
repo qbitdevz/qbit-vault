@@ -264,7 +264,7 @@ func TestSetInteractiveGrantChoices(t *testing.T) {
 		answer    int
 		wantOut   string
 	}{
-		{"project layer offers project, the user's --grant project preselected", true, false, "project", []string{"Once:", "Session:", "Always:", "Save it, don't allow yet"}, 2, 2,
+		{"project layer offers project, the user's --grant project preselected", true, false, "project", []string{"Once:", "Session:", "12 hours:", "Always:", "Save it, don't allow yet"}, 3, 3,
 			"stored A_KEY (project shop-api)\ngranted A_KEY (project shop-api): project, until revoked\n"},
 		{"sensitive offers once only", false, true, "once", []string{"Once:", "Save it, don't allow yet"}, 0, 0,
 			"stored A_KEY (global)\ngranted A_KEY (global): once, for pi:sess-aaaa, until TS\n"},
@@ -737,7 +737,7 @@ func TestPromptAsksLayerAndRestrictsScopes(t *testing.T) {
 	w.inRepo()
 	w.mustRun(fxVal, "set", "A_KEY", "--project", "--stdin")
 	// project layer (index 1), then the only scope offered is project.
-	f := withBackend(t, answers(pick(1), pick(0)))
+	f := withBackend(t, answers(pick(1), pick(1)))
 	code, out, errs := w.run("", "prompt", "--name", "A_KEY", "--reason", "r", "--scopes", "project", "--layers", "global,project")
 	if code != 0 || errs != "" {
 		t.Fatalf("code=%d out=%q err=%q", code, out, errs)
@@ -748,8 +748,16 @@ func TestPromptAsksLayerAndRestrictsScopes(t *testing.T) {
 	if l := f.Calls[0]; l.Kind != "choose" || len(l.Options) != 2 || l.Options[0] != "All projects" || l.Options[1] != "Only this project (shop-api)" || l.Default != 0 {
 		t.Fatalf("layer question = %+v", l)
 	}
-	if s := f.Calls[1]; len(s.Options) != 2 || !strings.HasPrefix(s.Options[0], "Always:") || !strings.HasPrefix(s.Options[1], "Don't allow") {
+	if s := f.Calls[1]; len(s.Options) != 3 || !strings.HasPrefix(s.Options[1], "Always:") || !strings.HasPrefix(s.Options[2], "Don't allow") {
 		t.Fatalf("scope question = %+v", s)
+	}
+	// The default is still "Always", not the 12-hour answer before it, and its
+	// token is redeemed without --ttl, as before that answer existed.
+	if s := f.Calls[1]; s.Default != 1 || !strings.HasPrefix(s.Options[0], "12 hours:") || strings.Contains(out, `"ttl"`) {
+		t.Fatalf("default = %d, options = %q, out = %q", s.Default, s.Options, out)
+	}
+	if code, _, errs := w.run("", "grant", "A_KEY", "--project", "--scope", "project", "--from-prompt-token", decodePrompt(t, out).Token); code != 0 {
+		t.Fatalf("redeem: code=%d err=%q", code, errs)
 	}
 }
 

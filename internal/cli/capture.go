@@ -24,6 +24,31 @@ func manualReason(loc i18n.Locale) string { return loc.T("reason.manual") }
 // scopeOrder is the order scopes are offered in.
 var scopeOrder = []grants.Scope{grants.ScopeOnce, grants.ScopeSession, grants.ScopeProject}
 
+// answerTimedProject is the dialog answer "12 hours: in this project". It is
+// not a grant scope: answerGrant turns it into one before it leaves a dialog.
+const answerTimedProject grants.Scope = "project_timed"
+
+// timedProjectTTL is how long that answer lasts.
+const timedProjectTTL = 12 * time.Hour
+
+// dialogAnswers puts the timed project answer before "always in this project"
+// wherever a dialog offers the latter.
+func dialogAnswers(scopes []grants.Scope) []grants.Scope {
+	i := slices.Index(scopes, grants.ScopeProject)
+	if i < 0 {
+		return scopes
+	}
+	return slices.Insert(slices.Clone(scopes), i, answerTimedProject)
+}
+
+// answerGrant is the scope and TTL a dialog answer grants (0: the scope's own).
+func answerGrant(answer grants.Scope) (grants.Scope, time.Duration) {
+	if answer == answerTimedProject {
+		return grants.ScopeProject, timedProjectTTL
+	}
+	return answer, 0
+}
+
 // grantRequest is the grant a set asks for. recordID is empty until the
 // value is stored.
 func (g *globals) grantRequest(name string, layer vault.Layer, recordID string, scope grants.Scope, ttl time.Duration, sensitive bool) grants.Request {
@@ -128,6 +153,8 @@ func withAllProjects(scopes []grants.Scope, offered bool) []grants.Scope {
 // scopeLabels describes scopes for a menu and returns the index preselected.
 // A scope the user typed on their own command line (userChose) wins; else
 // session when it is offered (set --grant only); else 0, once, the narrowest.
+// The timed answer is never the default: a menu it opens (no once, no session)
+// keeps the default it had before that answer existed, the one after it.
 func scopeLabels(loc i18n.Locale, scopes []grants.Scope, proposed grants.Scope, userChose bool) ([]string, int) {
 	opts := make([]string, len(scopes))
 	at := map[grants.Scope]int{}
@@ -140,6 +167,8 @@ func scopeLabels(loc i18n.Locale, scopes []grants.Scope, proposed grants.Scope, 
 			opts[i] = loc.T("scope.session", ttlText(grants.DefaultSessionTTL))
 		case grants.ScopeAllProjects:
 			opts[i] = loc.T("scope.all_projects")
+		case answerTimedProject:
+			opts[i] = loc.T("scope.timed")
 		default:
 			opts[i] = loc.T("scope.project")
 		}
@@ -149,6 +178,9 @@ func scopeLabels(loc i18n.Locale, scopes []grants.Scope, proposed grants.Scope, 
 	}
 	if i, ok := at[grants.ScopeSession]; ok {
 		return opts, i
+	}
+	if len(scopes) > 1 && scopes[0] == answerTimedProject {
+		return opts, 1
 	}
 	return opts, 0
 }
@@ -308,7 +340,7 @@ func (g *globals) captureValue(ask prompt.Backend, name string, layer vault.Laye
 	if flagScope == grants.ScopeAllProjects && !allProjects {
 		return raw, flagScope, nil
 	}
-	scopes := withAllProjects(g.allowedScopes(name, layer, sensitive, scopeOrder), allProjects)
+	scopes := dialogAnswers(withAllProjects(g.allowedScopes(name, layer, sensitive, scopeOrder), allProjects))
 	opts, def := scopeLabels(loc, scopes, flagScope, flagScope != "")
 	opts = append(opts, loc.T("opt.save_only"))
 	it := layerItem(loc, name, layer)

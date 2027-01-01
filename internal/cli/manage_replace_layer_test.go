@@ -25,7 +25,7 @@ func TestManageReplaceGlobalQuestionSaysWhereTheValueApplies(t *testing.T) {
 	} {
 		w := newWorld(t)
 		w.mustRun("TESTSECRET_old\n", "set", "A", "--global", "--stdin")
-		f := withBackend(t, answers(pick(1), val("TESTSECRET_new")))
+		f := withBackend(t, answers(pick(2), val("TESTSECRET_new")))
 		code, m, out := w.broker("manage", manageReq(w.repo, `"action":"replace","name":"A","layer":"global","locale":"`+tc.locale+`"`))
 		if code != exitcode.OK {
 			t.Fatalf("%s: code=%d m=%v", tc.locale, code, m)
@@ -34,7 +34,7 @@ func TestManageReplaceGlobalQuestionSaysWhereTheValueApplies(t *testing.T) {
 		if c.Q != tc.want {
 			t.Errorf("%s: question = %q, want %q", tc.locale, c.Q, tc.want)
 		}
-		if len(c.Options) != 4 || c.Options[1] != tc.project {
+		if len(c.Options) != 5 || c.Options[2] != tc.project {
 			t.Errorf("%s: options = %q", tc.locale, c.Options)
 		}
 		noFixtures(t, "output", c.Q+strings.Join(c.Options, "|")+out+w.auditText())
@@ -51,7 +51,7 @@ func TestManageReplaceProjectQuestionSaysWhereTheValueApplies(t *testing.T) {
 		w := newWorld(t)
 		w.inRepo()
 		w.mustRun("TESTSECRET_old\n", "set", "A", "--stdin", "--project")
-		f := withBackend(t, answers(pick(1), val("TESTSECRET_new")))
+		f := withBackend(t, answers(pick(2), val("TESTSECRET_new")))
 		code, m, out := w.broker("manage", manageReq(w.repo, `"action":"replace","name":"A","layer":"project","locale":"`+tc.locale+`"`))
 		if code != exitcode.OK {
 			t.Fatalf("%s: code=%d m=%v", tc.locale, code, m)
@@ -60,7 +60,7 @@ func TestManageReplaceProjectQuestionSaysWhereTheValueApplies(t *testing.T) {
 		if c.Q != tc.want {
 			t.Errorf("%s: question = %q, want %q", tc.locale, c.Q, tc.want)
 		}
-		if len(c.Options) != 4 || c.Options[1] != tc.project {
+		if len(c.Options) != 5 || c.Options[2] != tc.project {
 			t.Errorf("%s: options = %q", tc.locale, c.Options)
 		}
 		noFixtures(t, "output", c.Q+strings.Join(c.Options, "|")+out+w.auditText())
@@ -73,13 +73,13 @@ func TestManageReplaceProjectQuestionSaysWhereTheValueApplies(t *testing.T) {
 func TestManageReplaceOptionsAndGrantUnchangedByTheNote(t *testing.T) {
 	w := newWorld(t)
 	w.mustRun("TESTSECRET_old\n", "set", "A", "--global", "--stdin")
-	f := withBackend(t, answers(pick(1), val("TESTSECRET_new")))
+	f := withBackend(t, answers(pick(2), val("TESTSECRET_new")))
 	if code, m, _ := w.broker("manage", manageReq(w.repo, `"action":"replace","name":"A","layer":"global"`)); code != exitcode.OK {
 		t.Fatalf("code=%d m=%v", code, m)
 	}
 	c := f.Calls[0]
-	if len(c.Options) != 4 || c.Default != 0 || c.Options[0] != "Replace, allow once" ||
-		c.Options[2] != "Replace, but ask me before each use" || c.Options[3] != "Don't replace" {
+	if len(c.Options) != 5 || c.Default != 0 || c.Options[0] != "Replace, allow once" ||
+		c.Options[3] != "Replace, but ask me before each use" || c.Options[4] != "Don't replace" {
 		t.Fatalf("options=%q default=%d", c.Options, c.Default)
 	}
 	if w.value("A") != "TESTSECRET_new" {

@@ -61,6 +61,7 @@ type promptBody struct {
 	Token   string `json:"token"`
 	Scope   string `json:"scope"`
 	Layer   string `json:"layer"`
+	TTL     string `json:"ttl,omitempty"`
 	ValueFD int    `json:"value_on_fd,omitempty"`
 }
 
@@ -259,6 +260,7 @@ func newPromptCmd(g *globals) *cobra.Command {
 				}
 			}
 
+			allowed = dialogAnswers(allowed)
 			opts, def := scopeLabels(loc, allowed, "", false)
 			opts = append(opts, denyOption(loc))
 			it := layerItem(loc, name, layerChoice)
@@ -271,9 +273,9 @@ func newPromptCmd(g *globals) *cobra.Command {
 				outcome = "denied"
 				return refusal.New(refusal.UserDeclined, name)
 			}
-			scope := allowed[i]
+			scope, ttl := answerGrant(allowed[i])
 
-			req := g.grantRequest(name, layerChoice, recordID, scope, 0, sensitive)
+			req := g.grantRequest(name, layerChoice, recordID, scope, ttl, sensitive)
 			var token string
 			err = g.mutateGrants(cmd.ErrOrStderr(), s, func(st *grants.Store) (bool, error) {
 				token = grants.IssueToken(st, req.Name, req.Layer, req.RecordID, req.Scope, req.Session, req.TTL, clock())
@@ -284,6 +286,9 @@ func newPromptCmd(g *globals) *cobra.Command {
 			}
 			outcome, auditedScope = "issued", string(scope)
 			body := promptBody{OK: true, Token: token, Scope: string(scope), Layer: layerName(layerChoice)}
+			if ttl != 0 {
+				body.TTL = ttlText(ttl) // the token is redeemed with this --ttl
+			}
 			if withValue {
 				if _, werr := fd.Write(bytes.TrimSpace(raw)); werr != nil {
 					return errors.New("cannot write the value to file descriptor 3")

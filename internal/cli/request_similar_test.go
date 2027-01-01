@@ -76,7 +76,7 @@ func TestRequestDoesNotOfferUnrelatedNamesOfAnotherProject(t *testing.T) {
 			w.mustRun("TESTSECRET_sim_other\n", "set", "AWS_REGION", "--project", "--stdin")
 			cwd, script := w.outside, answers(val("TESTSECRET_sim_new"), pick(2)) // deny after typing
 			if where == "repo" {
-				cwd, script = w.repo, answers(pick(0), val("TESTSECRET_sim_new"), pick(2))
+				cwd, script = w.repo, answers(pick(0), val("TESTSECRET_sim_new"), pick(3))
 			}
 			t.Chdir(cwd)
 			f := withBackend(t, script)
@@ -201,7 +201,7 @@ func TestRequestPickOffersANameOfBothLayersOnce(t *testing.T) {
 	w.inRepo()
 	w.mustRun("TESTSECRET_sim_glob\n", "set", "DOKPLOY_URL", "--global", "--stdin")
 	w.mustRun("TESTSECRET_sim_proj\n", "set", "DOKPLOY_URL", "--project", "--stdin")
-	f := withBackend(t, answers(pick(1), pick(0), val("TESTSECRET_sim_new"), pick(2)))
+	f := withBackend(t, answers(pick(1), pick(0), val("TESTSECRET_sim_new"), pick(3)))
 	code, m, out := w.broker("request", reqName(w.repo, "TEC5_DEV_DOKPLOY_URL"))
 	if code != exitcode.Refusal || refusalType(m) != "user_declined" {
 		t.Fatalf("code=%d out=%s", code, out)

@@ -332,10 +332,11 @@ func newSet(g *globals) *cobra.Command {
 		stdin    bool
 		grantStr string
 		token    string
+		grantTTL time.Duration
 		kind     string
 	)
 	cmd := &cobra.Command{
-		Use:   "set NAME [--global|--project] [--stdin] [--kind secret|text] [--grant once|session|project|all_projects [--from-prompt-token T]]",
+		Use:   "set NAME [--global|--project] [--stdin] [--kind secret|text] [--grant once|session|project|all_projects [--ttl D] [--from-prompt-token T]]",
 		Short: "Store or replace a secret value (hidden prompt, or --stdin)",
 		Args:  nameArg,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -357,6 +358,9 @@ func newSet(g *globals) *cobra.Command {
 				return usageError{"invalid --kind: must be secret or text"}
 			}
 			tokenGiven := f.Changed("from-prompt-token")
+			if f.Changed("ttl") && !(f.Changed("grant") && tokenGiven) {
+				return usageError{"--ttl on set needs --grant and --from-prompt-token"}
+			}
 			var (
 				scope grants.Scope
 				ttl   time.Duration
@@ -370,7 +374,7 @@ func newSet(g *globals) *cobra.Command {
 					return usageError{"--from-prompt-token needs --stdin"}
 				}
 				var err error
-				if scope, ttl, err = (grantFlags{}).parse(cmd, grantStr, g.Session); err != nil {
+				if scope, ttl, err = (grantFlags{ttl: grantTTL}).parse(cmd, grantStr, g.Session); err != nil {
 					return err
 				}
 			case tokenGiven:
@@ -493,7 +497,8 @@ func newSet(g *globals) *cobra.Command {
 					return err
 				}
 				defer clear(raw)
-				value, scope = bytes.TrimSpace(raw), chosen
+				value = bytes.TrimSpace(raw)
+				scope, ttl = answerGrant(chosen)
 			}
 			rec.Value = secret.New(name, value)
 			// Settle the grant before anything is stored, so a refused
@@ -586,6 +591,7 @@ func newSet(g *globals) *cobra.Command {
 	cmd.Flags().BoolVar(&stdin, "stdin", false, "read the value from stdin instead of the hidden prompt")
 	cmd.Flags().StringVar(&grantStr, "grant", "", "also grant the secret: once, session, project or all_projects (with --stdin it needs --from-prompt-token; interactively it is the proposed scope)")
 	cmd.Flags().StringVar(&token, "from-prompt-token", "", "prompt token that confirms --grant (with --stdin)")
+	cmd.Flags().DurationVar(&grantTTL, "ttl", 0, "lifetime the prompt token was issued with (with --from-prompt-token)")
 	return cmd
 }
 

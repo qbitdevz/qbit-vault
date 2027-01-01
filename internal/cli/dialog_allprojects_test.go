@@ -34,6 +34,7 @@ const (
 	apReplAllES     = "Reemplazar y permitir siempre en todos los proyectos (all_projects)"
 	apReplAskES     = "Reemplazar, pero preguntarme antes de cada uso"
 	apReplNoES      = "No reemplazar"
+	apReplTimedES   = "Reemplazar y permitir 12 horas en este repositorio (otros proyectos preguntan una vez)"
 	apSaveOnlyEN    = "Save it, don't allow yet"
 	apBinariesFlag  = "--binaries"
 	apBinariesValue = "gh"
@@ -53,13 +54,13 @@ func dialogWorld(t *testing.T, flags ...string) *world {
 // S7: request in a repository, global non-sensitive record with binaries.
 func TestRequestOffersAllProjectsBetweenProjectAndDeny(t *testing.T) {
 	w := dialogWorld(t, apBinariesFlag, apBinariesValue)
-	f := withBackend(t, answers(pick(2)))
+	f := withBackend(t, answers(pick(3)))
 	code, m, out := w.broker("request", reqFor(w.repo, ""))
 	if code != exitcode.OK || m["grant"].(map[string]any)["scope"] != "all_projects" {
 		t.Fatalf("code=%d out=%s", code, out)
 	}
 	c := f.Calls[0]
-	if got, want := opts(c.Options...), opts(apOnceEN, apProjectEN, apAllEN, apDenyEN); got != want || c.Default != 0 {
+	if got, want := opts(c.Options...), opts(apOnceEN, apTimedEN, apProjectEN, apAllEN, apDenyEN); got != want || c.Default != 0 {
 		t.Fatalf("options=%q default=%d", c.Options, c.Default)
 	}
 	// The grant covers every repository on the device, not outside one.
@@ -87,7 +88,7 @@ func TestRequestAllProjectsIsNeverPreselected(t *testing.T) {
 		if code, m, _ := w.broker("request", reqFor(w.repo, suggested)); code != exitcode.OK {
 			t.Fatalf("%q: code=%d m=%v", suggested, code, m)
 		}
-		if c := f.Calls[0]; c.Default != 0 || len(c.Options) != 4 {
+		if c := f.Calls[0]; c.Default != 0 || len(c.Options) != 5 {
 			t.Fatalf("%q: options=%q default=%d", suggested, c.Options, c.Default)
 		}
 	}
@@ -95,7 +96,7 @@ func TestRequestAllProjectsIsNeverPreselected(t *testing.T) {
 
 // S7: each condition that is missing leaves today's dialog, byte for byte.
 func TestRequestWithoutAllProjectsIsTheOldDialog(t *testing.T) {
-	today := opts(apOnceEN, apProjectEN, apDenyEN)
+	today := opts(apOnceEN, apTimedEN, apProjectEN, apDenyEN)
 	for _, tc := range []struct {
 		name  string
 		setup func(w *world)
@@ -153,16 +154,16 @@ func TestRequestAllProjectsNeedsEveryFieldToQualify(t *testing.T) {
 	if code, m, _ := w.broker("request", two("B")); code != exitcode.OK {
 		t.Fatalf("code=%d m=%v", code, m)
 	}
-	if got := opts(f.Calls[0].Options...); got != opts(apOnceEN, apProjectEN, apDenyEN) {
+	if got := opts(f.Calls[0].Options...); got != opts(apOnceEN, apTimedEN, apProjectEN, apDenyEN) {
 		t.Fatalf("one field without binaries: options=%q", got)
 	}
 	w.mustRun("TESTSECRET_c\n", "set", "C", "--global", "--stdin", apBinariesFlag, apBinariesValue)
-	f = withBackend(t, answers(pick(2)))
+	f = withBackend(t, answers(pick(3)))
 	code, m, _ := w.broker("request", two("C"))
 	if code != exitcode.OK || m["grant"].(map[string]any)["scope"] != "all_projects" {
 		t.Fatalf("code=%d m=%v", code, m)
 	}
-	if got := opts(f.Calls[0].Options...); got != opts(apOnceEN, apProjectEN, apAllEN, apDenyEN) {
+	if got := opts(f.Calls[0].Options...); got != opts(apOnceEN, apTimedEN, apProjectEN, apAllEN, apDenyEN) {
 		t.Fatalf("both with binaries: options=%q", got)
 	}
 	for _, n := range []string{"A", "C"} {
@@ -180,7 +181,7 @@ func TestRequestNewSecretNeverOffersAllProjects(t *testing.T) {
 		t.Fatalf("code=%d m=%v", code, m)
 	}
 	last := f.Calls[len(f.Calls)-1]
-	if opts(last.Options...) != opts(apOnceEN, apProjectEN, apDenyEN) {
+	if opts(last.Options...) != opts(apOnceEN, apTimedEN, apProjectEN, apDenyEN) {
 		t.Fatalf("options=%q", last.Options)
 	}
 }
@@ -188,12 +189,12 @@ func TestRequestNewSecretNeverOffersAllProjects(t *testing.T) {
 // S7 in Spanish: the strings of the catalog, the grant of the English one.
 func TestRequestAllProjectsInSpanish(t *testing.T) {
 	w := dialogWorld(t, apBinariesFlag, apBinariesValue)
-	f := withBackend(t, answers(pick(2)))
+	f := withBackend(t, answers(pick(3)))
 	code, m, out := w.broker("request", reqEsFor(w.repo, `,"locale":"es"`))
 	if code != exitcode.OK || m["grant"].(map[string]any)["scope"] != "all_projects" {
 		t.Fatalf("code=%d out=%s", code, out)
 	}
-	if got := opts(f.Calls[0].Options...); got != opts(apOnceES, apProjectES, apAllES, apDenyES) {
+	if got := opts(f.Calls[0].Options...); got != opts(apOnceES, apTimedES, apProjectES, apAllES, apDenyES) {
 		t.Fatalf("options=%q", f.Calls[0].Options)
 	}
 	noFixtures(t, "request", out+w.auditText())
@@ -205,11 +206,11 @@ func TestManageReplaceOffersAllProjects(t *testing.T) {
 		locale string
 		want   string
 	}{
-		{"en", opts(apReplOnceEN, apReplProjEN, apReplAllEN, apReplAskEN, apReplNoEN)},
-		{"es", opts(apReplOnceES, apReplProjES, apReplAllES, apReplAskES, apReplNoES)},
+		{"en", opts(apReplOnceEN, apReplTimedEN, apReplProjEN, apReplAllEN, apReplAskEN, apReplNoEN)},
+		{"es", opts(apReplOnceES, apReplTimedES, apReplProjES, apReplAllES, apReplAskES, apReplNoES)},
 	} {
 		w := dialogWorld(t, apBinariesFlag, apBinariesValue)
-		f := withBackend(t, answers(pick(2), val("TESTSECRET_new")))
+		f := withBackend(t, answers(pick(3), val("TESTSECRET_new")))
 		code, m, out := w.broker("manage", manageReq(w.repo, `"action":"replace","name":"A","layer":"global","locale":"`+tc.locale+`"`))
 		if code != exitcode.OK {
 			t.Fatalf("%s: code=%d m=%v", tc.locale, code, m)
@@ -235,7 +236,7 @@ func TestManageReplaceOffersAllProjects(t *testing.T) {
 
 // S7, replace: without any of the conditions the dialog is today's.
 func TestManageReplaceWithoutAllProjectsIsTheOldDialog(t *testing.T) {
-	old := opts(apReplOnceEN, apReplProjEN, apReplAskEN, apReplNoEN)
+	old := opts(apReplOnceEN, apReplTimedEN, apReplProjEN, apReplAskEN, apReplNoEN)
 	for _, tc := range []struct {
 		name  string
 		setup func(w *world)
@@ -256,7 +257,7 @@ func TestManageReplaceWithoutAllProjectsIsTheOldDialog(t *testing.T) {
 			w.mustRun("TESTSECRET_a\n", "set", "A", "--project", "--stdin", apBinariesFlag, apBinariesValue)
 			w.outRepo()
 		}, func(w *world) string { return w.repo },
-			opts(apReplOnceEN, "Replace, always in this project", apReplAskEN, apReplNoEN)},
+			opts(apReplOnceEN, "Replace, allow 12 hours in this project", "Replace, always in this project", apReplAskEN, apReplNoEN)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			pinClock(t)
@@ -284,7 +285,7 @@ func TestSetMenuOffersAllProjects(t *testing.T) {
 	pinClock(t)
 	w := newWorld(t)
 	w.inRepo()
-	f := withBackend(t, answers(val("TESTSECRET_menu"), pick(3)))
+	f := withBackend(t, answers(val("TESTSECRET_menu"), pick(4)))
 	code, out, errs := w.run("", "--session", sessA, "set", "A_KEY", "--global", apBinariesFlag, apBinariesValue, "--grant", "session")
 	if want := "stored A_KEY (global)\ngranted A_KEY (global): all_projects, until revoked\n"; code != 0 || out != want || errs != "" {
 		t.Fatalf("code=%d out=%q err=%q", code, out, errs)
@@ -293,7 +294,7 @@ func TestSetMenuOffersAllProjects(t *testing.T) {
 		t.Fatalf("calls=%d", len(f.Calls))
 	}
 	m := f.Calls[1]
-	wantOpts := []string{apOnceEN, "Session: until the agent restarts (max 12h)", apProjectEN, apAllEN, apSaveOnlyEN}
+	wantOpts := []string{apOnceEN, "Session: until the agent restarts (max 12h)", apTimedEN, apProjectEN, apAllEN, apSaveOnlyEN}
 	if opts(m.Options...) != opts(wantOpts...) || m.Default != 1 {
 		t.Fatalf("options=%q default=%d", m.Options, m.Default)
 	}
@@ -309,22 +310,22 @@ func TestSetMenuAllProjectsFlagAndMissingConditions(t *testing.T) {
 	pinClock(t)
 	w := newWorld(t)
 	w.inRepo()
-	f := withBackend(t, answers(val("TESTSECRET_menu2"), pick(3)))
+	f := withBackend(t, answers(val("TESTSECRET_menu2"), pick(4)))
 	code, out, errs := w.run("", "--session", sessA, "set", "B_KEY", "--global", apBinariesFlag, apBinariesValue, "--grant", "all_projects")
 	if want := "stored B_KEY (global)\ngranted B_KEY (global): all_projects, until revoked\n"; code != 0 || out != want || errs != "" {
 		t.Fatalf("code=%d out=%q err=%q", code, out, errs)
 	}
-	if m := f.Calls[1]; m.Default != 3 || len(m.Options) != 5 {
+	if m := f.Calls[1]; m.Default != 4 || len(m.Options) != 6 {
 		t.Fatalf("options=%q default=%d", m.Options, m.Default)
 	}
 
 	// No allowlist: the older menu, byte for byte.
-	f = withBackend(t, answers(val("TESTSECRET_menu3"), pick(3)))
+	f = withBackend(t, answers(val("TESTSECRET_menu3"), pick(4)))
 	code, out, errs = w.run("", "--session", sessA, "set", "C_KEY", "--global", "--grant", "project")
 	if code != 0 || out != "stored C_KEY (global)\n" || errs != "" {
 		t.Fatalf("code=%d out=%q err=%q", code, out, errs)
 	}
-	if m := f.Calls[1]; opts(m.Options...) != opts(apOnceEN, "Session: until the agent restarts (max 12h)", apProjectEN, apSaveOnlyEN) || m.Default != 2 {
+	if m := f.Calls[1]; opts(m.Options...) != opts(apOnceEN, "Session: until the agent restarts (max 12h)", apTimedEN, apProjectEN, apSaveOnlyEN) || m.Default != 3 {
 		t.Fatalf("options=%q default=%d", m.Options, m.Default)
 	}
 	// A sensitive secret never has it.

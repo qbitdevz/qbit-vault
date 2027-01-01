@@ -58,13 +58,13 @@ func TestRequestDialogsInSpanish(t *testing.T) {
 
 func TestProjectScopeOptionKeepsItsEnglishToken(t *testing.T) {
 	w := newWorld(t)
-	f := withBackend(t, answers(pick(1), val("TESTSECRET_ps"), pick(1)))
+	f := withBackend(t, answers(pick(1), val("TESTSECRET_ps"), pick(2)))
 	code, m, out := w.broker("request", envelope("request", w.repo, reqEs+`,"suggested_layer":"project","locale":"es-ES"`))
 	if code != exitcode.OK || m["grant"].(map[string]any)["scope"] != "project" {
 		t.Fatalf("code=%d out=%s", code, out)
 	}
 	o := f.Calls[len(f.Calls)-1].Options
-	if len(o) != 3 || o[1] != "Siempre (project): en este proyecto, hasta que lo revoques" || o[2] != "No permitir" {
+	if len(o) != 4 || o[2] != "Siempre (project): en este proyecto, hasta que lo revoques" || o[3] != "No permitir" {
 		t.Errorf("options=%q", o)
 	}
 }
