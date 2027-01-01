@@ -4,6 +4,20 @@ All notable changes to QBit Vault. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [1.18.0] - 2027-01-01
+
+A permission can now last twelve hours: a middle answer between `Once` and `Always` for the work of one day (#177).
+
+### Added
+
+- The permission dialog offers `12 hours: in this project` (Spanish `12 horas (project): en este proyecto`) just before `Always: in this project`, wherever the latter is offered: inside a repository, for a record that is not `sensitive`, in `secret_request` (including `generate`), `secret_manage` `replace`, the `set` menu and `prompt`. It is a `project` grant with `expires_at` twelve hours ahead: fixed, not renewed by use, ended early by `revoke`, shown by `qbit-vault grants` and recorded in the audit log. `Once` stays preselected, the new answer is never the default, an agent cannot ask for it, sensitive secrets stay once-only, and dialogs outside a repository are unchanged.
+- `qbit-vault grant NAME --scope project --ttl D` makes a project grant that expires after `D` (1 minute to 24 hours); without `--ttl` it lasts until revoked, as before. The confirmation question states the expiry (`scope project, expires in 12h`). The latest choice replaces the previous grant for the same secret and repository, so a timed grant replaces an unlimited one and the reverse. Only the user can make one: the broker keeps `ttl_ms` for the session scope.
+- `prompt` prints `"ttl":"12h"` when the 12-hour answer is chosen, and `set` accepts `--ttl` together with `--grant` and `--from-prompt-token`, so a host redeems that token with the lifetime the user saw. A token is bound to its lifetime: a timed one is refused as unlimited, for another lifetime or for another scope.
+
+### Changed
+
+- `grant --scope once --ttl` is refused with `--ttl applies to the session and project scopes only` (it said `session scope only`).
+
 ## [1.17.3] - 2026-12-26
 
 A fresh install also works on a network that used up GitHub's releases API limit.
@@ -658,7 +672,8 @@ First public release. The `v0.1.0-beta.1` tag exists but its release job failed 
 
 - Redaction now also catches the Go 1.26 JSON encoding of a value that contains invalid UTF-8.
 
-[Unreleased]: https://github.com/qbitdevz/qbit-vault/compare/v1.17.3...HEAD
+[Unreleased]: https://github.com/qbitdevz/qbit-vault/compare/v1.18.0...HEAD
+[1.18.0]: https://github.com/qbitdevz/qbit-vault/compare/v1.17.3...v1.18.0
 [1.17.3]: https://github.com/qbitdevz/qbit-vault/compare/v1.17.2...v1.17.3
 [1.17.2]: https://github.com/qbitdevz/qbit-vault/compare/v1.17.1...v1.17.2
 [1.17.1]: https://github.com/qbitdevz/qbit-vault/compare/v1.17.0...v1.17.1
