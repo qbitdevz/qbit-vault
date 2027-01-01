@@ -121,11 +121,11 @@ func TestManageReplaceSensitiveOffersOnceOnly(t *testing.T) {
 func TestManageReplaceInARepositoryCanGrantAlways(t *testing.T) {
 	w := newWorld(t)
 	w.mustRun("TESTSECRET_old\n", "set", "A", "--global", "--stdin")
-	f := withBackend(t, answers(pick(1), val("TESTSECRET_new")))
+	f := withBackend(t, answers(pick(2), val("TESTSECRET_new")))
 	if code, m, _ := w.broker("manage", manageReq(w.repo, `"action":"replace","name":"A","layer":"global"`)); code != exitcode.OK {
 		t.Fatalf("code=%d m=%v", code, m)
 	}
-	want := []string{"Replace, allow once", "Replace, always in this repository (other projects ask once)", "Replace, but ask me before each use", "Don't replace"}
+	want := []string{"Replace, allow once", apReplTimedEN, "Replace, always in this repository (other projects ask once)", "Replace, but ask me before each use", "Don't replace"}
 	if strings.Join(f.Calls[0].Options, "|") != strings.Join(want, "|") || f.Calls[0].Default != 0 {
 		t.Fatalf("options=%q default=%d", f.Calls[0].Options, f.Calls[0].Default)
 	}

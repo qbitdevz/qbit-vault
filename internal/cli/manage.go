@@ -198,6 +198,7 @@ func (b *cliBackend) Manage(ctx context.Context, e broker.Envelope, r broker.Man
 	if r.Action == "replace" {
 		scopes := agentScopes(g.allowedScopes(r.Name, en.Layer, en.Record.Sensitive, scopeOrder))
 		scopes = withAllProjects(scopes, g.allProjectsOffered(s.v, e.Cwd, r.Name, en.Layer, en.Record.Sensitive, en.Record.Binaries))
+		scopes = dialogAnswers(scopes)
 		_, def := scopeLabels(loc, scopes, grants.ScopeOnce, true) // once preselected, even next to session
 		opts := make([]string, 0, len(scopes)+2)
 		for _, sc := range scopes {
@@ -330,14 +331,15 @@ func replacedOnText(until time.Time) string {
 
 // grantReplaced creates the grant the user picked together with a replace,
 // on the new record, through the same prompt-token path as request.
-func (g *globals) grantReplaced(s *session, name string, layer vault.Layer, sensitive bool, scope grants.Scope, cwd string) error {
+func (g *globals) grantReplaced(s *session, name string, layer vault.Layer, sensitive bool, answer grants.Scope, cwd string) error {
 	now, err := findEntry(s, name, layerFlags{global: !layer.Project, project: layer.Project}, cwd)
 	if err != nil {
 		return err
 	}
 	now.Record.Value.Wipe()
 	cmd := quiet()
-	req := g.grantRequest(name, layer, now.Record.ID, scope, 0, sensitive)
+	scope, ttl := answerGrant(answer)
+	req := g.grantRequest(name, layer, now.Record.ID, scope, ttl, sensitive)
 	hash, err := g.promptToken(cmd, s, req)
 	if err != nil {
 		return err
@@ -426,6 +428,11 @@ func replaceOption(loc i18n.Locale, sc grants.Scope, from vault.Layer) string {
 		return loc.T("opt.replace_session", ttlText(grants.DefaultSessionTTL))
 	case grants.ScopeAllProjects:
 		return loc.T("opt.replace_all_projects")
+	case answerTimedProject:
+		if !from.Project {
+			return loc.T("opt.replace_timed_global")
+		}
+		return loc.T("opt.replace_timed")
 	default:
 		if !from.Project {
 			return loc.T("opt.replace_project_global")

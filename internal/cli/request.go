@@ -408,7 +408,7 @@ func (b *cliBackend) Request(ctx context.Context, e broker.Envelope, r broker.Re
 	for _, a := range fields {
 		offerAll = offerAll && g.allProjectsOffered(s.v, e.Cwd, a.f.Name, a.layer, a.sensitive, a.binaries)
 	}
-	scopes = withAllProjects(scopes, offerAll)
+	scopes = dialogAnswers(withAllProjects(scopes, offerAll))
 	opts, def := scopeLabels(loc, scopes, grants.ScopeOnce, true) // once preselected, even next to session
 	items := make([]allowItem, 0, len(fields))
 	for _, a := range fields {
@@ -435,7 +435,7 @@ func (b *cliBackend) Request(ctx context.Context, e broker.Envelope, r broker.Re
 	if i >= len(scopes) {
 		return broker.RequestResponse{}, declined("denied")
 	}
-	scope := scopes[i]
+	scope, ttl := answerGrant(scopes[i])
 
 	// The entries of other projects the user picked move now, the request being
 	// confirmed (nothing moved if the user cancelled or denied above), together
@@ -493,7 +493,7 @@ func (b *cliBackend) Request(ctx context.Context, e broker.Envelope, r broker.Re
 	for _, a := range fields {
 		// Under the record's own name, so `revoke NAME` ends it whichever name
 		// the agent asked with; the ref below keeps the name asked.
-		req := g.grantRequest(cmp.Or(a.recordName, a.f.Name), a.layer, a.recordID, scope, 0, a.sensitive)
+		req := g.grantRequest(cmp.Or(a.recordName, a.f.Name), a.layer, a.recordID, scope, ttl, a.sensitive)
 		hash, err := g.promptToken(cmd, s, req)
 		if err != nil {
 			return broker.RequestResponse{}, asRefusal(err)

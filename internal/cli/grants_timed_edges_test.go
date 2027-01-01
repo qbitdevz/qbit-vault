@@ -34,7 +34,8 @@ func TestExpiredProjectGrantIsNotListedOrChecked(t *testing.T) {
 		return code
 	}
 	at(gt0.Add(time.Hour - time.Second))
-	if e, _ := w.listRaw(w.repo, "A_KEY"); e["grant"] == nil || check() != exitcode.OK {
+	e, _ := w.listRaw(w.repo, "A_KEY")
+	if g, _ := e["grant"].(map[string]any); g == nil || g["expires_at"] != "2026-11-03T13:00:00Z" || check() != exitcode.OK {
 		t.Fatalf("live grant: %v", e)
 	}
 	at(gt0.Add(time.Hour))
