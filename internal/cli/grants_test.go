@@ -271,7 +271,7 @@ func TestGrantUsageAndRefusals(t *testing.T) {
 		{"no scope", []string{"--session", sessA, "grant", "A_KEY"}, 2, usageErr("choose --scope once, session, project or all_projects")},
 		{"bad scope", []string{"--session", sessA, "grant", "A_KEY", "--scope", "forever"}, 2, usageErr("invalid scope: must be once, session, project or all_projects")},
 		{"no session", []string{"grant", "A_KEY", "--scope", "session"}, 2, usageErr("--session is required for the once and session scopes")},
-		{"ttl with once", []string{"--session", sessA, "grant", "A_KEY", "--scope", "once", "--ttl", "5m"}, 2, usageErr("--ttl applies to the session scope only")},
+		{"ttl with once", []string{"--session", sessA, "grant", "A_KEY", "--scope", "once", "--ttl", "5m"}, 2, usageErr("--ttl applies to the session and project scopes only")},
 		{"ttl too short", []string{"--session", sessA, "grant", "A_KEY", "--scope", "session", "--ttl", "59s"}, 2, usageErr(ttlHelp)},
 		{"ttl too long", []string{"--session", sessA, "grant", "A_KEY", "--scope", "session", "--ttl", "25h"}, 2, usageErr(ttlHelp)},
 		{"both layers", []string{"--session", sessA, "grant", "A_KEY", "--global", "--project", "--scope", "session"}, 2, usageErr("choose only one of --global and --project")},

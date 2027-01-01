@@ -1,0 +1,78 @@
+# Feature: a time-limited project permission (issue #177)
+
+A project grant may carry an expiry: from the CLI (`grant NAME --scope project --ttl 12h`) and as a dialog answer
+("12 hours: in this project") between `Once` and `Always: in this project`. It reverses the 2026 decision that removed
+the 12-hour answer (`31cdf7d`); the maintainer approved it again on 2027-01-01 (L2). Branches `feat/timed-project-grant-cli`
+(T1) and `feat/timed-project-grant-dialog` (T2, stacked on T1).
+
+## Specs
+
+- S1 Request (user, verbatim): "tambien revisa todas las issues de https://github.com/qbitdevz/qbit-vault/issues/177 y
+  arreglalas... y cuando este resuelto y aplicado todo envia un mensaje agradeciendo y deseandoles un buen año nuevo".
+  #177 is the only open issue.
+- S2 Scope (user choice, verbatim): "C + A: comando y respuesta en el diálogo (Recomendado)". From the issue:
+  - C: "CLI only. Allow `--ttl` with the project scope: `qbit-vault grant NAME --scope project --ttl 12h`. The dialog
+    doesn't change."
+  - A: "A time-limited project answer in the dialog (my preference). For example, `Today: in this project` or
+    `12 hours: in this project`. It would be a project grant with an expiry, so it survives agent restarts and doesn't
+    reach other repositories."
+- S3 Constraints (issue, verbatim):
+  - S3.1 "`Once` stays preselected, and only the user can choose the longer option."
+  - S3.2 "Sensitive secrets remain limited to `Once`."
+  - S3.3 "The grant has a maximum duration (`--ttl` already caps at 24h), isn't renewed by use, and can be revoked early."
+  - S3.4 "The expiry is visible in `qbit-vault grants` and recorded in the audit log."
+- S4 CLI (C). `qbit-vault grant NAME --scope project --ttl D` creates a project grant that expires after `D`, with the
+  same bounds as the session scope (1m to 24h; outside them the existing invalid-TTL refusal). Without `--ttl` a project
+  grant stays unlimited, as today. `--scope all_projects --ttl` stays refused with its current message; `--scope once --ttl` stays
+  refused and its message now names both scopes ("--ttl applies to the session and project scopes only", L5). The confirmation question the user answers states the expiry (today it states only the scope). The
+  approved TTL is bound to the prompt token for the project scope as it is for the session scope. An expired project
+  grant covers nothing and is purged like any expired grant; use never moves `ExpiresAt`; `revoke` removes it early.
+- S5 Replacement rule. `Add` keeps its key (name, layer, record, session, scope, root): the latest explicit user choice
+  replaces the previous grant for that key, so a timed project grant replaces an unlimited one and the reverse. Pinned
+  by a test and stated in `docs/CLI.md`.
+- S6 Agent boundary. The broker wire does not change: `ttl_ms` stays session-only, so an agent cannot ask for a timed
+  project grant or choose its length. No new scope token: the grant's scope is `project` with `expires_at` set.
+- S7 Dialog (A). Wherever `Always: in this project` is offered today (inside a repository, non-sensitive secret), the
+  dialog also offers, immediately before it, a fixed 12-hour project answer: English "12 hours: in this project",
+  Spanish "12 horas (project): en este proyecto" (follow the catalog's existing duration formatting). Order: Once, 12
+  hours project, Always project, Always all projects (when offered), Don't allow. Once stays preselected. Choosing it
+  creates a project grant with `ExpiresAt = now + 12h`. Sensitive secrets and dialogs outside a repository are
+  unchanged. Every front end (PowerShell, zenity, kdialog, osascript, prompt helper, terminal) and every place that
+  maps an answer index to a scope offers it consistently. The duration is fixed: no "Today" (midnight and time zones
+  make it ambiguous; a grant given at 23:50 would last ten minutes).
+- S8 Delivery (user choice, verbatim): "Publicar completo (Recomendado)": PRs merged to `main`, release `v1.18.0`,
+  then a comment on #177 thanking the reporter and wishing a happy new year.
+- S9 Repository rules apply (`AGENTS.md`, `CONTRIBUTING.md`): tests first, PR of at most 400 changed lines,
+  Conventional Commits, docs and the agent skill updated in the same PR when what they describe changes, AI assistance
+  disclosed in the PR body, the contract schema untouched. Where `README.md`, `docs/CLI.md`, `docs/PRD.md`,
+  `docs/THREAT_MODEL.md`, `contracts/secrets-broker/v1/CONTRACT.md` or `internal/hosts/skill/SKILL.md` say a project
+  grant lasts until revoked or that `--ttl` is session-only, the text is corrected following the procedure
+  `odd/tasks/all-projects-grant.md` used for spec changes; a byte pin that forbids it is reported, not bypassed.
+
+Evidence (main `0c04456`): `ExpiresAt` exists and is enforced generically (`internal/grants/grants.go` `purge` :257,
+`CheckAt` :408, `LookupAt` :441, `Active` :505; `covers` :339 does not check expiry); project and all_projects leave
+it nil (:227-231); `Validate` refuses a TTL outside session (:192-193); CLI gate `internal/cli/grants.go:173-191`,
+confirmation question :248-256, audit :306-308, `grantsTable` :686 (already shows EXPIRES and REMAINING); `bindTTL`
+returns 0 outside session (`internal/grants/token.go:35-42`); broker `ttl_ms` `internal/broker/broker.go:492-494`;
+dialog options `internal/cli/capture.go:97,121,131`, index-to-scope mapping in `internal/cli/manage.go:199-215`,
+`requestgen.go:183-198`, `request.go:396-411`; labels `internal/prompt/i18n/catalog_cli_en.go:11-16` and `_es.go`;
+the removed implementation: `git show 0cf6eb3`.
+
+## Tasks
+
+- [ ] T1 [S3,S4,S5,S6,S9] CLI `--ttl` for the project scope, grant model, token binding, confirmation text, docs — route: writer — Risk: item 2 (permissions) — commit: pending
+- [ ] T2 [S3,S6,S7,S9] Dialog answer "12 hours: in this project" in every front end and mapping, both locales, docs and skill — route: writer, after T1 — Risk: item 2 (permissions) — commit: pending
+- [ ] T3 [S8] PRs merged, CHANGELOG, release `v1.18.0` verified — route: inline — Risk: item 5 (release) — commit: pending
+- [ ] T4 [S1,S8] Comment on #177 (thanks, happy new year) — route: inline — commit: n/a
+
+Checks: `gofmt -l .` (empty), `go vet ./...`, `go test ./...` (the `internal/cli` package takes about 11 minutes).
+Forecast: about 450 authored lines (T1 about 170, T2 about 280); one PR per task.
+
+## Log
+
+- L1 (user, 2027-01-01): "tambien revisa todas las issues de https://github.com/qbitdevz/qbit-vault/issues/177 y arreglalas... y cuando este resuelto y aplicado todo envia un mensaje agradeciendo y deseandoles un buen año nuevo"
+- L2 (user answers, 2027-01-01): scope "C + A: comando y respuesta en el diálogo (Recomendado)"; delivery "Publicar completo (Recomendado)". The user was told that A reverses `31cdf7d` and their note "eso de las 12hs no me convence" (`odd/tasks/backup-recovery.md` L4-L5) before answering.
+- L3 (decision): B rejected: no user-only setting exists and a config file or environment variable is writable by the agent. D rejected: it recreates the restart loop `31cdf7d` removed and a session grant is not bound to one repository.
+- L4 (evidence, not in scope): a clock wound back extends any absolute `ExpiresAt` (session grants too); a new repository at the same path inherits project grants, now bounded by the expiry when one is set.
+- L5 (decision, T1): the once-scope refusal said "--ttl applies to the session scope only", false once project accepts a TTL; reworded to "--ttl applies to the session and project scopes only". The all_projects refusal is unchanged.
+- L6 (evidence, T1): independent verifier mycwvd70: S3-S6 pass, no agent path creates or lengthens a timed project grant, token binding holds (1h as unlimited, 1h as 12h, unlimited as 12h, session or once token for project: all refused), no reader honours an expired grant; 9 of 11 deliberate breakages caught. Three low findings fixed in the same commit: `docs/THREAT_MODEL.md` R18 names the expiry, `docs/CLI.md` pronoun, and `internal/cli/grants_timed_edges_test.go` closes the two missed breakages (sensitive secret with a timed project grant; `LookupAt` at the expiry instant). Not verified: macOS, Windows, the native dialogs, the Docker e2e batteries.

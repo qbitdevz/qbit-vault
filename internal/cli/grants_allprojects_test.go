@@ -512,9 +512,9 @@ func TestReplacingTheValueDropsAnAllProjectsGrant(t *testing.T) {
 func TestAllProjectsLeavesTheOtherScopesAsTheyWere(t *testing.T) {
 	w := apWorld(t)
 	w.inRepo()
-	for _, scope := range []string{"project", "once"} {
+	for _, scope := range []string{"once"} {
 		code, out, errs := w.run("y\n", "--session", sessA, "grant", "A_KEY", "--global", "--scope", scope, "--ttl", "5m")
-		if code != exitcode.Usage || out != "" || errs != usageErr("--ttl applies to the session scope only") {
+		if code != exitcode.Usage || out != "" || errs != usageErr("--ttl applies to the session and project scopes only") {
 			t.Fatalf("%s: code=%d out=%q err=%q", scope, code, out, errs)
 		}
 	}

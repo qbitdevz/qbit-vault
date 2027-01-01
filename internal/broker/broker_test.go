@@ -255,11 +255,12 @@ func TestGrantIsNeverModelCallable(t *testing.T) {
 		t.Fatalf("m=%v grant=%+v", m, f.grant)
 	}
 	for extra, msg := range map[string]string{
-		`"name":"A","layer":"global","scope":"once","ttl_ms":120000,"prompt_token":"tok_0123456789abcdef"`:  "invalid request: ttl_ms",
-		`"name":"A","layer":"global","scope":"session","ttl_ms":1000,"prompt_token":"tok_0123456789abcdef"`: "invalid request: ttl_ms",
-		`"name":"A","layer":"elsewhere","scope":"once","prompt_token":"tok_0123456789abcdef"`:               "invalid request: layer",
-		`"name":"A","layer":"global","scope":"forever","prompt_token":"tok_0123456789abcdef"`:               "invalid request: scope",
-		`"name":"A","layer":"global","scope":"once","prompt_token":"short"`:                                 "invalid request: prompt_token",
+		`"name":"A","layer":"global","scope":"once","ttl_ms":120000,"prompt_token":"tok_0123456789abcdef"`:    "invalid request: ttl_ms",
+		`"name":"A","layer":"global","scope":"project","ttl_ms":120000,"prompt_token":"tok_0123456789abcdef"`: "invalid request: ttl_ms",
+		`"name":"A","layer":"global","scope":"session","ttl_ms":1000,"prompt_token":"tok_0123456789abcdef"`:   "invalid request: ttl_ms",
+		`"name":"A","layer":"elsewhere","scope":"once","prompt_token":"tok_0123456789abcdef"`:                 "invalid request: layer",
+		`"name":"A","layer":"global","scope":"forever","prompt_token":"tok_0123456789abcdef"`:                 "invalid request: scope",
+		`"name":"A","layer":"global","scope":"once","prompt_token":"short"`:                                   "invalid request: prompt_token",
 	} {
 		if typ, got := refusalOf(t, call(t, &fake{}, TransportHost, env("grant", extra))); typ != "internal" || got != msg {
 			t.Errorf("%s: %s %q", extra, typ, got)

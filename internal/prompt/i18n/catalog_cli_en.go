@@ -27,6 +27,7 @@ func init() {
 		"q.grant_tail":        "Grant it?",
 		"val.name_saved":      "%[1]s (already saved)",
 		"grant.this_project":  "this project",
+		"val.scope_expires":   "%[1]s, expires in %[2]s",
 
 		// Where a secret lives.
 		"q.where_saved":     "Where should %[1]s be saved?",
